@@ -179,7 +179,7 @@ struct Video
         s.LessToDo(true);
     }
 
-    bool Ai(uint32_t w, uint32_t h, uint32_t outW, uint32_t outH)
+    bool Ai(uint32_t w, uint32_t h, uint32_t outW, uint32_t outH, bool fail)
     {
         if (ai && ai->Is(w, h, outW, outH))
             return true;
@@ -193,6 +193,8 @@ struct Video
         }
         try
         {
+            if (fail)
+                throw std::runtime_error("made to fail");
             ai = std::make_unique<AiUpscale>(*gpu, w, h, outW, outH);
             return true;
         }
@@ -353,7 +355,7 @@ struct Video
                 aiProblem = "Does not work with HDR video yet";
             else if (std::min(p.width, p.height) < kLeastSide)
                 aiProblem = "This video is too small for it";
-            else if (Ai(p.width, p.height, larger.first, larger.second))
+            else if (Ai(p.width, p.height, larger.first, larger.second, settings.slowAi == UINT32_MAX))
             {
                 enlarge = true;
                 size = larger;

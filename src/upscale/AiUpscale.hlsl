@@ -1,8 +1,8 @@
 // The network of AiNetwork.h and what follows it (AiUpscale.cpp). Compiled with the player, since it takes seconds: FIRST the
 // layer from brightness to 8 features, MIDDLE those after it, SUM the one that adds the first layer's, LAST the one to
 // the four pixels.
-// Features lie four to a texel, a picture's pixel being two texels side by side, so that a read outside the picture
-// gives the zeros the network was trained with.
+// Features lie four to a texel, a picture's pixel being two texels side by side. Around the picture its outermost pixels
+// go on; with nothing there the network would draw a frame.
 #ifdef FIRST
 #define IN 1
 #else
@@ -28,7 +28,7 @@ void network(uint2 id : SV_DispatchThreadID, uint2 at : SV_GroupThreadID, uint i
     for (uint k = index; k < IN * 100; k += 64)
     {
         const uint cell = k / IN, part = k % IN;
-        const int2 pixel = int2(group * 8 + uint2(cell % 10, cell / 10)) - 1;
+        const int2 pixel = clamp(int2(group * 8 + uint2(cell % 10, cell / 10)) - 1, 0, int2(size) - 1);
 #ifdef FIRST
         seen[k] = float4(dot(In.Load(int3(pixel, 0)).rgb, float3(0.2126, 0.7152, 0.0722)), 0, 0, 0);
 #else

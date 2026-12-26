@@ -48,7 +48,7 @@ struct PlayerSettings // changed at any time with Player::Apply
     float neuralStrength = 1;
     bool ai = false; // pictures smaller than the screen are enlarged to it by AI, at most twice
     uint32_t maxWidth = 0, maxHeight = 0; // the screen. Pictures larger than it are made smaller first; 0: no limit
-    uint32_t slowAi = 0; // for the tests: AI takes this many ms longer per picture
+    uint32_t slowAi = 0; // for the tests: AI takes this many ms longer per picture; UINT32_MAX: it cannot start
 };
 
 struct PlayerStatus // a copy, any time

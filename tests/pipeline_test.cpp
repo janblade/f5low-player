@@ -669,6 +669,24 @@ void Larger(const std::wstring& folder, const std::string& clip, const std::stri
     rig.player->SetSpeed(1);
     rig.Run(1);
     CHECK(large());
+    // a screen that is not twice as large
+    rig.settings.maxWidth = 960;
+    rig.settings.maxHeight = 540;
+    rig.Apply();
+    CHECK(rig.Until([&] { return rig.shown->ai && rig.shown->width == 960 && rig.shown->height == 540; }));
+    rig.Run(1);
+    CHECK(rig.shown->ai && rig.Status().generating && rig.Status().aiProblem.empty());
+    // it cannot start: the video goes on without it
+    rig.settings.ai = false;
+    rig.Apply();
+    CHECK(rig.Until(plain));
+    rig.settings.slowAi = UINT32_MAX;
+    rig.settings.ai = true;
+    rig.Apply();
+    CHECK(rig.Until([&] { return !rig.Status().aiProblem.empty(); }));
+    rig.Run(1);
+    CHECK(plain() && rig.Status().state == PlayerStatus::Playing && rig.Status().generating);
+    printf("  cannot start: %s (%s)\n", rig.Status().aiProblem.c_str(), rig.Status().detail.c_str());
     Debug(rig);
 }
 
@@ -694,7 +712,8 @@ void Churn(const std::wstring& folder, const std::string& clip, bool debug, int 
     // XeFG Tensor leaves 2 handles per generator built, Intel XeFG 0.5 to 2.2 and 4 MB (with FSR or without a generator the
     // count stands still)
     CHECK(late.handles <= early.handles + (multiplier < 2 ? 8u : generator == 0 ? 44u : generator == 1 ? 48u : 8u));
-    // Intel's part keeps some memory for each start and levels off: +105 MB after 150 of them
+    // Intel's part keeps some memory for each start: these 20 read +43 to +165 MB from run to run, and 150 of them in a row
+    // level off (1118 -> 1223 MB), so it does not grow without end
     CHECK(late.megabytes < early.megabytes + (generator == 1 ? 250 : 150));
     Debug(rig);
     rig.shown.reset();

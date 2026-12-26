@@ -20,7 +20,7 @@ for f in ["f5player.exe", "ass-9.dll", "fribidi-0.dll", *libraries]:
     shutil.copy2(BUILD / f, folder)
 for f in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]:
     shutil.copy2(crt / f, folder)
-for d in ["ui", "sharpen", "ai", "licences"]:
+for d in ["ui", "sharpen", "licences"]:
     shutil.copytree(BUILD / d, folder / d)
 (folder / "f5low").mkdir()
 for f in ["f5low.dll", "libxess_fg.dll", "libxell.dll", "LICENSE", "XeSS_LICENSE.txt", "zstd_LICENSE.txt"]:

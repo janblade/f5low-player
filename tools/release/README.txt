@@ -40,3 +40,5 @@ SOURCE CODE AND LICENCES
 @SOURCES@
    libxess_fg.dll and libxell.dll in the folder f5low are Intel's, unchanged, under Intel's own licence.
    All licence texts are in the folder licences.
+   AI upscale learned from pictures of Tears of Steel, Sintel and Big Buck Bunny, (c) Blender Foundation, CC BY 3.0
+   (https://creativecommons.org/licenses/by/3.0/), and Sita Sings the Blues by Nina Paley, public domain.

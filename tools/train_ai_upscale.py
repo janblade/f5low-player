@@ -1,5 +1,5 @@
 """How the numbers in src/upscale/AiNetwork.h were made. Nobody needs this to build or use the player.
-   python tools/train_ai_upscale.py <ffmpeg.exe> <work folder>     (PyTorch, an NVIDIA card, 3 GB, about an hour)
+   python tools/train_ai_upscale.py <ffmpeg.exe> <work folder>     (PyTorch, an NVIDIA card with 8 GB, 3 GB of disk, about half an hour)
 The design is ArtCNN C4F8 (Artoriuz, MIT), and training starts from its author's last released numbers. Those know clean
 pictures only; ours are for compressed video: pictures of open movies are made half as large, put through a video
 encoder, and the network learns to give back the clean one. Only the brightness counts."""
@@ -23,7 +23,9 @@ def curl(url, to=None):
     if to and to.exists():
         return
     r = subprocess.run(["curl", "-sf", "--max-time", "120", *(["-o", f"{to}.part"] if to else []), url], capture_output=True)
-    if to and r.returncode == 0:
+    if r.returncode:
+        raise RuntimeError(f"{url} did not come: run this again to go on")
+    if to:
         os.replace(f"{to}.part", to)
     return r.stdout.decode()
 
@@ -85,7 +87,8 @@ def pair(job):
     pictures = brightness(clean, width, height)
     clean.unlink()
     use = [0, 3, 6]
-    np.savez(out, clean=pictures[use], small=np.stack([s[use] for s in small]))
+    np.savez(out.with_suffix(".part.npz"), clean=pictures[use], small=np.stack([s[use] for s in small]))
+    os.replace(out.with_suffix(".part.npz"), out)
 
 
 def pairs():
@@ -99,7 +102,8 @@ def pairs():
 class Network(nn.Module):
     def __init__(self):
         super().__init__()
-        self.c = nn.ModuleList([nn.Conv2d(1, 8, 3, padding=1)] + [nn.Conv2d(8, 8, 3, padding=1) for _ in range(5)] + [nn.Conv2d(8, 4, 3, padding=1)])
+        layer = lambda i, o: nn.Conv2d(i, o, 3, padding=1, padding_mode="replicate")
+        self.c = nn.ModuleList([layer(1, 8), *(layer(8, 8) for _ in range(5)), layer(8, 4)])
 
     def forward(self, x):
         first = y = self.c[0](x)
@@ -112,6 +116,7 @@ class Network(nn.Module):
         """The numbers out of the author's shader: one vec4 or mat4 for each place read, four features at a time."""
         numbers = lambda s: torch.tensor([float(v) for v in re.findall(r"-?\d+\.?\d*(?:e-?\d+)?", s)])
         passes = curl(RELEASED).split("//!DESC")[1:14]
+        assert len(passes) == 13
         for k, text in enumerate(passes):
             c, o = self.c[k // 2], k % 2 * 4
             c.bias[o:o + 4] = numbers(re.search(r"result = vec4\((.*?)\)", text)[1])
@@ -123,18 +128,18 @@ class Network(nn.Module):
         return self
 
 
-def train(steps=60000, batch=48, side=72):
+def train(net, steps=60000, batch=48, side=72):
     torch.manual_seed(1)
     torch.backends.cudnn.benchmark = True
     clean, small = [], []
-    for file in sorted(glob.glob(str(WORK / "pairs/*.npz"))):
+    for file in sorted(glob.glob(str(WORK / "pairs/*_??.npz"))):
         d = np.load(file)
         for i in range(len(d["clean"])):
             for version in d["small"]:
                 clean.append(torch.from_numpy(d["clean"][i]).cuda())
                 small.append(torch.from_numpy(version[i]).cuda())
     unit = lambda v: ((torch.stack(v)[:, None].float() - 16) / 219).clamp(0, 1)
-    net = Network().released().cuda()
+    net = net.cuda()
     mean = copy.deepcopy(net) # a running mean of the numbers: steadier than the last ones
     adam, rnd = torch.optim.Adam(net.parameters()), np.random.default_rng(1)
     for step in range(steps):
@@ -180,6 +185,7 @@ inline constexpr float kAiNetwork[] = {
 
 if __name__ == "__main__":
     WORK.mkdir(parents=True, exist_ok=True)
+    start = Network().released()
     fetch()
     pairs()
-    write(train())
+    write(train(start))

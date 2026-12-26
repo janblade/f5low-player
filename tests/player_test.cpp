@@ -93,6 +93,20 @@ void Multipliers()
             file.clear();
         }
         {
+            Trouble t; // AI upscale comes first and alone; it is only told
+            start(t);
+            t.Trying("tensor", true, true);
+            CHECK(file == "trying ai\n");
+            Trouble next;
+            CHECK(start(next) == std::vector<std::string> { "ai" } && !next.Failed("ai") && file.empty());
+            next.Trying("tensor", false, true);
+            next.Works("ai");
+            next.Trying("tensor", false, true);
+            CHECK(file == "trying tensor\n");
+            next.Trying("", false);
+            CHECK(file.empty());
+        }
+        {
             Trouble t; // Neural Rendering is only told; rubbish is skipped
             file = "trying neural\ntrying ../x\n\nfailed\ntrying \nfailed fsr\r\n";
             CHECK(start(t) == std::vector<std::string> { "neural" } && !t.Failed("neural") && !t.Failed("fsr"));
@@ -190,18 +204,27 @@ void Vblanks()
 void Files()
 {
     Settings s;
-    s.volume = 0.25f, s.muted = true, s.generator = "FSR", s.multiplier = 2, s.neural = true, s.neuralStrength = 0.5f;
+    s.volume = 0.25f, s.muted = true, s.generator = "FSR", s.multiplier = 2, s.neural = true, s.neuralStrength = 0.5f, s.upscale = UpscaleAi, s.sharpen = SharpenAlways, s.sharpenStrength = 0.75f;
     s.placed = true, s.x = -1900, s.y = 30, s.width = 800, s.height = 600, s.maximised = true;
     const Settings r = ReadSettings(WriteSettings(s));
     CHECK(r.volume == 0.25f && r.muted && r.generator == "FSR" && r.multiplier == 2 && r.neural && r.neuralStrength == 0.5f);
+    CHECK(r.upscale == UpscaleAi);
+    CHECK(r.sharpen == SharpenAlways && r.sharpenStrength == 0.75f);
     CHECK(r.placed && r.x == -1900 && r.y == 30 && r.width == 800 && r.height == 600 && r.maximised);
+
+    CHECK(ShownSize(1920, 1080, 2560, 1440) == Shown::Enlarged && ShownSize(2560, 1440, 1920, 1080) == Shown::Smaller);
+    CHECK(ShownSize(1920, 1080, 1920, 1080) == Shown::Full && ShownSize(1920, 1080, 1919, 1080) == Shown::Full);
+
+    CHECK(Sharpens(SharpenEnlarged, 0.4f, Shown::Enlarged, true) && !Sharpens(SharpenEnlarged, 0.4f, Shown::Full, false));
+    CHECK(Sharpens(SharpenAlways, 0.4f, Shown::Smaller, false) && !Sharpens(SharpenAlways, 0.4f, Shown::Full, true));
+    CHECK(!Sharpens(SharpenOff, 1, Shown::Enlarged, false) && !Sharpens(SharpenAlways, 0, Shown::Enlarged, false));
 
     const Settings d;
     for (const char* bad : { "", "\0\1\2", "nonsense\nvolume=0.1\n",
-                             "F5Low settings 1\nvolume=7\nmultiplier=99\nstrength=nan\nwindow=1 2 3\ngenerator\n=\n" })
+                             "F5Low settings 1\nvolume=7\nmultiplier=99\nstrength=nan\nupscale=2\nsharpen=3\nsharpness=2\nwindow=1 2 3\ngenerator\n=\n" })
     {
         const Settings g = ReadSettings(bad);
-        CHECK(g.volume == d.volume && g.multiplier == 0 && g.neuralStrength == 1 && !g.placed && g.generator.empty());
+        CHECK(g.volume == d.volume && g.multiplier == 0 && g.neuralStrength == 1 && g.upscale == UpscalePlain && g.sharpen == SharpenEnlarged && g.sharpenStrength == 0.4f && !g.placed && g.generator.empty());
     }
     CHECK(ReadSettings("F5Low settings 1\r\nvolume=0.5\r\n").volume == 0.5f);
     CHECK(!ReadSettings("F5Low settings 1\nwindow=0 0 10 10\n").placed);

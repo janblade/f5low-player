@@ -126,7 +126,7 @@ struct Window
             return;
         const std::wstring video = Wide(text::VideoFiles), all = Wide(text::AllFiles);
         const COMDLG_FILTERSPEC filters[] = {
-            { video.c_str(), L"*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.ts;*.m2ts;*.mpg;*.mpeg;*.wmv;*.flv;*.ogv" },
+            { video.c_str(), L"*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.3gp;*.3g2;*.ts;*.m2ts;*.mpg;*.mpeg;*.wmv;*.flv;*.ogv" },
             { all.c_str(), L"*.*" },
         };
         dialog->SetFileTypes(2, filters);
@@ -609,7 +609,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     type.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     type.lpszClassName = L"F5LowPlayer";
-    type.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)); // f5player.rc
     RegisterClassExW(&type);
 
     // first size: 1280x720 dp in the middle of the primary monitor's work area; a test window small in a corner

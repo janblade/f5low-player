@@ -146,6 +146,7 @@ def runs(player):
         r["fewintel"] = [*exe, "few", player, c("n24.mkv")]
         r["playintel30"] = [*exe, "play", player, c("n30.mkv"), 30, 5, 6, 1]
         r["churnintel"] = [*exe, "churn", player, c("six.mkv"), 6, 1]
+    r["larger"] = [*exe, "larger", player, c("n30.mkv"), c("pq.mkv")]
     r["bad"] = [*exe, "bad", player, c("six.mkv"), WORK / "empty"]
     r["edge"] = [*exe, "edge", player, CLIPS]
     r["split"] = [*exe, "split", player, CLIPS]

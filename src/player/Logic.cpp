@@ -53,7 +53,7 @@ std::vector<std::string> Trouble::Read(const std::string& data)
         const std::string what = line.substr(0, space);
         if (what == "trying")
             ended.push_back(name);
-        if ((what == "trying" || what == "failed") && name != Neural) // Neural Rendering is only switched off
+        if ((what == "trying" || what == "failed") && name != Neural && name != Ai) // those two are only switched off
             _failed.insert(name);
     }
     _written = Write(); // the caller writes it
@@ -81,9 +81,15 @@ void Trouble::Changed()
     }
 }
 
-void Trouble::Trying(const std::string& generator, bool neural)
+void Trouble::Trying(const std::string& generator, bool neural, bool ai)
 {
     _trying.clear();
+    if (ai && !_works.count(Ai))
+    {
+        _trying.insert(Ai);
+        Changed();
+        return;
+    }
     if (!generator.empty() && !_works.count(generator))
         _trying.insert(generator);
     if (neural && !_works.count(Neural))
@@ -236,11 +242,22 @@ constexpr const char* SettingsHead = "F5Low settings 1";
 constexpr const char* RecentHead = "F5Low recent 1";
 } // namespace
 
+Shown ShownSize(int width, int height, int outWidth, int outHeight)
+{
+    const double ratio = double(outWidth) * outHeight / (double(width) * height);
+    return ratio > 1.01 ? Shown::Enlarged : ratio >= 0.99 ? Shown::Full : Shown::Smaller; // a rounded pixel is no change
+}
+
+bool Sharpens(int which, float strength, Shown size, bool hdr10)
+{
+    return strength > 0 && (size == Shown::Enlarged ? which != SharpenOff : which == SharpenAlways && !hdr10);
+}
+
 std::string WriteSettings(const Settings& s)
 {
     std::string out = std::string(SettingsHead) + "\nvolume=" + Str(s.volume) + "\nmuted=" + (s.muted ? "1" : "0") + "\ngenerator=" + s.generator +
                       "\nmultiplier=" + std::to_string(s.multiplier) + "\nneural=" + (s.neural ? "1" : "0") + "\nstrength=" + Str(s.neuralStrength) +
-                      "\n";
+                      "\nupscale=" + std::to_string(s.upscale) + "\nsharpen=" + std::to_string(s.sharpen) + "\nsharpness=" + Str(s.sharpenStrength) + "\n";
     if (s.placed)
         out += "window=" + std::to_string(s.x) + " " + std::to_string(s.y) + " " + std::to_string(s.width) + " " + std::to_string(s.height) +
                "\nmaximised=" + (s.maximised ? "1" : "0") + "\n";
@@ -275,6 +292,16 @@ Settings ReadSettings(std::string_view text)
             s.neural = value == "1";
         else if (key == "strength")
             s.neuralStrength = Unit(value, s.neuralStrength);
+        else if (key == "upscale")
+            s.upscale = value == "1" ? UpscaleAi : UpscalePlain;
+        else if (key == "sharpen")
+        {
+            int k = 0;
+            if (Number(value, k) && k >= SharpenOff && k <= SharpenAlways)
+                s.sharpen = k;
+        }
+        else if (key == "sharpness")
+            s.sharpenStrength = Unit(value, s.sharpenStrength);
         else if (key == "maximised")
             s.maximised = value == "1";
         else if (key == "window")

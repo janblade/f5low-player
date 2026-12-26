@@ -46,6 +46,15 @@ struct UiState // all texts UTF-8
     bool neural = false;
     float neuralStrength = 1;
     std::string neuralUnavailable;
+    int upscale = 0;        // 0 plain, 1 by AI
+    std::string aiProblem;  // why it is not used although chosen
+    bool aiWorking = false; // the picture shown went through it
+    int sharpen = 1; // 0 off, 1 enlarged videos, 2 all
+    float sharpenStrength = 0.4f;
+    bool sharpenFailed = false;
+    bool sharpened = false; // the picture shown is
+    int videoHeight = 0, shownHeight = 0; // pixels; 0: no picture yet
+    int shownSize = 0;                    // against the video's own: -1 smaller, 0 the same, 1 enlarged
     std::string notice; // one short message
     std::vector<UiRecent> recent;
     std::string linkProblem; // under the link box
@@ -73,6 +82,9 @@ struct UiCommand
         SetMultiplier,     // number: 1..6
         SetNeural,         // number: 0 / 1
         SetNeuralStrength, // number: 0..1
+        SetUpscale,         // number: 0 / 1
+        SetSharpen,         // number: 0 / 1 / 2
+        SetSharpenStrength, // number: 0..1
         SetFullscreen,     // number: 0 / 1
         OpenFileDialog,
         OpenRecent, // text: path

@@ -25,13 +25,14 @@ void main(uint2 id : SV_DispatchThreadID)
         return;
     // pixel centres line up: output centre (i + 0.5) is input position (i + 0.5) * in / out
     const float at = ((axis == 0 ? id.x : id.y) + 0.5) * inLength / outLength - 0.5;
-    const int base = int(floor(at));
+    const float wide = max(1, float(inLength) / outLength); // smaller: the curve covers as much more
+    const int last = int(floor(at + 3 * wide));
     float3 sum = 0;
     float total = 0;
-    for (int k = -2; k <= 3; ++k)
+    for (int k = int(ceil(at - 3 * wide)); k <= last; ++k)
     {
-        const float w = Weight(at - (base + k));
-        const int c = clamp(base + k, 0, int(inLength) - 1);
+        const float w = Weight((at - k) / wide);
+        const int c = clamp(k, 0, int(inLength) - 1);
         const int2 from = axis == 0 ? int2(c, id.y) : int2(id.x, c);
         sum += In.Load(int3(from, 0)).rgb * w;
         total += w;

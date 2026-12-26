@@ -1,7 +1,7 @@
 """The upscale bench command against known answers, on made-up clips, under the debug layers.
 python tests/upscale_test.py <an ffmpeg.exe> [folder of nvngx_dlss.dll]      (without the folder DLSS is left out)
 
-plain at the clip's own size gives the decoded picture; flat grey stays the same grey; an enlarged picture is not
+plain at the clip's own size gives the decoded picture; flat grey stays the same grey (AI: within 1); an enlarged picture is not
 shifted; the sharpeners change it; whether RTX Video did anything is reported (it is up to the driver); DLSS does better with Optical F5Low's motion as it is than with none or with the opposite sign.
 """
 import pathlib, subprocess, sys
@@ -62,7 +62,7 @@ def check(name, ok, detail):
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-methods = ["plain", "baba", "opti", "rtx"] + (["dlss"] if DLSS else [])
+methods = ["plain", "baba", "opti", "ai", "rtx"] + (["dlss"] if DLSS else [])
 # blocks of noise with soft edges: the picture, its 2x area shrink, and the same moving 1.5 / 0.5 small pixels a picture
 noise = ["-f", "lavfi", "-i", "color=c=gray:s=200x120:r=25,format=gray,noise=alls=100:allf=u:all_seed=5"]
 still = OUT / "still.png"
@@ -81,7 +81,7 @@ results.append(check("same size", np.array_equal(same, truth), f"largest differe
 flat = bench(["decode", grey], 320, 180)[0, 0, 0]
 for m in methods:
     got = upscale(grey, m, 640, 360)
-    results.append(check(f"flat grey, {m}", (got == flat).all(), f"largest difference {np.abs(got - flat).max():.0f}"))
+    results.append(check(f"flat grey, {m}", np.abs(got - flat).max() <= (m == "ai"), f"largest difference {np.abs(got - flat).max():.0f}"))
 enlarged = {}
 for m in methods:
     enlarged[m] = upscale(small, m, 640, 360)[-1]
@@ -90,6 +90,10 @@ for m in methods:
     s = shift(luma(enlarged[m]), luma(truth[-1]))
     # a half-pixel mistake would read 0.5; DLSS, without jitter, sits about 0.1 off on this noise
     results.append(check(f"position, {m}", np.abs(s).max() < 0.25, f"shift {s[0]:+.3f} {s[1]:+.3f} px"))
+for size in ((480, 270), (640, 300)):  # AI upscale makes it twice as large, and then this size
+    a, b = (luma(upscale(small, m, *size)[-1]) for m in ("ai", "plain"))
+    s = shift(a, b)
+    results.append(check(f"position, ai at {size[0]}x{size[1]}", np.abs(s).max() < 0.1, f"shift from plain {s[0]:+.3f} {s[1]:+.3f} px"))
 for m in ("baba", "opti"):
     change = np.abs(enlarged[m] - enlarged["plain"]).mean()
     # one that does nothing gives exactly 0; OptiSharpen on this noise about 0.25

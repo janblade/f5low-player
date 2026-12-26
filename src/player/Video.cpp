@@ -151,6 +151,14 @@ void Video::Blit(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE ta
     Gpu::Barrier(list, texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, kCommon);
 }
 
+void Video::SetSharpen(int which, float strength)
+{
+    if (which != _sharpen || strength != _strength)
+        _scaled = nullptr; // the picture on the screen is made anew
+    _sharpen = which;
+    _strength = strength;
+}
+
 void Video::Draw(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE target, const ShownPicture& p, int width, int height,
                  ID3D12Fence* fence, uint64_t value, double now)
 {
@@ -160,7 +168,10 @@ void Video::Draw(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE ta
         return;
     const bool turned = p.rotation % 180 != 0;
     const uint32_t outWidth = turned ? rect.height : rect.width, outHeight = turned ? rect.width : rect.height;
-    const bool enlarge = double(outWidth) * outHeight > 1.01 * p.width * p.height;
+    // against the video's own size, whatever was done to the picture on its way here
+    const player::Shown size = player::ShownSize(p.sourceWidth, p.sourceHeight, outWidth, outHeight);
+    const bool sharp = player::Sharpens(_sharpen, _strength, size, p.color.pq);
+    const bool enlarge = !_failed && (size == player::Shown::Enlarged || sharp);
 
     if (_building.valid() && _building.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
     {
@@ -180,7 +191,7 @@ void Video::Draw(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE ta
     }
     const bool fits = _scaler && _scaler->width == p.width && _scaler->height == p.height && _scaler->outWidth == outWidth &&
                       _scaler->outHeight == outHeight;
-    if (enlarge && !fits && !_failed)
+    if (enlarge && !fits)
     {
         // Building compiles shaders: on a thread of its own, and only for a size that stays
         _pending = true;
@@ -190,7 +201,7 @@ void Video::Draw(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE ta
             _building = std::async(std::launch::async, [this, w = p.width, h = p.height, outWidth, outHeight] {
                 auto s = std::make_unique<Scaler>(Scaler { w, h, outWidth, outHeight });
                 s->resample = std::make_unique<Resample>(_gpu, w, h, outWidth, outHeight);
-                s->sharpen = std::make_unique<Sharpen>(_gpu, _folder, Sharpen::Kind::OptiNatural, outWidth, outHeight, 0.4f);
+                s->sharpen = std::make_unique<Sharpen>(_gpu, _folder, Sharpen::Kind::OptiNatural, outWidth, outHeight, 0.0f);
                 return s;
             });
     }
@@ -203,7 +214,12 @@ void Video::Draw(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE ta
     {
         if (_fence) // a pass has one set of descriptors: not while the list that used it last is in flight
             WaitFence(_fence.Get(), _scaledAt, "the last enlargement");
-        _scaled = _scaler->sharpen->Record(list, _scaler->resample->Record(list, p.texture.Get()));
+        _scaled = _scaler->resample->Record(list, p.texture.Get());
+        if (sharp)
+        {
+            _scaler->sharpen->SetStrength(_strength);
+            _scaled = _scaler->sharpen->Record(list, _scaled);
+        }
         _number = p.number;
         _epoch = p.epoch;
         _scaledAt = value;

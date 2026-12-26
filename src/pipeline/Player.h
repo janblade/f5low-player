@@ -15,6 +15,8 @@ struct ShownPicture
 {
     ComPtr<ID3D12Resource> texture; // R8G8B8A8_UNORM (sRGB values) or R10G10B10A2_UNORM, COMMON state, complete on the GPU
     uint32_t width = 0, height = 0;
+    uint32_t sourceWidth = 0, sourceHeight = 0; // the video's own: the texture may be smaller, or larger with AI upscale
+    bool ai = false;                            // enlarged by it
     double seconds = 0, duration = 0; // media time
     uint64_t epoch = 0;               // a seek or a new file starts another one
     uint64_t number = 0;              // 1, 2, ... in the order made, which is not the order shown: skips cannot be counted
@@ -44,7 +46,9 @@ struct PlayerSettings // changed at any time with Player::Apply
     uint32_t multiplier = 6; // 1: off. The highest that stays at or below the screen's rate is the window's choice
     bool neural = false;
     float neuralStrength = 1;
-    uint32_t maxWidth = 0, maxHeight = 0; // pictures larger than the screen are made smaller first; 0: no limit
+    bool ai = false; // pictures smaller than the screen are enlarged to it by AI, at most twice
+    uint32_t maxWidth = 0, maxHeight = 0; // the screen. Pictures larger than it are made smaller first; 0: no limit
+    uint32_t slowAi = 0; // for the tests: AI takes this many ms longer per picture; UINT32_MAX: it cannot start
 };
 
 struct PlayerStatus // a copy, any time
@@ -66,7 +70,9 @@ struct PlayerStatus // a copy, any time
     uint32_t slowedTo = 0;         // the multiplier in use because the one asked for is too much for this computer; 0: it is not
     bool neuralWorking = false;    // it is in use
     std::string neuralProblem;     // why Neural Rendering is off although asked for; in plain words
-    std::string detail;            // the technical reason behind the last of the two, for the log
+    std::string aiProblem;         // why AI upscale is off although asked for; in plain words
+    bool aiIdle = false;           // asked for, but this video is as large as the screen already
+    std::string detail;            // the technical reason behind the last of these, for the log
     std::string soundProblem;      // why the chosen sound track is silent
     uint64_t made = 0, cuts = 0, underruns = 0, damaged = 0, late = 0; // late: pictures ready only after their time
     bool sourceLost = false; // state Failed: a link's streams ended or were refused; resolve it again and Open at `position`
@@ -77,7 +83,7 @@ struct PlayerStatus // a copy, any time
 class Player
 {
   public:
-    // gpu: the window's context; the pipeline makes its own from it. folder: where f5low\, nr\, sharpen\ lie (full path).
+    // gpu: the window's context; the pipeline makes its own from it. folder: where f5low\, nr\, ai\ lie (full path).
     Player(const Gpu& gpu, const std::wstring& folder);
     ~Player(); // stops everything; bounded
     Player(const Player&) = delete;

@@ -158,6 +158,9 @@ struct Player::Impl
             picture->isSource = step % m == 0;
             picture->width = config.width;
             picture->height = config.height;
+            picture->sourceWidth = config.width;
+            picture->sourceHeight = config.height;
+            picture->ai = settings.ai;
             picture->pixelAspect = config.par;
             picture->rotation = config.rotation;
             if (++step >= m)

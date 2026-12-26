@@ -28,7 +28,7 @@ p.picture(os.path.join(work, name + "_home.png"))
 print("opened", p.opened(), "title", ascii(p.title()))
 log = p.close()
 print(log.summary)
-for file in [os.path.join(data, n) for n in ("recent.txt", "settings.txt")] + [p.log, os.path.join(work, name + ".stderr")]:
+for file in [os.path.join(data, n) for n in ("recent.txt", "settings.txt", "log.txt")] + [p.log, os.path.join(work, name + ".stderr")]:
     words = open(file, encoding="utf-8", errors="replace").read()
     check(not re.search("googlevideo|ttvnw|cloudfront", words), "no stream address in " + os.path.basename(file))
 print("\n".join("%8.2f %s" % (t, e) for t, e in log.events if re.search("link|resolve|open at|notice|error|fail|lost|stuck|apply|state", e))[:3000])

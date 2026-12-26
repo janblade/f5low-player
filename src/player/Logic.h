@@ -31,10 +31,12 @@ class Trouble
 {
   public:
     static constexpr const char* Neural = "neural";
+    static constexpr const char* Ai = "ai";
     std::function<void(const std::string&)> save; // called with what Write returns, when that changes
     std::vector<std::string> Read(const std::string& data); // returns what ended the player last time
     std::string Write() const;
-    void Trying(const std::string& generator, bool neural); // what is on now; empty: none
+    // What is on now; empty: none. ai: it comes before the others, so they are not blamed until it works
+    void Trying(const std::string& generator, bool neural, bool ai = false);
     void Works(const std::string& name);
     void Hangs(const std::string& name);   // it never answered: not used at the next start
     void Forgive(const std::string& name); // the user picked it again
@@ -98,6 +100,32 @@ class VblankTimer
     int _latency = 2;
 };
 
+// How a video smaller than the screen is enlarged
+enum Upscaling
+{
+    UpscalePlain,
+    UpscaleAi,
+};
+
+// OptiSharpen: which pictures it works on
+enum Sharpening
+{
+    SharpenOff,
+    SharpenEnlarged,
+    SharpenAlways, // also a video at its own size or shown smaller
+};
+
+// How large a video is shown, against its own size.
+enum class Shown
+{
+    Smaller,
+    Full,
+    Enlarged,
+};
+Shown ShownSize(int width, int height, int outWidth, int outHeight);
+// hdr10: only when enlarged, as the passes would cost its fine steps
+bool Sharpens(int which, float strength, Shown size, bool hdr10);
+
 struct Settings
 {
     float volume = 0.7f;
@@ -106,6 +134,9 @@ struct Settings
     int multiplier = 0;    // 0: chosen for the screen
     bool neural = false;
     float neuralStrength = 1;
+    int upscale = UpscalePlain;
+    int sharpen = SharpenEnlarged;
+    float sharpenStrength = 0.4f; // OptiScaler's default
     bool placed = false; // x, y, width, height hold the window's place
     int x = 0, y = 0, width = 0, height = 0;
     bool maximised = false;

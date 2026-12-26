@@ -64,6 +64,8 @@ struct Prepared
     int rotation = 0;
     ColorInfo color;
     bool reset = false;
+    uint32_t sourceWidth = 0, sourceHeight = 0;
+    bool ai = false;
     std::shared_ptr<Pool> colors, motions;
     ComPtr<ID3D12Resource> picture, motion;
 
@@ -207,6 +209,9 @@ struct State
     std::vector<bool> generatorSlow;         // ... because it was too slow
     std::vector<bool> generatorBlocked;      // cannot run whatever is tried
     std::string neuralBlocked, neuralUnavailable; // cannot run whatever is tried; a start with this file failed
+    bool neuralSlow = false;                      // ... because it was too slow
+    uint32_t workWidth = 0, workHeight = 0;       // of the pictures worked on now; what failed at another size says nothing
+    uint64_t aiAsked = 1;                         // a new one: AI upscale may be tried again with this file
 
     // Under m. Is there a generator besides this one that has not failed with this file?
     bool AnotherGenerator(int but) const
@@ -227,6 +232,22 @@ struct State
                 generatorFound[g].clear();
                 ++settingsSerial;
             }
+    }
+
+    // Under m. The same for Neural Rendering too. smaller: the pictures are, so what failed for any reason may work now.
+    void LessToDo(bool smaller)
+    {
+        ForgiveSlow();
+        if (smaller)
+            for (size_t g = 0; g < generators.size(); ++g)
+                if (!generatorBlocked[g])
+                    generatorFound[g].clear();
+        if (neuralSlow || smaller)
+        {
+            neuralSlow = false;
+            neuralUnavailable.clear();
+        }
+        ++settingsSerial;
     }
 
     static double Now() { return Clock::Qpc(); }

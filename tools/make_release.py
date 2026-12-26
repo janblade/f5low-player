@@ -11,6 +11,8 @@ if subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"], te
 folder = out / f"F5Low-Player-{version}"
 if folder.exists():
     sys.exit(f"{folder} exists already")
+if (ROOT / "deps/f5low-local").exists() or (BUILD / "f5low/f5low.dll").read_bytes() != (ROOT / "deps/f5low/f5low.dll").read_bytes():
+    sys.exit("deps/f5low-local replaces parts of the pinned f5low kit (or did at the last build): not for a release")
 folder.mkdir(parents=True)
 
 libraries = [p.name for pattern in ("av*-*.dll", "sw*-*.dll") for p in BUILD.glob(pattern)]
@@ -21,7 +23,7 @@ for f in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]:
 for d in ["ui", "sharpen", "licences"]:
     shutil.copytree(BUILD / d, folder / d)
 (folder / "f5low").mkdir()
-for f in ["f5low.dll", "libxess_fg.dll", "LICENSE", "XeSS_LICENSE.txt", "zstd_LICENSE.txt"]:
+for f in ["f5low.dll", "libxess_fg.dll", "libxell.dll", "LICENSE", "XeSS_LICENSE.txt", "zstd_LICENSE.txt"]:
     shutil.copy2(BUILD / "f5low" / f, folder / "f5low")
 
 deps = json.loads((ROOT / "deps.lock.json").read_text(encoding="utf-8"))

@@ -13,6 +13,8 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Error | Card: "This video cannot be played", the player's reason, "Open another file" |
 | Generator unavailable | Its button is greyed with the reason as its second line; multipliers above its limit are struck through |
 | Generation stopped | Line in the panel: "Frame generation is off: <reason>"; the fps button shows the source rate |
+| Upscale | Plain / AI. When AI cannot be used, a line says why |
+| OptiSharpen | Off / When enlarged / Always, a strength slider unless off, and a line that says how large the video is shown, whether AI enlarged it, and whether it is sharpened |
 | Neural Rendering unavailable | Switch greyed, reason line under it, no strength slider |
 
 ## Controls

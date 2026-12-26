@@ -1,4 +1,7 @@
 <p align="center">
+  <img src="docs/images/logo.svg" width="96" alt="The F5Low Player mark: an orange F and a cyan 5">
+</p>
+<p align="center">
   <img src="docs/images/banner.gif" width="100%" alt="F5Low Player. A black cheetah runs, becomes a hawk, lands, walks as a man and runs again; the pictures in between follow in cyan. Your 24 fps videos, as smooth as your screen.">
 </p>
 
@@ -24,21 +27,19 @@ makes the pictures in between**, on your graphics card, while you watch.
 | Generator | Up to | Graphics card |
 |---|---|---|
 | **XeFG Tensor** | 6x | NVIDIA RTX |
-| **Intel XeFG** | 6x | any with Direct3D 12 and Shader Model 6.4 (*) |
+| **Intel XeFG** | 6x | any with Direct3D 12 and Shader Model 6.4 |
 | **FSR** | 2x | any with Direct3D 12 |
 
 They all work from **Optical F5Low**, our own motion estimation. It reads the movement from the pictures themselves, so it
 needs nothing from the video but the video.
-
-(*) Not in the download yet: it needs the next release of [f5low-fg](https://github.com/janblade/f5low-fg).
 
 ## Try it
 
 **[Download the newest version](../../releases/latest)**, unpack the zip and double-click `f5player.exe`. Nothing is
 installed. Windows may warn you, because the program is not signed yet: More info, then Run anyway.
 
-The player is young: it runs well on the RTX 50 card it was made on, and other cards are still being tested. FSR needs two
-files from AMD, which `get-fsr.cmd` in the zip fetches for you.
+The player is young: it runs well on the RTX 50 card it was made on, and other cards are still being tested. A slower card may
+not manage 6x: the player then lowers it. FSR needs two files from AMD, which `get-fsr.cmd` in the zip fetches for you.
 
 **Build it yourself** on Windows 10 or 11 (64-bit) with Visual Studio 2022 with C++, Python 3 and
 [vcpkg](https://github.com/microsoft/vcpkg):
@@ -77,9 +78,15 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
 - **Live streams** have no seeking. Advertisements are not blocked, and videos that need an account do not play.
 - **Generated pictures are a guess.** Fast or tangled movement can smear; <kbd>G</kbd> → Off shows the video as it was
   made.
+- **Larger and sharper:** a video smaller than the window is enlarged and sharpened with OptiSharpen. <kbd>G</kbd> shows
+  whether it is, sets the strength, turns it off, or sharpens every normal-range video. **Upscale → AI** lets a small neural network
+  do the enlarging, up to the size of the screen and at most twice; it also cleans up compression. It works the graphics
+  card harder, in a small window too, and turns itself off when a video is too much.
+- **Twitch** often begins with its own advertisement card for about half a minute. The stream follows by itself.
 - **HDR** videos are shown in normal brightness range.
-- **Private by design.** No account and no statistics. Settings and recent videos stay in
-  `%LOCALAPPDATA%\F5Low Player`.
+- **Private by design.** No account and no statistics. Settings, recent videos and a log of the last two runs
+  stay in `%LOCALAPPDATA%\F5LowPlayer`. When something fails, `log.txt` there says what happened, and `log-before.txt` the
+  same for the run before. They hold the names of the videos and links you opened.
 
 </details>
 
@@ -97,9 +104,13 @@ It stands on [FFmpeg](https://ffmpeg.org) (LGPL), [RmlUi](https://github.com/mik
 [FreeType](https://freetype.org), [libass](https://github.com/libass/libass) (ISC),
 [AMD FidelityFX](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) (headers MIT; its DLLs have AMD's own licence),
 [Intel XeSS](https://github.com/intel/xess) (Intel Simplified Software License), Neural (BaBa) sharpening by Barbatos
-Bachiko (MIT), and the fonts [Inter](https://github.com/rsms/inter) and
+Bachiko (MIT), [ArtCNN](https://github.com/Artoriuz/ArtCNN) by João Chrisóstomo (MIT; AI upscale has
+its design, trained further by us), and the fonts [Inter](https://github.com/rsms/inter) and
 [Chakra Petch](https://github.com/cadsondemak/Chakra-Petch) (OFL). Optical F5Low comes from
 [OptiScaler-F5](https://github.com/janblade/OptiScaler-F5-DLSSNR-Multipass).
+
+AI upscale learned from pictures of *Tears of Steel*, *Sintel* and *Big Buck Bunny*, © Blender Foundation,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), and *Sita Sings the Blues* by Nina Paley (public domain).
 
 Pictures on this page: *Sita Sings the Blues* by Nina Paley (public domain) and *Big Buck Bunny*, © Blender Foundation,
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

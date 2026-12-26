@@ -6,6 +6,7 @@
     <div id="head">
         <div id="brand">
             <button id="backbtn" data-cmd="home"><img src="icon:back" class="back"/></button>
+            <div id="mark"><img src="icon:markf" class="markf"/><img src="icon:mark5" class="mark5"/></div>
             <span id="appname"/>
             <img src="icon:barcode" class="barcode"/>
         </div>
@@ -49,6 +50,19 @@
             <div id="gens"/>
             <div class="label" id="multhead"/>
             <div id="mults"/>
+            <div id="picture">
+                <div id="uphead"/>
+                <div id="ups"/>
+                <div id="upnote"/>
+                <div id="sharphead"/>
+                <div id="sharps"/>
+                <div id="sharprow">
+                    <span id="sharplabel"/>
+                    <div id="sharpness" class="slider"><div class="track"><div id="sharpfill" class="fill"/></div><div id="sharpthumb" class="thumb"/></div>
+                    <span id="sharpvalue"/>
+                </div>
+                <div id="sharpnote"/>
+            </div>
             <div id="neural">
                 <button id="nrswitch" data-cmd="neural"><span id="nrlabel"/><span id="switch"><span id="knob"/></span></button>
                 <div id="nrwhy"/>

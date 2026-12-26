@@ -148,14 +148,14 @@ def flow(work):
     check(len(p.opened()) == 2 and last[1] == other and last[2] and 58 < last[0] < 75, "the chosen quality at the same place, paused: %s" % (last,))
     check(p.calls() == ["abcdefghij1"], "a quality change asks YouTube for nothing")
     p.keys(ESC, BACK, then=1.0)  # Home
-    check(p.count("command 15 ") == 1, "home")
+    check(p.count("command 18 ") == 1, "home")
 
     # opened again from the list, by paste and by drop: it goes on where it was, in the chosen quality
     p.keys(*[TAB] * 9, then=0.2)  # minimise, maximise, close, choose, box, play, update, remove, first card
     p.keys(ENTER)
     p.until(r"^open at ", 3)
     last = p.opened()[-1]
-    check(p.count("command 14 ") == 1 and last[1] == other and 58 < last[0] < 75 and not last[2], "from the recent list: %s" % (last,))
+    check(p.count("command 17 ") == 1 and last[1] == other and 58 < last[0] < 75 and not last[2], "from the recent list: %s" % (last,))
     p.wait(1)
     p.clipboard("some words, no link")
     p.ctrl("V")

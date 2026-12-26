@@ -72,7 +72,8 @@ class Presenter
     void Media(int appCommand);
     void ShowNotice(const std::string& text);
     void Shot() { _shot = _dirty = true; }
-    void Event(const std::string& text); // into the log
+    // into the logs. often: things that come by the hundred while the mouse moves, not for the kept one
+    void Event(const std::string& text, bool often = false);
 
   private:
     struct Record // one Present, until the statistics say when it was on the screen
@@ -197,6 +198,8 @@ class Presenter
     int _shots = 0;
 
     FILE* _log = nullptr;
+    FILE* _history = nullptr; // log.txt in the data folder: this run's events, for "it did not work"
+    int _historyLines = 0, _lastPlayState = -1;
     Record _records[16];
     uint32_t _written = 0, _lastId = 0;
     struct

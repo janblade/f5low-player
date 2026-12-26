@@ -65,10 +65,8 @@ void FindGenerators(State& s, bool rtx)
     auto& intel = s.generators[1];
     if (!have)
         intel.unavailable = kMissing;
-    else if (!Exists(f5low + L"libxess_fg.dll"))
+    else if (!Exists(f5low + L"libxess_fg.dll") || !Exists(f5low + L"libxell.dll"))
         intel.unavailable = kMissing;
-    else if (!Exists(f5low + L"libxell.dll")) // comes with the f5low release that can hand its pictures to a player
-        intel.unavailable = "Not in this version yet";
     else
     {
         // stays loaded, as with every use of it
@@ -76,7 +74,7 @@ void FindGenerators(State& s, bool rtx)
         if (dll == nullptr)
             intel.unavailable = kMissing;
         else if (GetProcAddress(dll, "f5lowCaptureSet") == nullptr)
-            intel.unavailable = "Not in this version yet";
+            intel.unavailable = "The player's f5low.dll is too old for it";
     }
     if (HasTestMaker()) // a stand-in needs no files
         for (GeneratorInfo& g : s.generators)
@@ -166,6 +164,7 @@ struct Player::Impl
             why.clear();
         st.generatorSlow.assign(st.generatorSlow.size(), false);
         st.neuralUnavailable.clear();
+        st.neuralSlow = false;
         st.prepare = {};
         st.generate = {};
         st.underrunBase = st.audio->Underruns();
@@ -351,7 +350,7 @@ void Player::SetSpeed(double speed)
         if (_impl->s->source.live)
             speed = 1;
         if (speed < _impl->s->clock.Rate())
-            _impl->s->ForgiveSlow();
+            _impl->s->LessToDo(false), ++_impl->s->aiAsked;
         _impl->s->clock.SetRate(speed);
     }
     _impl->s->cv.notify_all();
@@ -375,13 +374,17 @@ void Player::Apply(const PlayerSettings& settings)
     const PlayerSettings old = s.settings;
     s.settings = settings;
     s.settings.neuralStrength = std::clamp(settings.neuralStrength, 0.0f, 1.0f);
-    const bool look = old.neural != settings.neural || (settings.neural && old.neuralStrength != s.settings.neuralStrength);
+    const bool look = old.ai != settings.ai || old.neural != settings.neural || (settings.neural && old.neuralStrength != s.settings.neuralStrength);
     if (look || old.generator != settings.generator || old.multiplier != settings.multiplier)
         ++s.settingsSerial; // what failed is tried again
     if (old.generator != settings.generator || old.multiplier != settings.multiplier)
         s.status.slowedTo = 0;
-    if (old.neural && !settings.neural)
+    if (old.neural && !settings.neural) // also when it is off because it gave up: it is not forgiven itself
         s.ForgiveSlow();
+    if (old.ai && !settings.ai)
+        s.LessToDo(true);
+    if (old.ai != settings.ai)
+        ++s.aiAsked;
     // paused, nothing new would be made: show the picture again with the new look
     if (look && s.paused && !s.ended && s.hasVideo)
         s.Seek(s.clock.Now());

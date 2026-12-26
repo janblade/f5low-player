@@ -167,10 +167,14 @@ LRESULT Presenter::HitTest(int x, int y)
     return _ui->DragArea(x, y) ? HTCAPTION : HTCLIENT;
 }
 
-void Presenter::Event(const std::string& text)
+void Presenter::Event(const std::string& text, bool often)
 {
     if (_log)
         fprintf(_log, "E\t%.4f\t%s\n", Clock::Qpc() - _started, text.c_str()), fflush(_log);
+    if (!_history || often || ++_historyLines > 20000) // a run of weeks does not fill the disk
+        return;
+    fprintf(_history, "%10.2f  %s\n", Clock::Qpc() - _started, _historyLines == 20000 ? "the log is full" : text.c_str());
+    fflush(_history);
 }
 
 void Presenter::Input(const std::function<void(Ui&)>& input)
@@ -287,7 +291,7 @@ void Presenter::OpenFile(const std::string& file)
     for (const player::Recent& r : _recent)
         if (r.path == file)
             at = player::ResumeAt(r.position, r.duration);
-    Event("open at " + std::to_string(at) + " " + file);
+    Event("open at " + std::to_string(at) + " " + FileName(file)); // no folders: the log may be shown to others
     _subs = std::make_unique<SubtitleFeed>(file);
     Start({ file }, at);
     PostMessageW(_window, WM_PLAYER_TITLE, 0, reinterpret_cast<LPARAM>(new std::wstring(Wide(FileName(file)))));
@@ -579,6 +583,7 @@ void Presenter::Apply(const PlayerStatus& status)
         s.multiplier = 1;
     s.neural = _settings.neural && _player->NeuralUnavailable().empty();
     s.neuralStrength = _settings.neuralStrength;
+    s.ai = _settings.upscale == player::UpscaleAi;
     s.maxWidth = _screenWidth;
     s.maxHeight = _screenHeight;
     // What starts now for the first time may take the whole player down on a card nobody has tried: noted on the disk
@@ -592,20 +597,29 @@ void Presenter::Apply(const PlayerStatus& status)
         _trouble.Works(generators[status.madeBy].name);
     if (status.neuralWorking)
         _trouble.Works(player::Trouble::Neural);
+    if (_current && _current->ai)
+        _trouble.Works(player::Trouble::Ai);
     // neither starts with a tiny picture, nor Neural Rendering with HDR
     const bool tiny = status.width && (std::min)(status.width, status.height) < 128;
-    _trouble.Trying(open && !tiny ? starting : "", open && !tiny && s.neural && status.neuralProblem.empty());
+    _trouble.Trying(open && !tiny ? starting : "", open && !tiny && s.neural && status.neuralProblem.empty(),
+                    open && !tiny && s.ai && status.aiProblem.empty() && !status.aiIdle && status.width && status.width < _screenWidth && status.height < _screenHeight);
     if (_appliedOnce && s.generator == _applied.generator && s.multiplier == _applied.multiplier && s.neural == _applied.neural &&
-        s.neuralStrength == _applied.neuralStrength && s.avoided == _applied.avoided && s.maxWidth == _applied.maxWidth && s.maxHeight == _applied.maxHeight)
+        s.neuralStrength == _applied.neuralStrength && s.ai == _applied.ai && s.avoided == _applied.avoided && s.maxWidth == _applied.maxWidth && s.maxHeight == _applied.maxHeight)
         return;
     _applied = s;
     _appliedOnce = true;
-    Event("apply generator " + std::to_string(s.generator) + " x" + std::to_string(s.multiplier) + " neural " + std::to_string(s.neural));
+    Event("apply generator " + std::to_string(s.generator) + " x" + std::to_string(s.multiplier) + " neural " + std::to_string(s.neural) + " ai " + std::to_string(s.ai));
     _player->Apply(s);
 }
 
 void Presenter::Control(const PlayerStatus& status)
 {
+    if (status.state != _lastPlayState)
+    {
+        static const char* const names[] = { "closed", "opening", "playing", "paused", "waiting for data", "ended", "failed" };
+        _lastPlayState = status.state;
+        Event(std::string("state ") + names[status.state] + (status.error.empty() ? "" : ": " + status.error));
+    }
     const double now = Clock::Qpc();
     if (status.state == PlayerStatus::Playing || status.state == PlayerStatus::Buffering)
         _paused = false;
@@ -737,6 +751,21 @@ UiState Presenter::State(const PlayerStatus& status)
     s.neuralUnavailable = _player->NeuralUnavailable();
     if (s.neuralUnavailable.empty())
         s.neuralUnavailable = status.neuralProblem;
+    s.upscale = _settings.upscale;
+    s.aiProblem = status.aiProblem;
+    s.sharpen = _settings.sharpen;
+    s.sharpenStrength = _settings.sharpenStrength;
+    s.sharpenFailed = _video->Failed();
+    if (_current)
+    {
+        const player::Rect r = player::VideoRect(_current->width, _current->height, _current->pixelAspect, _current->rotation, _width, _height);
+        const player::Shown size = player::ShownSize(_current->sourceWidth, _current->sourceHeight, r.width, r.height);
+        s.videoHeight = _current->rotation % 180 ? _current->sourceWidth : _current->sourceHeight;
+        s.shownHeight = r.height;
+        s.aiWorking = _current->ai;
+        s.sharpened = !s.sharpenFailed && player::Sharpens(_settings.sharpen, _settings.sharpenStrength, size, _current->color.pq);
+        s.shownSize = size == player::Shown::Enlarged ? 1 : size == player::Shown::Full ? 0 : -1;
+    }
     s.notice = _notice;
     if (!s.open)
         for (const player::Recent& r : _recent)
@@ -766,7 +795,8 @@ void Presenter::Commands()
     for (const UiCommand& c : commands)
     {
         const int k = static_cast<int>(c.number);
-        Event("command " + std::to_string(c.type) + " " + std::to_string(c.number));
+        Event("command " + std::to_string(c.type) + " " + std::to_string(c.number),
+              c.type == UiCommand::Seek || c.type == UiCommand::SetVolume || c.type == UiCommand::SetNeuralStrength || c.type == UiCommand::SetSharpenStrength);
         _dirty = true;
         // by the UI's place in its list to FFmpeg's stream index
         const auto stream = [&](Kind kind) {
@@ -845,6 +875,9 @@ void Presenter::Commands()
         }
         case UiCommand::SetNeural: _settings.neural = c.number != 0; break;
         case UiCommand::SetNeuralStrength: _settings.neuralStrength = float(c.number); break;
+        case UiCommand::SetUpscale: _settings.upscale = k == 1 ? player::UpscaleAi : player::UpscalePlain; break;
+        case UiCommand::SetSharpen: _settings.sharpen = k; break;
+        case UiCommand::SetSharpenStrength: _settings.sharpenStrength = float(c.number); break;
         case UiCommand::SetFullscreen: PostMessageW(_window, WM_PLAYER_FULLSCREEN, c.number != 0, 0); break;
         case UiCommand::OpenFileDialog: PostMessageW(_window, WM_PLAYER_OPEN_DIALOG, 0, 0); break;
         case UiCommand::OpenRecent:
@@ -922,7 +955,7 @@ void Presenter::SizeBuffers()
         Check(_swap->ResizeBuffers(3, _width = _wantWidth, _height = _wantHeight, DXGI_FORMAT_UNKNOWN,
                                    DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT),
               "ResizeBuffers");
-        Event("buffers " + std::to_string(_width) + "x" + std::to_string(_height));
+        Event("buffers " + std::to_string(_width) + "x" + std::to_string(_height), true);
     }
     D3D12_CPU_DESCRIPTOR_HANDLE view = _rtv->GetCPUDescriptorHandleForHeapStart();
     for (UINT i = 0; i < 3; ++i)
@@ -995,6 +1028,7 @@ void Presenter::Present()
     list->ClearRenderTargetView(view, black, 0, nullptr);
     if (!_file.empty() && _current)
     {
+        _video->SetSharpen(_settings.sharpen, _settings.sharpenStrength);
         _video->Draw(list, view, *_current, _width, _height, _fence.Get(), value, now);
         // over the video, under the controls
         if (const SubtitlePicture* picture = _subs ? _subs->Picture() : nullptr)
@@ -1211,7 +1245,7 @@ void Presenter::Loop()
         // anything that changes without input: a seek's picture, status texts, the recent list
         if (_status.detail != _detail)
             Event("problem " + (_detail = _status.detail));
-        const std::string state = std::to_string(_status.state) + _status.error + _status.generationProblem + _status.neuralProblem + std::to_string(_status.slowedTo) +
+        const std::string state = std::to_string(_status.state) + _status.error + _status.generationProblem + _status.neuralProblem + _status.aiProblem + std::to_string(_status.slowedTo) +
                                   std::to_string(_status.position) + std::to_string(_status.tracks.size()) + _notice + _file;
         if (!moving && !_file.empty() && Take(_player->MediaClock().Now()))
             _dirty = true;
@@ -1266,6 +1300,18 @@ void Presenter::Run()
         fprintf(_log, "# P id t number source playing media intended shown_vblank error_ms late gap sync_ms cpu_ms gpu_ms\n");
     std::error_code ignored;
     fs::create_directories(_options.data, ignored);
+    if (_options.clearRecent) // the logs name videos too
+    {
+        DeleteFileW((fs::path(_options.data) / L"log.txt").c_str());
+        DeleteFileW((fs::path(_options.data) / L"log-before.txt").c_str());
+    }
+    {
+        // the run before is kept: after a problem people start the player again first
+        const std::wstring path = (fs::path(_options.data) / L"log.txt").wstring();
+        MoveFileExW(path.c_str(), (fs::path(_options.data) / L"log-before.txt").c_str(), MOVEFILE_REPLACE_EXISTING);
+        if ((_history = _wfsopen(path.c_str(), L"wb", _SH_DENYWR)))
+            fprintf(_history, "F5Low Player, what it did (seconds since its start). It stays on this computer.\n");
+    }
     if (_options.clearRecent)
     {
         for (const player::Recent& r : player::ReadRecent(ReadFile(fs::path(_options.data) / L"recent.txt")))
@@ -1285,8 +1331,11 @@ void Presenter::Run()
         const bool neural = name == player::Trouble::Neural;
         if (neural)
             _settings.neural = false;
+        const bool ai = name == player::Trouble::Ai;
+        if (ai)
+            _settings.upscale = player::UpscalePlain;
         Event("ended while starting " + name);
-        names += (names.empty() ? "" : text::OrWord) + std::string(neural ? text::Neural : text::Generator(name));
+        names += (names.empty() ? "" : text::OrWord) + std::string(neural ? text::Neural : ai ? text::AiUpscale : text::Generator(name));
     }
     if (!names.empty())
         _crashNotice = Replace(text::CrashNotice, "{name}", names);
@@ -1349,6 +1398,9 @@ void Presenter::Run()
     if (_log)
         fclose(_log);
     _log = nullptr;
+    if (_history)
+        fclose(_history);
+    _history = nullptr;
     if (SUCCEEDED(com))
         CoUninitialize();
 }

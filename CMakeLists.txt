@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(f5low_player LANGUAGES C CXX)
+project(f5low_player LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,9 +38,23 @@ target_include_directories(nr PUBLIC src)
 target_link_libraries(nr PUBLIC media upscale)
 target_compile_options(nr PRIVATE /W4)
 
-add_library(upscale STATIC src/upscale/ComputePass.cpp src/upscale/Resample.cpp src/upscale/Sharpen.cpp
+add_library(upscale STATIC src/upscale/ComputePass.cpp src/upscale/Resample.cpp src/upscale/Sharpen.cpp src/upscale/AiUpscale.cpp
   src/upscale/RtxVideo.cpp src/upscale/Dlss.cpp)
-target_include_directories(upscale PUBLIC src)
+target_include_directories(upscale PUBLIC src PRIVATE ${CMAKE_BINARY_DIR}/shaders)
+# AI upscale's shaders take seconds to compile: done here
+find_program(FXC fxc REQUIRED) # of the Windows SDK, on the path of Visual Studio's command prompt
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/shaders)
+foreach(pass First Middle Sum Last Together)
+  string(TOUPPER ${pass} define)
+  set(entry network)
+  if(pass STREQUAL Together)
+    set(entry together)
+  endif()
+  set(header ${CMAKE_BINARY_DIR}/shaders/AiUpscale_${define}.h)
+  add_custom_command(OUTPUT ${header} DEPENDS src/upscale/AiUpscale.hlsl VERBATIM
+    COMMAND ${FXC} /nologo /T cs_5_1 /O3 /E ${entry} /D ${define} /Vn k${pass} /Fh ${header} ${CMAKE_SOURCE_DIR}/src/upscale/AiUpscale.hlsl)
+  target_sources(upscale PRIVATE ${header})
+endforeach()
 target_link_libraries(upscale PUBLIC media d3d11)
 target_compile_options(upscale PRIVATE /W4)
 
@@ -55,11 +69,12 @@ add_custom_target(runtime
     ${FFMPEG}/bin/avcodec-63.dll ${FFMPEG}/bin/avformat-63.dll ${FFMPEG}/bin/avutil-61.dll
     ${FFMPEG}/bin/swscale-10.dll ${FFMPEG}/bin/swresample-7.dll ${OUT}
   COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/deps/f5low ${OUT}/f5low
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/deps/xell/bin/libxell.dll ${OUT}/f5low
   COMMAND ${CMAKE_COMMAND} -E copy_if_different # next to the program: its loader looks there
     ${CMAKE_SOURCE_DIR}/deps/fidelityfx/signedbin/amd_fidelityfx_loader_dx12.dll
     ${CMAKE_SOURCE_DIR}/deps/fidelityfx/signedbin/amd_fidelityfx_framegeneration_dx12.dll ${OUT}
   COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/third_party/sharpen ${OUT}/sharpen)
-# Until an f5low release has capture mode (Intel XeFG needs it): f5low.dll and Intel's libxell.dll put here by hand, not in git
+# To try an f5low.dll of your own: put it here, not in git
 if(EXISTS ${CMAKE_SOURCE_DIR}/deps/f5low-local)
   message(STATUS "f5low: files of deps/f5low-local in place of the pinned kit's")
   add_custom_command(TARGET runtime POST_BUILD
@@ -92,10 +107,12 @@ licence(F5Low-Player LICENSE)
 licence(F5Low deps/f5low/LICENSE)
 licence(zstd deps/f5low/zstd_LICENSE.txt)
 licence(Intel-XeSS deps/f5low/XeSS_LICENSE.txt)
+licence(Intel-XeSS-third-party deps/xell/third-party-programs.txt)
 licence(Intel-XeSS-headers third_party/xess/LICENSE.txt)
 licence(AMD-FidelityFX deps/fidelityfx/docs/license.md)
 licence(AMD-FidelityFX-headers third_party/fidelityfx/LICENSE.txt)
 licence(BaBaNeuralSharpen third_party/sharpen/BaBaNeuralSharpen_LICENSE.txt)
+licence(ArtCNN third_party/artcnn/LICENSE)
 licence(FFmpeg deps/ffmpeg/LICENSE.txt)
 licence(Inter deps/fonts/inter/LICENSE.txt)
 licence(ChakraPetch deps/fonts/chakra/OFL.txt)
@@ -202,7 +219,7 @@ target_link_libraries(shell PUBLIC ui upscale media subs youtube dxgi dwmapi she
 target_compile_options(shell PRIVATE /W4 /external:W0 /external:I${FFMPEG}/include)
 target_compile_definitions(shell PRIVATE UNICODE _UNICODE)
 function(f5_player name)
-  add_executable(${name} WIN32 src/player/player.manifest ${ARGN})
+  add_executable(${name} WIN32 src/player/player.manifest src/player/f5player.rc ${ARGN})
   target_link_libraries(${name} PRIVATE shell)
   add_dependencies(${name} ui_files licence_files)
   add_custom_command(TARGET ${name} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different

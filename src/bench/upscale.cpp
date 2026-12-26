@@ -1,10 +1,11 @@
-// f5bench upscale <clip> <out.rgba|-> <plain|baba|opti|rtx|dlss> <outWidth> <outHeight> [start=0] [frames=all]
+// f5bench upscale <clip> <out.rgba|-> <plain|baba|opti|ai|rtx|dlss> <outWidth> <outHeight> [start=0] [frames=all]
 //                 [warm=16] [strength=0.4] [crisp] [dlss=<folder>] [mvscale=1] [debug]
 // Enlarges a clip's pictures and writes them raw (RGBA, 8 bit). warm: pictures before start that are processed but
 // not written, so that DLSS has a history there. Times are medians of D3D12 timestamps unless said otherwise.
 #include "bench.h"
 #include "fg/Motion.h"
 #include "media/YuvToRgb.h"
+#include "upscale/AiUpscale.h"
 #include "upscale/Dlss.h"
 #include "upscale/Resample.h"
 #include "upscale/RtxVideo.h"
@@ -93,8 +94,8 @@ int RunUpscale(int argc, char** argv)
         else if (const char* d = value("dlss=")) dlssFolder.assign(d, d + strlen(d));
         else throw std::runtime_error("unknown option " + a);
     }
-    if (method != "plain" && method != "baba" && method != "opti" && method != "rtx" && method != "dlss")
-        throw std::runtime_error("the method is plain, baba, opti, rtx or dlss");
+    if (method != "plain" && method != "baba" && method != "opti" && method != "ai" && method != "rtx" && method != "dlss")
+        throw std::runtime_error("the method is plain, baba, opti, ai, rtx or dlss");
     if (outWidth == 0 || outHeight == 0 || outWidth > 8192 || outHeight > 8192)
         throw std::runtime_error("unsupported output size");
 
@@ -111,6 +112,7 @@ int RunUpscale(int argc, char** argv)
 
     std::unique_ptr<Resample> resample;
     std::unique_ptr<Sharpen> sharpen;
+    std::unique_ptr<AiUpscale> ai;
     std::unique_ptr<RtxVideo> rtx;
     std::unique_ptr<Motion> motion;
     std::unique_ptr<Dlss> dlss;
@@ -137,6 +139,12 @@ int RunUpscale(int argc, char** argv)
             {
                 motion = std::make_unique<Motion>(gpu, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, false);
                 dlss = std::make_unique<Dlss>(gpu, dlssFolder, width, height, outWidth, outHeight, mvScale);
+            }
+            else if (method == "ai")
+            {
+                const double a = Now();
+                ai = std::make_unique<AiUpscale>(gpu, width, height, outWidth, outHeight);
+                printf("AI upscale made in %.0f ms\n", Now() - a);
             }
             else
             {
@@ -190,6 +198,8 @@ int RunUpscale(int argc, char** argv)
             stamps.Begin(list);
             if (dlss)
                 out = dlss->Record(list, rgb.Get(), m.motion, m.cut);
+            else if (ai)
+                out = ai->Record(list, rgb.Get());
             else
             {
                 out = resample->Record(list, rgb.Get());

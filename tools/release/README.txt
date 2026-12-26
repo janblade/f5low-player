@@ -18,7 +18,7 @@ YOU NEED
    Tried on an NVIDIA RTX 50 only so far. The player always plays your videos, if need be at their own frame rate.
 
 KEYS
-   G  smoothness      Space  pause      F  full screen      S  subtitles and sound      Left / Right  jump
+   G  smoothness, sharpness      Space  pause      F  full screen      S  subtitles and sound      Left / Right  jump
 
 AMD FSR (OPTIONAL)
    get-fsr.cmd downloads AMD's two FSR files (about 40 MB) from AMD's own GitHub page, after asking you, and checks them.
@@ -28,9 +28,10 @@ YOUTUBE AND TWITCH
    The player asks before it downloads the two free programs this needs (yt-dlp and Deno).
 
 TO REMOVE IT
-   Delete the folder, and %LOCALAPPDATA%\F5LowPlayer, where the settings and recent videos are.
+   Delete the folder, and %LOCALAPPDATA%\F5LowPlayer, where the settings, recent videos and log are.
 
 HELP
+   When something fails, log.txt in %LOCALAPPDATA%\F5LowPlayer says what happened (it names the videos you opened).
    https://github.com/janblade/f5low-player/issues
 
 SOURCE CODE AND LICENCES

@@ -10,6 +10,7 @@ class Sharpen
     enum class Kind { Baba, OptiNatural, OptiCrisp };
     // folder: where the two .hlsl files are. strength: OptiScaler's Sharpness, 0 .. 1.
     Sharpen(Gpu& gpu, const std::wstring& folder, Kind kind, uint32_t width, uint32_t height, float strength);
+    void SetStrength(float strength);
     // color: R8G8B8A8_UNORM, COMMON before and after. The result likewise, valid until the next call.
     ID3D12Resource* Record(ID3D12GraphicsCommandList* list, ID3D12Resource* color);
 

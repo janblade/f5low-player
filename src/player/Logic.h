@@ -98,6 +98,23 @@ class VblankTimer
     int _latency = 2;
 };
 
+// OptiSharpen: which pictures it works on
+enum Sharpening
+{
+    SharpenOff,
+    SharpenEnlarged,
+    SharpenAlways, // also a video at its own size
+};
+
+// How large a video is shown, against its own size.
+enum class Shown
+{
+    Smaller,
+    Full,
+    Enlarged,
+};
+Shown ShownSize(int width, int height, int outWidth, int outHeight);
+
 struct Settings
 {
     float volume = 0.7f;
@@ -106,6 +123,8 @@ struct Settings
     int multiplier = 0;    // 0: chosen for the screen
     bool neural = false;
     float neuralStrength = 1;
+    int sharpen = SharpenEnlarged;
+    float sharpenStrength = 0.4f; // OptiScaler's default
     bool placed = false; // x, y, width, height hold the window's place
     int x = 0, y = 0, width = 0, height = 0;
     bool maximised = false;

@@ -236,11 +236,17 @@ constexpr const char* SettingsHead = "F5Low settings 1";
 constexpr const char* RecentHead = "F5Low recent 1";
 } // namespace
 
+Shown ShownSize(int width, int height, int outWidth, int outHeight)
+{
+    const double ratio = double(outWidth) * outHeight / (double(width) * height);
+    return ratio > 1.01 ? Shown::Enlarged : ratio >= 0.99 ? Shown::Full : Shown::Smaller; // a rounded pixel is no change
+}
+
 std::string WriteSettings(const Settings& s)
 {
     std::string out = std::string(SettingsHead) + "\nvolume=" + Str(s.volume) + "\nmuted=" + (s.muted ? "1" : "0") + "\ngenerator=" + s.generator +
                       "\nmultiplier=" + std::to_string(s.multiplier) + "\nneural=" + (s.neural ? "1" : "0") + "\nstrength=" + Str(s.neuralStrength) +
-                      "\n";
+                      "\nsharpen=" + std::to_string(s.sharpen) + "\nsharpness=" + Str(s.sharpenStrength) + "\n";
     if (s.placed)
         out += "window=" + std::to_string(s.x) + " " + std::to_string(s.y) + " " + std::to_string(s.width) + " " + std::to_string(s.height) +
                "\nmaximised=" + (s.maximised ? "1" : "0") + "\n";
@@ -275,6 +281,14 @@ Settings ReadSettings(std::string_view text)
             s.neural = value == "1";
         else if (key == "strength")
             s.neuralStrength = Unit(value, s.neuralStrength);
+        else if (key == "sharpen")
+        {
+            int k = 0;
+            if (Number(value, k) && k >= SharpenOff && k <= SharpenAlways)
+                s.sharpen = k;
+        }
+        else if (key == "sharpness")
+            s.sharpenStrength = Unit(value, s.sharpenStrength);
         else if (key == "maximised")
             s.maximised = value == "1";
         else if (key == "window")

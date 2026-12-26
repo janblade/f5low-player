@@ -49,6 +49,16 @@
             <div id="gens"/>
             <div class="label" id="multhead"/>
             <div id="mults"/>
+            <div id="picture">
+                <div id="sharphead"/>
+                <div id="sharps"/>
+                <div id="sharprow">
+                    <span id="sharplabel"/>
+                    <div id="sharpness" class="slider"><div class="track"><div id="sharpfill" class="fill"/></div><div id="sharpthumb" class="thumb"/></div>
+                    <span id="sharpvalue"/>
+                </div>
+                <div id="sharpnote"/>
+            </div>
             <div id="neural">
                 <button id="nrswitch" data-cmd="neural"><span id="nrlabel"/><span id="switch"><span id="knob"/></span></button>
                 <div id="nrwhy"/>

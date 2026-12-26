@@ -75,9 +75,13 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
 - **Live streams** have no seeking. Advertisements are not blocked, and videos that need an account do not play.
 - **Generated pictures are a guess.** Fast or tangled movement can smear; <kbd>G</kbd> → Off shows the video as it was
   made.
+- **Sharper picture:** a video smaller than the window is enlarged and sharpened with OptiSharpen. <kbd>G</kbd> shows
+  whether it is, sets the strength, turns it off, or sharpens every video.
+- **Twitch** often begins with its own advertisement card for about half a minute. The stream follows by itself.
 - **HDR** videos are shown in normal brightness range.
-- **Private by design.** No account and no statistics. Settings and recent videos stay in
-  `%LOCALAPPDATA%\F5LowPlayer`.
+- **Private by design.** No account and no statistics. Settings, recent videos and a log of the last two runs
+  stay in `%LOCALAPPDATA%\F5LowPlayer`. When something fails, `log.txt` there says what happened (it holds the names of the
+  videos you opened).
 
 </details>
 

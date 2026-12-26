@@ -232,6 +232,23 @@ struct Ui::Impl : Rml::EventListener
                      (m == 1 ? std::string(text::Off) : std::to_string(m) + "x") + "</span></button>";
         }
         Content("mults", mults);
+        Words("sharphead", text::SharpenHead);
+        std::string sharps;
+        for (int k = 0; k < 3; ++k)
+            sharps += "<button class=\"sharp" + std::string(s.sharpenFailed ? " off" : k == s.sharpen ? " on" : "") + "\" id=\"sharp" + std::to_string(k) +
+                      "\" data-cmd=\"sharp\" data-arg=\"" + std::to_string(k) + "\"><span>" +
+                      (k == 0 ? text::Off : k == 1 ? text::SharpenEnlarged : text::SharpenAlways) + "</span></button>";
+        Content("sharps", sharps);
+        const bool sharpened = s.sharpenStrength > 0 && (s.shownSize > 0 ? s.sharpen > 0 : s.shownSize == 0 && s.sharpen == 2);
+        Words("sharpnote", s.sharpenFailed     ? std::string(text::SharpenFailed)
+                           : s.videoHeight == 0 ? std::string()
+                                                : With(With(s.shownSize > 0 ? text::Enlarged : s.shownSize < 0 ? text::Smaller : text::FullSize, "{a}", s.videoHeight),
+                                                       "{b}", s.shownHeight) +
+                                                      (sharpened ? text::Sharpened : text::NotSharpened));
+        Show("sharprow", !s.sharpenFailed && s.sharpen > 0, "flex");
+        Words("sharplabel", text::Strength);
+        Words("sharpvalue", std::to_string(std::lround(s.sharpenStrength * 100)) + "%");
+        Slider("sharpfill", "sharpthumb", s.sharpenStrength);
         const bool can = s.neuralUnavailable.empty();
         Words("nrlabel", text::Neural);
         El("nrswitch")->SetClass("on", can && s.neural);
@@ -581,6 +598,8 @@ struct Ui::Impl : Rml::EventListener
         }
         else if (cmd == "mult" && k <= MaxCount())
             Emit(UiCommand::SetMultiplier, k);
+        else if (cmd == "sharp" && !s.sharpenFailed)
+            Emit(UiCommand::SetSharpen, k);
         else if (cmd == "neural")
             Neural();
         else if (cmd == "mute")
@@ -667,6 +686,8 @@ struct Ui::Impl : Rml::EventListener
             Emit(UiCommand::Seek, part * s.duration);
         else if (drag == "volume")
             Volume(part);
+        else if (drag == "sharpness")
+            Emit(UiCommand::SetSharpenStrength, part);
         else
             Emit(UiCommand::SetNeuralStrength, part);
     }
@@ -747,6 +768,8 @@ struct Ui::Impl : Rml::EventListener
                 Skip(way > 0 ? 30 : -10);
             else if (id == "volume")
                 Volume(s.volume + 0.05 * way);
+            else if (id == "sharpness")
+                Emit(UiCommand::SetSharpenStrength, std::clamp(s.sharpenStrength + 0.05 * way, 0.0, 1.0));
             else
                 Emit(UiCommand::SetNeuralStrength, std::clamp(s.neuralStrength + 0.05 * way, 0.0, 1.0));
             return;

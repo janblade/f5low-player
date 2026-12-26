@@ -61,6 +61,16 @@ inline constexpr const char* UpTo = "Up to {n}x";
 inline constexpr const char* Neural = "Neural Rendering";
 inline constexpr const char* Strength = "Strength";
 
+inline constexpr const char* SharpenHead = "OptiSharpen";
+inline constexpr const char* SharpenEnlarged = "When enlarged";
+inline constexpr const char* SharpenAlways = "Always";
+inline constexpr const char* Enlarged = "Enlarged from {a}p to {b}p";
+inline constexpr const char* FullSize = "Shown at its own size, {a}p";
+inline constexpr const char* Smaller = "Shown smaller than it is, {a}p to {b}p";
+inline constexpr const char* Sharpened = ": sharpened";
+inline constexpr const char* NotSharpened = ": not sharpened";
+inline constexpr const char* SharpenFailed = "OptiSharpen does not work on this computer.";
+
 inline constexpr const char* OpenHead = "Open a video";
 inline constexpr const char* OpenHint = "Drop a file anywhere in this window, or choose one.";
 inline constexpr const char* ChooseFile = "Choose file";

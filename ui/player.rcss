@@ -67,7 +67,15 @@ body.home #middle, body.home #foot, body.playing #home { display: none; }
 .mult.on { background-color: #0d0c0c; color: #ffffff; }
 .mult.off { background-color: transparent; color: #5a2300; }
 .mult.off span { text-decoration: line-through; }
-#neural { margin-top: 18dp; padding-top: 14dp; border-top: 2dp #0d0c0c; }
+#neural, #picture { margin-top: 18dp; padding-top: 14dp; border-top: 2dp #0d0c0c; }
+#sharphead { font-weight: 600; margin-bottom: 6dp; }
+#sharps { display: flex; justify-content: space-between; }
+.sharp { width: 92dp; height: 36dp; font-weight: 600; font-size: 14dp; background-color: #ff8f4d; }
+#sharp1 { width: 128dp; }
+.sharp span { display: block; }
+.sharp.on { background-color: #0d0c0c; color: #ffffff; }
+.sharp.off { background-color: transparent; color: #5a2300; }
+#sharpnote { font-size: 13dp; font-weight: 600; margin-top: 4dp; }
 #nrswitch { width: 100%; height: 44dp; justify-content: space-between; font-weight: 600; }
 #nrlabel { display: block; }
 #switch { display: flex; align-items: center; width: 52dp; height: 26dp; box-sizing: border-box; padding: 2dp 4dp; border: 2dp #0d0c0c; }
@@ -78,10 +86,10 @@ body.home #middle, body.home #foot, body.playing #home { display: none; }
 #nrswitch.off #switch { border-color: #5a2300; }
 #nrswitch.off #knob { background-color: #5a2300; }
 #nrwhy { font-size: 13dp; font-weight: 600; }
-#strengthrow { display: flex; align-items: center; font-weight: 600; }
-#strengthlabel { display: block; margin-right: 12dp; }
-#strength { flex: 1 1 0; }
-#strengthvalue { display: block; width: 42dp; margin-left: 12dp; text-align: right; }
+#strengthrow, #sharprow { display: flex; align-items: center; font-weight: 600; }
+#strengthlabel, #sharplabel { display: block; margin-right: 12dp; }
+#strength, #sharpness { flex: 1 1 0; }
+#strengthvalue, #sharpvalue { display: block; width: 42dp; margin-left: 12dp; text-align: right; }
 
 /* sliders */
 .slider { position: relative; display: block; height: 28dp; cursor: pointer; tab-index: auto; }
@@ -92,8 +100,8 @@ body.home #middle, body.home #foot, body.playing #home { display: none; }
 #played { background-color: #ff6a13; }
 #seekthumb, #volumethumb { background-color: #25e0f0; }
 #volumefill { background-color: #f6f1ed; }
-#strength .track { background-color: #ffa873; }
-#strengthfill, #strengththumb { background-color: #0d0c0c; }
+#strength .track, #sharpness .track { background-color: #ffa873; }
+#strengthfill, #strengththumb, #sharpfill, #sharpthumb { background-color: #0d0c0c; }
 
 /* footer */
 #foot { flex: 0 0 auto; padding: 8dp 24dp 14dp 24dp; background-color: #0d0c0c; }
@@ -198,7 +206,7 @@ body.compact #outfps { font-size: 40dp; }
 body.compact #srcfps { font-size: 22dp; }
 body.compact .arrow { margin-bottom: 10dp; }
 body.compact .label { margin: 10dp 0 6dp 0; }
-body.compact #neural { margin-top: 10dp; padding-top: 6dp; }
+body.compact #neural, body.compact #picture { margin-top: 10dp; padding-top: 6dp; }
 body.compact #volume { width: 60dp; }
 body.compact.link #volume { display: none; } /* the quality takes its place */
 /* the buttons take what they need and the title gets the rest: half the bar is too narrow for them */
@@ -230,8 +238,9 @@ body.short #genhead, body.short #multhead { margin: 6dp 0 4dp 0; }
 body.short .gen { width: 138dp; margin-bottom: 0; padding: 6dp 8dp; }
 body.short .gen.off { padding: 5dp 7dp; }
 body.short .mult { width: 90dp; height: 36dp; }
-body.short #neural { margin-top: 8dp; padding-top: 2dp; }
+body.short #neural, body.short #picture { margin-top: 8dp; padding-top: 2dp; }
 body.short #nrswitch { height: 36dp; }
+body.short .sharp, body.short #sharp1 { width: 185dp; height: 32dp; }
 
 /* auto-hide */
 body.hidden #head, body.hidden #foot, body.hidden #panel, body.hidden #toast { visibility: hidden; }

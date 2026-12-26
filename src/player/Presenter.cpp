@@ -171,6 +171,8 @@ void Presenter::Event(const std::string& text)
 {
     if (_log)
         fprintf(_log, "E\t%.4f\t%s\n", Clock::Qpc() - _started, text.c_str()), fflush(_log);
+    if (_history && ++_historyLines <= 5000) // a run of weeks does not fill the disk
+        fprintf(_history, "%10.2f  %s\n", Clock::Qpc() - _started, text.c_str()), fflush(_history);
 }
 
 void Presenter::Input(const std::function<void(Ui&)>& input)
@@ -606,6 +608,12 @@ void Presenter::Apply(const PlayerStatus& status)
 
 void Presenter::Control(const PlayerStatus& status)
 {
+    if (status.state != _lastPlayState)
+    {
+        static const char* const names[] = { "closed", "opening", "playing", "paused", "waiting for data", "ended", "failed" };
+        _lastPlayState = status.state;
+        Event(std::string("state ") + names[status.state] + (status.error.empty() ? "" : ": " + status.error));
+    }
     const double now = Clock::Qpc();
     if (status.state == PlayerStatus::Playing || status.state == PlayerStatus::Buffering)
         _paused = false;
@@ -737,6 +745,17 @@ UiState Presenter::State(const PlayerStatus& status)
     s.neuralUnavailable = _player->NeuralUnavailable();
     if (s.neuralUnavailable.empty())
         s.neuralUnavailable = status.neuralProblem;
+    s.sharpen = _settings.sharpen;
+    s.sharpenStrength = _settings.sharpenStrength;
+    s.sharpenFailed = _video->Failed();
+    if (_current)
+    {
+        const player::Rect r = player::VideoRect(_current->width, _current->height, _current->pixelAspect, _current->rotation, _width, _height);
+        const player::Shown size = player::ShownSize(_current->width, _current->height, r.width, r.height);
+        s.videoHeight = _current->rotation % 180 ? _current->width : _current->height;
+        s.shownHeight = r.height;
+        s.shownSize = size == player::Shown::Enlarged ? 1 : size == player::Shown::Full ? 0 : -1;
+    }
     s.notice = _notice;
     if (!s.open)
         for (const player::Recent& r : _recent)
@@ -845,6 +864,8 @@ void Presenter::Commands()
         }
         case UiCommand::SetNeural: _settings.neural = c.number != 0; break;
         case UiCommand::SetNeuralStrength: _settings.neuralStrength = float(c.number); break;
+        case UiCommand::SetSharpen: _settings.sharpen = k; break;
+        case UiCommand::SetSharpenStrength: _settings.sharpenStrength = float(c.number); break;
         case UiCommand::SetFullscreen: PostMessageW(_window, WM_PLAYER_FULLSCREEN, c.number != 0, 0); break;
         case UiCommand::OpenFileDialog: PostMessageW(_window, WM_PLAYER_OPEN_DIALOG, 0, 0); break;
         case UiCommand::OpenRecent:
@@ -995,6 +1016,7 @@ void Presenter::Present()
     list->ClearRenderTargetView(view, black, 0, nullptr);
     if (!_file.empty() && _current)
     {
+        _video->SetSharpen(_settings.sharpen, _settings.sharpenStrength);
         _video->Draw(list, view, *_current, _width, _height, _fence.Get(), value, now);
         // over the video, under the controls
         if (const SubtitlePicture* picture = _subs ? _subs->Picture() : nullptr)
@@ -1266,6 +1288,13 @@ void Presenter::Run()
         fprintf(_log, "# P id t number source playing media intended shown_vblank error_ms late gap sync_ms cpu_ms gpu_ms\n");
     std::error_code ignored;
     fs::create_directories(_options.data, ignored);
+    {
+        // the run before is kept: after a problem people start the player again first
+        const std::wstring path = (fs::path(_options.data) / L"log.txt").wstring();
+        MoveFileExW(path.c_str(), (fs::path(_options.data) / L"log-before.txt").c_str(), MOVEFILE_REPLACE_EXISTING);
+        if ((_history = _wfsopen(path.c_str(), L"wb", _SH_DENYWR)))
+            fprintf(_history, "F5Low Player, what it did (seconds since its start). It stays on this computer.\n");
+    }
     if (_options.clearRecent)
     {
         for (const player::Recent& r : player::ReadRecent(ReadFile(fs::path(_options.data) / L"recent.txt")))
@@ -1349,6 +1378,9 @@ void Presenter::Run()
     if (_log)
         fclose(_log);
     _log = nullptr;
+    if (_history)
+        fclose(_history);
+    _history = nullptr;
     if (SUCCEEDED(com))
         CoUninitialize();
 }

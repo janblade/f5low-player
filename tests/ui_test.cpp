@@ -90,6 +90,9 @@ UiState Sample() // the mockup's example
     s.sourceFps = 24;
     s.screenHz = 144;
     s.neural = true;
+    s.videoHeight = 1080;
+    s.shownHeight = 1440;
+    s.shownSize = 1;
     return s;
 }
 
@@ -293,10 +296,14 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     limited.multiplier = 2;
     limited.generationProblem = "it stopped answering. Close the player and open it again";
     limited.neural = false;
+    limited.sharpenFailed = true;
     limited.neuralUnavailable = "Needs an NVIDIA RTX card";
     UiState slowed = Sample();
     slowed.multiplier = 6;
     slowed.slowedTo = 4;
+    slowed.sharpen = 0;
+    slowed.videoHeight = slowed.shownHeight = 1440;
+    slowed.shownSize = 0;
     UiState none = Sample();
     none.generators = { { "XeFG Tensor", 6, "Needs an NVIDIA RTX card" }, { "Intel XeFG", 6, "", "Too slow on this computer for this video. Click to try again" },
                         { "FSR", 2, "AMD's files for it are not installed" } };
@@ -518,8 +525,17 @@ void Inputs(Gpu& gpu)
         Expect(fsr.size() == 1 && fsr[0].type == UiCommand::SetGenerator, "FSR at 2x keeps the multiplier");
         One(in.Click("mult4"), UiCommand::SetMultiplier, 4, "4x");
         One(in.Click("nrswitch"), UiCommand::SetNeural, 0, "Neural Rendering switch");
-        One(in.Click("strength"), UiCommand::SetNeuralStrength, 0.5, "strength");
+        One(in.Click("sharp2"), UiCommand::SetSharpen, 2, "OptiSharpen always");
+        One(in.Click("sharpness"), UiCommand::SetSharpenStrength, 0.5, "OptiSharpen strength");
         Expect(in.Click("panelhead").empty(), "a click on the panel is not a click on the video");
+        in.ui->MouseWheel(-20); // the last rows lie below the edge in a window this low
+        Expect(in.Take().empty(), "the wheel over the panel scrolls it");
+        for (int k = 0; k < 100; ++k) // it glides there
+        {
+            in.Step();
+            Sleep(5);
+        }
+        One(in.Click("strength"), UiCommand::SetNeuralStrength, 0.5, "strength");
         in.Point("strength");
         Expect(in.Key(VK_ESCAPE).empty(), "escape closes the panel, commands nothing");
         int px = 0, py = 0;
@@ -574,7 +590,8 @@ void Inputs(Gpu& gpu)
         Same(Reach(in), bar, "playing");
         in.Key('G');
         std::set<std::string> panel = bar;
-        panel.insert({ "gen0", "gen1", "gen2", "gen3", "mult1", "mult2", "mult3", "mult4", "mult5", "mult6", "nrswitch", "strength" });
+        panel.insert({ "gen0", "gen1", "gen2", "gen3", "mult1", "mult2", "mult3", "mult4", "mult5", "mult6", "nrswitch", "strength",
+                       "sharp0", "sharp1", "sharp2", "sharpness" });
         Same(Reach(in), panel, "panel");
         const auto to = [&](const std::string& id) {
             for (int k = 0; k < 80 && in.ui->Focused() != id; ++k)
@@ -589,6 +606,8 @@ void Inputs(Gpu& gpu)
         One(in.Key(VK_RETURN), UiCommand::SetNeural, 0, "Enter on the switch");
         to("strength");
         One(in.Key(VK_LEFT), UiCommand::SetNeuralStrength, 0.95, "arrow on the strength slider");
+        to("sharpness");
+        One(in.Key(VK_RIGHT), UiCommand::SetSharpenStrength, 0.45, "arrow on the OptiSharpen slider");
         to("volume");
         One(in.Key(VK_LEFT), UiCommand::SetVolume, 0.65, "arrow on the volume slider");
         to("seek");

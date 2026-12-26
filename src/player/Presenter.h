@@ -197,6 +197,8 @@ class Presenter
     int _shots = 0;
 
     FILE* _log = nullptr;
+    FILE* _history = nullptr; // log.txt in the data folder: this run's events, for "it did not work"
+    int _historyLines = 0, _lastPlayState = -1;
     Record _records[16];
     uint32_t _written = 0, _lastId = 0;
     struct

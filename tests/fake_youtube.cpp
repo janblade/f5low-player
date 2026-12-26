@@ -1,0 +1,104 @@
+// The fake player's add-on and resolver (src/player/Links.h): no internet, no programs. tests/player_links.py steers it
+// with files beside the add-on folder, that is in the test's data folder:
+//   fail-install   the next download fails (the file is taken away)      slow-install   a download takes a minute
+//   clipboard.txt  what Ctrl+V pastes                                    calls.txt      written: one line a resolve
+// The video's id says the rest: slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
+// twice.. every time; gone.. is refused at every open; live.. is a live stream, liveend.. one that ends after 4 s; host.. has a title made of markup.
+#include "player/Links.h"
+
+#include <windows.h>
+
+#include <fstream>
+#include <map>
+
+namespace fs = std::filesystem;
+
+namespace
+{
+fs::path data; // the test's data folder, from the first State
+
+youtube::AddOn State(const fs::path& folder)
+{
+    data = folder.parent_path();
+    youtube::AddOn a;
+    a.installed = fs::exists(folder / L"fake-installed");
+    if (a.installed)
+        a.ytdlp = "2026.12.12", a.deno = "2.9.10";
+    else
+        a.downloadBytes = 67900000;
+    return a;
+}
+
+void Wait(double seconds, const std::atomic<bool>& cancel)
+{
+    for (int k = 0; k < seconds * 20; ++k)
+    {
+        if (cancel)
+            throw youtube::Cancelled();
+        Sleep(50);
+    }
+}
+
+void Install(const fs::path& folder, const std::function<void(const char*, double)>& progress, const std::atomic<bool>& cancel)
+{
+    const bool slow = fs::exists(folder.parent_path() / L"slow-install");
+    for (int k = 1; k <= 20; ++k)
+    {
+        Wait(slow ? 3 : 0.1, cancel);
+        progress(k <= 7 ? "yt-dlp" : "Deno", k / 20.0);
+        if (k == 10 && fs::remove(folder.parent_path() / L"fail-install"))
+            throw std::runtime_error("The download could not be written. Is the disk full?");
+    }
+    fs::create_directories(folder);
+    std::ofstream(folder / L"fake-installed") << "fake";
+}
+
+void Remove(const fs::path& folder) { fs::remove(folder / L"fake-installed"); }
+
+youtube::Video Resolve(const fs::path& folder, const std::string& link, const youtube::Decodes&, const std::atomic<bool>& cancel)
+{
+    const size_t handle = link.find('@');
+    const std::string id = handle == std::string::npos ? link.substr(link.find_last_of("=/") + 1) : link.substr(handle + 1, link.rfind('/') - handle - 1);
+    static std::map<std::string, int> calls;
+    const int call = ++calls[id];
+    std::ofstream(folder.parent_path() / L"calls.txt", std::ios::app) << id << '\n';
+    const bool starts = id.rfind("slow", 0) == 0;
+    Wait(starts ? 60 : 1.2, cancel);
+    if (id.rfind("fail", 0) == 0 && call == 1)
+        throw std::runtime_error("This video is private.");
+
+    const bool live = id.rfind("live", 0) == 0;
+    const bool ends = id.rfind("liveend", 0) == 0;
+    if (ends && call == 2)
+        throw std::runtime_error("This channel is not live right now.");
+
+    youtube::Video v;
+    v.link = link;
+    v.title = id.rfind("host", 0) == 0 ? "<button data-cmd=\"close\">{{x}}</button> & \"quotes\" 'and' a very long tail that has to be cut off"
+                                       : "Fake film " + id;
+    v.live = live;
+    v.duration = live ? 0 : 600;
+    const std::string lost = (id.rfind("once", 0) == 0 && call == 1) || id.rfind("twice", 0) == 0 || ends ? ",lost=4,leak=1" : "";
+    const std::string refused = id.rfind("gone", 0) == 0 ? ",atopen=1" : "";
+    for (const auto& [width, height, fps] : { std::tuple { 3840, 2160, 30 }, { 2560, 1440, 60 }, { 1920, 1080, 30 }, { 1280, 720, 30 } })
+    {
+        youtube::Quality q;
+        q.width = width, q.height = height, q.fps = fps, q.codec = "AV1";
+        const std::string address = "https://rr1---sn-fake.googlevideo.com/videoplayback?sig=SECRET&fake:fps=" + std::to_string(fps) +
+                                    ",size=" + std::to_string(width) + "x" + std::to_string(height) + ",dur=600" + lost + refused;
+        q.source = { address, address + "&sound", "fake agent", true, v.duration };
+        if (live)
+            q.source.sound.clear(), q.source.playlist = q.source.live = true;
+        v.qualities.push_back(q);
+    }
+    return v;
+}
+
+std::string Clipboard()
+{
+    std::ifstream in(data / L"clipboard.txt", std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+} // namespace
+
+player::LinkBackend player::Backend() { return { State, Install, Remove, Resolve, Clipboard }; }

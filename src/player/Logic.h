@@ -1,0 +1,129 @@
+#pragma once
+// The window's decisions, free of Windows and the GPU (tests/player_test.cpp).
+#include <cstdint>
+#include <functional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace player
+{
+struct Rect
+{
+    int x = 0, y = 0, width = 0, height = 0;
+};
+// Where the video goes in a window of this size: the largest rectangle of its shown shape, in the middle.
+Rect VideoRect(uint32_t width, uint32_t height, double pixelAspect, int rotation, int windowWidth, int windowHeight);
+
+struct Choice
+{
+    std::string name;
+    bool usable = false, crashed = false; // crashed: the player ended while starting it, some time before
+};
+// The generator to use: the picked one if it is usable, else the first usable one. One that crashed is used
+// again only when the user picks it (Trouble::Forgive). -1: none.
+int ChooseGenerator(const std::vector<Choice>& choices, const std::string& picked);
+
+// Which starts took the whole player down, kept in a small file: a name is written before its first start and taken out
+// once it works or the player closes as it should.
+class Trouble
+{
+  public:
+    static constexpr const char* Neural = "neural";
+    std::function<void(const std::string&)> save; // called with what Write returns, when that changes
+    std::vector<std::string> Read(const std::string& data); // returns what ended the player last time
+    std::string Write() const;
+    void Trying(const std::string& generator, bool neural); // what is on now; empty: none
+    void Works(const std::string& name);
+    void Hangs(const std::string& name);   // it never answered: not used at the next start
+    void Forgive(const std::string& name); // the user picked it again
+    bool Failed(const std::string& name) const { return _failed.count(name) != 0; }
+
+  private:
+    void Changed();
+    std::set<std::string> _failed, _trying, _works;
+    std::string _written;
+};
+
+// picked: the user's multiplier, 0: the highest that stays at or below the screen's rate (half a percent of slack: 24 fps
+// times 6 on a 143.86 Hz screen is meant to be 6). fps: source pictures a second at the playback speed.
+uint32_t ChooseMultiplier(double fps, double refreshHz, uint32_t maxCount, uint32_t picked);
+
+// Which subtitles show when a file is opened, by their place in the menu (the file's own tracks, then the files beside
+// it); -1: off. own: the file's own choice (its default track, else a forced one), -1 none; isDefault: it is the former.
+// files, video: names without extension. A default track of the file, else the one file of the video's own name, else own.
+int DefaultSubtitle(int own, bool isDefault, int ownCount, const std::vector<std::wstring>& files, const std::wstring& video);
+
+// Where to take a file up again: not in the first 30 s nor in the last 5 %.
+double ResumeAt(double position, double duration);
+
+// When the picture being drawn will be on the screen. Fed with the swap chain's frame statistics: which vblank each
+// present reached, and when one vblank happened (QPC seconds).
+class VblankTimer
+{
+  public:
+    struct Target
+    {
+        uint64_t vblank; // 0: unknown yet
+        double time;     // QPC seconds
+    };
+    struct Result
+    {
+        uint64_t shown;
+        double time;
+        int late; // vblanks after the intended one
+    };
+
+    void SetRefresh(double hz); // the monitor's rate; the measured one refines it
+    double Period() const { return _period; }
+    int Latency() const { return _latency; } // vblanks from a present to the screen
+    Target Predict(double now) const;
+    void Submitted(uint32_t id, double now, const Target& target);
+    // True, with result filled, if `id` is a present of ours not seen before.
+    bool Statistics(uint32_t id, uint64_t shown, uint64_t sync, double syncTime, Result& result);
+
+  private:
+    uint64_t Current(double now) const;
+
+    struct Sent
+    {
+        uint32_t id = 0;
+        uint64_t at = 0, target = 0;
+    };
+    Sent _sent[64];
+    double _nominal = 1.0 / 60, _period = 1.0 / 60;
+    double _syncTime = 0, _baseTime = 0;
+    uint64_t _sync = 0, _base = 0, _lastTarget = 0;
+    int _latency = 2;
+};
+
+struct Settings
+{
+    float volume = 0.7f;
+    bool muted = false;
+    std::string generator; // by name; empty: the first that can run
+    int multiplier = 0;    // 0: chosen for the screen
+    bool neural = false;
+    float neuralStrength = 1;
+    bool placed = false; // x, y, width, height hold the window's place
+    int x = 0, y = 0, width = 0, height = 0;
+    bool maximised = false;
+};
+
+struct Recent
+{
+    std::string path, detail, thumbnail; // thumbnail: a file name in the data folder
+    double position = 0, duration = 0;
+    std::string title {}; // of a link, whose path says nothing; empty for a file
+};
+constexpr size_t MaxRecent = 12;
+
+// Text files that a user or a crash can break: what cannot be read is left at its default.
+std::string WriteSettings(const Settings& settings);
+Settings ReadSettings(std::string_view text);
+std::string WriteRecent(const std::vector<Recent>& recent);
+std::vector<Recent> ReadRecent(std::string_view text);
+// To the front; the oldest beyond MaxRecent are dropped and returned.
+std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry);
+} // namespace player

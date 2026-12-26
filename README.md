@@ -1,0 +1,100 @@
+<p align="center">
+  <img src="docs/images/banner.gif" width="100%" alt="F5Low Player. A black cheetah runs, becomes a hawk, lands, walks as a man and runs again; the pictures in between follow in cyan. Your 24 fps videos, as smooth as your screen.">
+</p>
+
+Films, anime and streams come at 24, 25 or 30 pictures a second. Your screen can show 120, 144 or more. **F5Low Player
+makes the pictures in between**, on your graphics card, while you watch.
+
+![Sita Sings the Blues playing at 120 fps, with the Smoothness panel open: 24 to 120 fps, three frame generators, multipliers from 2x to 6x](docs/images/smoothness.jpg)
+
+## What it does
+
+- **Up to 6x the frame rate.** 24 becomes 144. Press <kbd>G</kbd>, pick a multiplier, and the player tells you whether
+  it fits your screen exactly.
+- **Plays your files.** The usual formats, with subtitles and sound tracks. Drop a file on the window.
+- **Plays links.** YouTube videos and live streams; Twitch channels, recordings and clips. Paste the link.
+- **Picks up where you left off.** Recent videos wait on the home screen with their place kept.
+- **Steps back when it is too much.** If your card cannot keep up, the player lowers the multiplier or tries another
+  generator, and says so.
+
+![The home screen: open a file or paste a link, and continue watching](docs/images/home.jpg)
+
+## Choose what makes the pictures
+
+| Generator | Up to | Graphics card |
+|---|---|---|
+| **XeFG Tensor** | 6x | NVIDIA RTX |
+| **Intel XeFG** | 6x | any with Direct3D 12 and Shader Model 6.4 (*) |
+| **FSR** | 2x | any with Direct3D 12 |
+
+They all work from **Optical F5Low**, our own motion estimation. It reads the movement from the pictures themselves, so it
+needs nothing from the video but the video.
+
+(*) Not in a build from this repository yet: it needs the next release of [f5low-fg](https://github.com/janblade/f5low-fg).
+
+## Try it
+
+**There is no download yet.** The player is young: it runs well on the RTX 50 card it was made on, and other cards are
+still being tested. To build it yourself on Windows 10 or 11 (64-bit) you need Visual Studio 2022 with C++, Python 3 and
+[vcpkg](https://github.com/microsoft/vcpkg):
+
+```powershell
+git clone https://github.com/janblade/f5low-player
+cd f5low-player
+python tools/fetch_deps.py      # the libraries, each checked against its known hash
+powershell -ExecutionPolicy Bypass -File build.ps1
+build\f5player.exe
+```
+
+New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
+
+<details>
+<summary><b>Keys</b></summary>
+
+| Key | |
+|---|---|
+| <kbd>Space</kbd> or <kbd>K</kbd> | play, pause |
+| <kbd>←</kbd> <kbd>→</kbd> | 10 seconds back, 30 forward |
+| <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>M</kbd> | volume, mute |
+| <kbd>F</kbd> or double-click | full screen |
+| <kbd>G</kbd> | smoothness: generator and multiplier |
+| <kbd>S</kbd> | subtitles and sound tracks |
+| <kbd>[</kbd> <kbd>]</kbd> | speed |
+| <kbd>O</kbd> | open a file |
+
+</details>
+
+<details>
+<summary><b>Good to know</b></summary>
+
+- **Links** need two free programs, [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com). The player
+  asks before it downloads them, and can remove them again. Videos are streamed, not saved.
+- **Live streams** have no seeking. Advertisements are not blocked, and videos that need an account do not play.
+- **Generated pictures are a guess.** Fast or tangled movement can smear; <kbd>G</kbd> → Off shows the video as it was
+  made.
+- **HDR** videos are shown in normal brightness range.
+- **Private by design.** No account and no statistics. Settings and recent videos stay in
+  `%LOCALAPPDATA%\F5Low Player`.
+
+</details>
+
+## Take part
+
+Ideas and problems go to [Issues](../../issues). For code, read [CONTRIBUTING.md](CONTRIBUTING.md) first; AI agents
+follow [AGENTS.md](AGENTS.md).
+
+## Thanks and licences
+
+F5Low Player is free software under the [GPL-3.0](LICENSE). It is not made or endorsed by Intel, AMD, NVIDIA, Google or
+Twitch; their names belong to them.
+
+It stands on [FFmpeg](https://ffmpeg.org) (LGPL), [RmlUi](https://github.com/mikke89/RmlUi) (MIT),
+[FreeType](https://freetype.org), [libass](https://github.com/libass/libass) (ISC),
+[AMD FidelityFX](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) (headers MIT; its DLLs have AMD's own licence),
+[Intel XeSS](https://github.com/intel/xess) (Intel Simplified Software License), Neural (BaBa) sharpening by Barbatos
+Bachiko (MIT), and the fonts [Inter](https://github.com/rsms/inter) and
+[Chakra Petch](https://github.com/cadsondemak/Chakra-Petch) (OFL). Optical F5Low comes from
+[OptiScaler-F5](https://github.com/janblade/OptiScaler-F5-DLSSNR-Multipass).
+
+Pictures on this page: *Sita Sings the Blues* by Nina Paley (public domain) and *Big Buck Bunny*, © Blender Foundation,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

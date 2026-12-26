@@ -1,0 +1,5 @@
+Copied unchanged from OptiScaler-F5 (https://github.com/janblade/OptiScaler-F5-DLSSNR-Multipass),
+branch release/0.1.44, commit afba153117a6fb59e4e2438363f5b2bfb4b508d0, OptiScaler/shaders/rcas/precompile/.
+
+baba_neural_sharpen.hlsl   network and weights: Barbatos Bachiko, MIT (BaBaNeuralSharpen_LICENSE.txt)
+opti_sharpen_fp32.hlsl     OptiSharpen, OptiScaler-F5's own, GPL-3.0 (the repository's LICENSE)

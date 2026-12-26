@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs before every commit (turned on by setup.ps1). See tools/check_repo.py.
+if [ "$(git symbolic-ref --short -q HEAD)" = main ]; then
+  echo "Stopped: this is main. Make a branch first:  git switch -c feat/short-name" >&2
+  exit 1
+fi
+case "$(git var GIT_AUTHOR_IDENT)" in
+  *"@users.noreply.github.com>"*) ;;
+  *) echo "Stopped: this commit would show your e-mail address to everyone. Run setup.ps1 once to use GitHub's private one." >&2; exit 1 ;;
+esac
+command -v python >/dev/null || { echo "Stopped: Python is needed for the checks." >&2; exit 1; }
+exec python tools/check_repo.py --staged

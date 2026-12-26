@@ -1,0 +1,22 @@
+{
+ "repo": "https://github.com/janblade/OptiScaler-F5-DLSSNR-Multipass",
+ "commit": "afba153117a6fb59e4e2438363f5b2bfb4b508d0",
+ "files": {
+  "motion/OpticalFlow_Dx12.cpp": "24646fb4df49cdb59c48eff1140b3f7a5b00a03e6a83b24d0f1d562b68727fbd",
+  "motion/OpticalFlow_Dx12.h": "96bd5aee4d435c3dfd387a18aa5d3771211eaf2117d5bf7ac0840cbe624a8e0a",
+  "motion/OpticalFlow_Hlsl.h": "da9fcd8e97e6649b68a00c09eee08102f6bd157b1b9ae1582250ce494cbe5bac",
+  "motion/SceneCut_Dx12.cpp": "b3c717020472b9e7f285bad43ccf0b201310e6e0a4ff6f74b447ac3cdcf491e8",
+  "motion/SceneCut_Dx12.h": "7c0000babad83abb2d5635ef1e69642253c2395cdf18e530cdba52761f398d44",
+  "motion/SceneCut_Hlsl.h": "fa34a77e11c6e5b310283c3ad264d3b20e54b89f7704cc9f496cfb0fd5cfc6cc",
+  "motion/TrustMask_Dx12.cpp": "989d1927b32d00d330bcf489a29259e66103bcc05afad8bac59d601bddc9238c",
+  "motion/TrustMask_Dx12.h": "c7847e4e5e769cadafb5af0ed67255b5b14b9c74270ab5f71772e2f2f4f8b2bc",
+  "motion/TrustMask_Hlsl.h": "c90a102be2aa1a6d049e50d28db554a829c1f821f3348bee3f6c2228e3e4d1ce",
+  "motion/Luma_Hlsl.h": "8a2ff56e4d4b26b6df80d514b9618af14bafdf3e74bf5b6e01605e976a865483",
+  "motion/CameraModel_Hlsl.h": "f4b6e71c852a71eef205cd727992650cdd460e4c37900c9926ffa80fb7caaf4b",
+  "motion/CameraFusion_Hlsl.h": "c6b881aa07166a64226027e30be95e85dd191a7f08a9503c883f0b9adddb9925",
+  "motion/FlowDebug_Hlsl.h": "874878b25ca86aa5f1a1a123248114dce61d265e9cd442c625a5f60bc6cb2ab0",
+  "motion/MotionProfiles.h": "375a24fa6918afb931147dba77e3d4a79dae29471af19a03af387209de70c04c",
+  "native/F5LowShaderBytecode.h": "9c63b48c7c2916b878e1c62ab7a4a855127a22d026cd3eb43b329c7dbe46b750",
+  "native/FlowDebugViews.h": "112ef1c69adc1b6532ec9ab533b41f18dd7b648278d19a844e4bc05cbf267c2c"
+ }
+}

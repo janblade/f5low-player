@@ -1,0 +1,110 @@
+<rml>
+<head>
+    <link type="text/rcss" href="player.rcss"/>
+</head>
+<body>
+    <div id="head">
+        <div id="brand">
+            <button id="backbtn" data-cmd="home"><img src="icon:back" class="back"/></button>
+            <span id="appname"/>
+            <img src="icon:barcode" class="barcode"/>
+        </div>
+        <div id="winbuttons">
+            <button id="minbtn" data-cmd="minimise"><img src="icon:minimise" class="win"/></button>
+            <button id="maxbtn" data-cmd="maximise"><img id="maximg" src="icon:maximise" class="win"/></button>
+            <button id="closebtn" data-cmd="close"><img src="icon:close" class="win"/></button>
+        </div>
+    </div>
+
+    <div id="home">
+        <div id="hero">
+            <div id="herotext">
+                <h1 id="openhead"/>
+                <p id="openhint"/>
+                <div id="herorow">
+                    <button id="choose" data-cmd="open"/>
+                    <div id="linkbox"><input type="text" id="linkfield" maxlength="2000"/><button id="linkplay" data-cmd="link"/></div>
+                </div>
+                <p id="linkwhy"/>
+                <div id="addon">
+                    <span id="addontext"/>
+                    <button id="addonupdate" data-cmd="update"/>
+                    <button id="addonremove" data-cmd="remove"/>
+                </div>
+            </div>
+            <div id="art"><figure/></div>
+        </div>
+        <h2 id="recenthead"/>
+        <div id="norecent"/>
+        <div id="recent"/>
+    </div>
+
+    <div id="middle" data-cmd="video">
+        <div id="panel">
+            <h1 id="panelhead"/>
+            <div id="rate"><span id="srcfps"/><img src="icon:arrow" class="arrow"/><span id="outfps"/><span id="unit"/></div>
+            <div id="fit"/>
+            <div id="genoff"/>
+            <div class="label" id="genhead"/>
+            <div id="gens"/>
+            <div class="label" id="multhead"/>
+            <div id="mults"/>
+            <div id="neural">
+                <button id="nrswitch" data-cmd="neural"><span id="nrlabel"/><span id="switch"><span id="knob"/></span></button>
+                <div id="nrwhy"/>
+                <div id="strengthrow">
+                    <span id="strengthlabel"/>
+                    <div id="strength" class="slider"><div class="track"><div id="strengthfill" class="fill"/></div><div id="strengththumb" class="thumb"/></div>
+                    <span id="strengthvalue"/>
+                </div>
+            </div>
+        </div>
+        <div id="tracksmenu" class="menu"/>
+        <div id="speedmenu" class="menu"/>
+        <div id="qualitymenu" class="menu"/>
+        <div id="toast"/>
+        <div id="error">
+            <h1 id="errorhead"/>
+            <p id="errortext"/>
+            <button id="erroropen" data-cmd="open"/>
+        </div>
+    </div>
+
+    <div id="foot">
+        <div id="timerow">
+            <span id="now"/>
+            <div id="seek" class="slider"><div class="track"><div id="buffered" class="fill"/><div id="played" class="fill"/></div><div id="seekthumb" class="thumb"/></div>
+            <span id="total"/>
+        </div>
+        <div id="bar">
+            <div id="titles"><div id="title"/><div id="detail"/></div>
+            <div id="transport">
+                <button id="back10" class="skip" data-cmd="skip" data-arg="-10">-10</button>
+                <button id="playbtn" data-cmd="play"><img id="playimg" src="icon:play"/></button>
+                <button id="fwd30" class="skip" data-cmd="skip" data-arg="30">+30</button>
+            </div>
+            <div id="right">
+                <button id="fpsbtn" data-cmd="panel"/>
+                <button id="tracksbtn" class="iconbtn" data-cmd="tracks"><img src="icon:tracks" class="i20"/></button>
+                <button id="speedbtn" data-cmd="speed"/>
+                <button id="qualbtn" data-cmd="quality"/>
+                <button id="mutebtn" class="iconbtn" data-cmd="mute"><img id="muteimg" src="icon:speaker" class="i20"/></button>
+                <div id="volume" class="slider"><div class="track"><div id="volumefill" class="fill"/></div><div id="volumethumb" class="thumb"/></div>
+                <button id="fsbtn" class="iconbtn" data-cmd="full"><img id="fsimg" src="icon:fullscreen" class="i18"/></button>
+            </div>
+        </div>
+    </div>
+
+    <div id="shade">
+        <div id="card">
+            <h1 id="cardhead"/>
+            <p id="cardtext"/>
+            <div id="cardbar"><div id="cardfill" class="fill"/></div>
+            <div id="cardrow"><button id="cardyes" data-cmd="yes"/><button id="cardno" data-cmd="no"/></div>
+        </div>
+    </div>
+
+    <div id="tip"/>
+    <div id="ring"/>
+</body>
+</rml>

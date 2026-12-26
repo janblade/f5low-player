@@ -1,0 +1,108 @@
+#pragma once
+// Every text the player's controls show (English), in one place to translate later.
+
+#include <string_view>
+
+namespace text
+{
+inline constexpr const char* AppName = "F5Low Player";
+inline constexpr const char* Back = "Back to Home (Backspace)";
+inline constexpr const char* Minimise = "Minimise";
+inline constexpr const char* Maximise = "Maximise";
+inline constexpr const char* Restore = "Restore";
+inline constexpr const char* Close = "Close";
+
+inline constexpr const char* Play = "Play (Space)";
+inline constexpr const char* Pause = "Pause (Space)";
+inline constexpr const char* Back10 = "Back 10 seconds (Left)";
+inline constexpr const char* Forward30 = "Forward 30 seconds (Right)";
+inline constexpr const char* Position = "Position";
+inline constexpr const char* Volume = "Volume";
+inline constexpr const char* Mute = "Mute (M)";
+inline constexpr const char* Unmute = "Unmute (M)";
+inline constexpr const char* Tracks = "Subtitles and sound (S)";
+inline constexpr const char* Speed = "Speed ([ and ])";
+inline constexpr const char* Fullscreen = "Full screen (F)";
+inline constexpr const char* LeaveFullscreen = "Leave full screen (F)";
+inline constexpr const char* Smoothness = "Smoothness (G)";
+inline constexpr const char* Loading = "Loading...";
+
+inline constexpr const char* SubtitlesHead = "Subtitles";
+inline constexpr const char* SoundHead = "Sound";
+inline constexpr const char* SpeedHead = "Speed";
+inline constexpr const char* Off = "Off";
+inline constexpr const char* NoSound = "No sound in this video";
+
+inline constexpr const char* PanelHead = "Smoothness";
+inline constexpr const char* Fps = "fps";
+inline constexpr const char* GeneratorHead = "Frame generator";
+inline constexpr const char* MultiplierHead = "Multiplier";
+inline constexpr const char* AsMade = "Off: the video as it was made";
+inline constexpr const char* ExactFit = "An exact fit for your {hz} Hz screen";
+inline constexpr const char* NoExactFit = "Not an exact fit for your {hz} Hz screen";
+inline constexpr const char* GenerationOff = "Frame generation is off: ";
+inline constexpr const char* SubtitleProblem = "These subtitles cannot be shown.";
+// Frame generators by the player's internal names
+inline const char* Generator(std::string_view name)
+{
+    return name == "tensor" ? "XeFG Tensor" : name == "fsr" ? "FSR" : name == "intel" ? "Intel XeFG" : "DLSS-G";
+}
+inline constexpr const char* NoGenerator = "none of the generators works here with this video";
+inline constexpr const char* TooSlow = "too much for this computer right now";
+inline constexpr const char* Slowed = "{m}x is too much for this computer: using {n}x";
+inline constexpr const char* NowUsing = "Now using {name}.";
+inline constexpr const char* NoneLeft = "Frame generation is off.";
+inline constexpr const char* CrashedBefore = "Closed the player last time. Click to try again";
+inline constexpr const char* ClickAgain = ". Click to try again";
+inline constexpr const char* OrWord = " or ";
+inline constexpr const char* CrashNotice = "The player closed last time while starting {name}: not used now unless you pick it.";
+inline constexpr const char* TwoOnly = "2x only";
+inline constexpr const char* UpTo = "Up to {n}x";
+inline constexpr const char* Neural = "Neural Rendering";
+inline constexpr const char* Strength = "Strength";
+
+inline constexpr const char* OpenHead = "Open a video";
+inline constexpr const char* OpenHint = "Drop a file anywhere in this window, or choose one.";
+inline constexpr const char* ChooseFile = "Choose file";
+inline constexpr const char* LinkHint = "Paste a YouTube or Twitch link";
+inline constexpr const char* PlayLink = "Play";
+inline constexpr const char* NotALink = "That is not a link to a YouTube or Twitch video.";
+inline constexpr const char* Quality = "Quality";
+inline constexpr const char* AddOnLine = "Link add-on: yt-dlp {y}, Deno {d}";
+inline constexpr const char* AddOnUpdate = "Update";
+inline constexpr const char* AddOnRemove = "Remove";
+inline constexpr const char* AskHead = "Play YouTube and Twitch links?";
+inline constexpr const char* AskText = "Playing YouTube and Twitch needs two free programs: yt-dlp (finds the video) and Deno (runs "
+                                       "YouTube's page code for it). They are downloaded from their official GitHub pages, "
+                                       "about {n} MB, into the player's own folder.";
+inline constexpr const char* DownloadAndPlay = "Download and play";
+inline constexpr const char* NotNow = "Not now";
+inline constexpr const char* InstallHead = "Downloading the add-on";
+inline constexpr const char* UpdateHead = "Updating the add-on";
+inline constexpr const char* Looking = "Looking for the newest versions...";
+inline constexpr const char* Downloading = "Downloading {what}... {n}%";
+inline constexpr const char* Resolving = "Getting the video from {service}...";
+inline constexpr const char* LinkFailed = "That did not work";
+inline constexpr const char* LinkLost = "The connection to {service} was lost again.";
+inline constexpr const char* NoStreams = "This video has no streams the player can play.";
+inline constexpr const char* NoFolder = "Windows gave the player no folder of its own, so YouTube and Twitch links cannot be used.";
+inline constexpr const char* Cancel = "Cancel";
+inline constexpr const char* TryAgain = "Try again";
+inline constexpr const char* Live = "LIVE";
+inline constexpr const char* LiveRecent = "Live";
+inline constexpr const char* LiveOver = "The live stream has ended";
+inline constexpr const char* RecentHead = "Continue watching";
+inline constexpr const char* NoRecent = "Files you open appear here.";
+
+inline constexpr const char* ErrorHead = "This video cannot be played";
+inline constexpr const char* OpenAnother = "Open another file";
+inline constexpr const char* Watched = "Watched";
+inline constexpr const char* MinutesLeft = "{n} min left";
+inline constexpr const char* HoursLeft = "{h} h {m} min left";
+inline constexpr const char* VideoFiles = "Video files";
+inline constexpr const char* AllFiles = "All files";
+inline constexpr const char* GpuLost = "The graphics card stopped answering, so playback has stopped. Close the player and open it again.";
+inline constexpr const char* NoGpu = "The player needs a graphics card with Direct3D 12, and found none. If yours is from 2015 or newer, install its "
+                                     "newest driver and try again.";
+inline constexpr const char* Failed = "The player cannot go on: ";
+} // namespace text

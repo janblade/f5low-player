@@ -1,0 +1,2 @@
+f5low_frames.h from https://github.com/janblade/f5low-fg at 5d5c58b (release 1.1.0.233), unchanged. GPL-3.0.
+f5low_capture.h from f5low-fg branch feat/capture-sink at 3b3d61d (not released yet), unchanged. GPL-3.0.

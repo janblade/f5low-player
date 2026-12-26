@@ -1,0 +1,97 @@
+{
+  "ffmpeg": {
+    "version": "9.1-60-g6e8d120833 (LGPL, shared)",
+    "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-25-12-42/ffmpeg-n9.1-60-g6e8d120833-win64-lgpl-shared-9.1.zip",
+    "sha256": "3143029e8494062eca050446b27ad2d96830c6449fb54cc1fcf7b7691034260a",
+    "strip": 1,
+    "keep": [
+      "bin",
+      "include",
+      "lib",
+      "LICENSE.txt"
+    ]
+  },
+  "f5low": {
+    "version": "1.1.0.233 (with Intel's libxess_fg.dll)",
+    "url": "https://github.com/janblade/f5low-fg/releases/download/v1.1.0.233/f5low-kit-1.1.0.233%2B5d5c58b.zip",
+    "sha256": "b6e5f5b186dbfaa38ac4c86384e39fc0152472b24d1f45882b6ed1059946ac36",
+    "strip": 0
+  },
+  "fidelityfx": {
+    "version": "2.3.0 (AMD's signed DLLs: loader 2.3.0.2740, frame generation 4.0.1.2740)",
+    "url": "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/60f4ea81909200d8542eca14dccb2628b763a9a3/Kits/FidelityFX/",
+    "files": {
+      "signedbin/amd_fidelityfx_loader_dx12.dll": "e2d85aa05a9bd9ed8b38935fdf5199372cca6f74c12015143bb6f945ee1608aa",
+      "signedbin/amd_fidelityfx_framegeneration_dx12.dll": "02297beedd285e822d3a64f314cf00faf378dcec0edc47ff0c4dd71b3a8c2f18",
+      "docs/license.md": "6757f2fec461238da6f84f83536ec195e8c036b1773a06f6f34301b9ed8c0963"
+    }
+  },
+  "nr/model": {
+    "optional": "nr",
+    "version": "NVIDIA's nvngx_dlssnr.dll 310.9.16 (SHA-256 2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f); never committed, never shipped by the player",
+    "url": "https://github.com/janblade/dlssnr-runtimes/releases/download/310.9.16/nvngx_dlssnr_310.9.16-nvidia.zip",
+    "sha256": "e5a47df515eeb7bdc6540a610ab20635dce3481c321b134393f7a297febbba1b",
+    "strip": 0
+  },
+  "nr/port": {
+    "optional": "nr",
+    "version": "Vendor-neutral Neural Rendering port 1.0.0.99 (OptiScaler-F5 v0.1.43)",
+    "url": "https://github.com/janblade/OptiScaler-F5-DLSSNR-Multipass/releases/download/v0.1.43/Optional-Vendor-Neutral-DLSS5-Forwarder.zip",
+    "sha256": "8a41f620e0c3f56fb6b617bb824b2099c5f04608f801ba1b4a7ca5c1f2674e96",
+    "strip": 0
+  },
+  "nr/forwarder-src": {
+    "optional": "nr",
+    "version": "Neural Rendering forwarder source, OptiScaler-F5 afba15311 (built by CMake)",
+    "url": "https://raw.githubusercontent.com/janblade/OptiScaler-F5-DLSSNR-Multipass/afba153117a6fb59e4e2438363f5b2bfb4b508d0/OptiScaler/dlssnr/",
+    "files": {
+      "forwarder/dlssnr_forwarder.cpp": "ecff3793e55d77d57fb4365e270a81131ea7132bb0c1732e7d91158aa3887dd4",
+      "forwarder/kernel_regs.h": "56734cb9b10731003168efbea1604e2575496d192e91735a5a55f09dedf3aa86",
+      "forwarder/kernel_regs_worker.h": "ac9035c02a542bfb290b7272501005c41712c072ca5afcacf5a4e0704804e97d",
+      "forwarder/kernel_weights_pick.h": "aff9101f229c2e10a33c2669b4dc9b564e3e913bdc45073afebd011aeb322f2c",
+      "forwarder/weights_convert.h": "006efc254cee15da450a29dc97f197f1811188e2302b6c486c16c4056d37b977",
+      "DlssNr_WeightsUnpack.h": "f595c38b84bb9f2c84f1fb7e9cb81e725668b5cd97ffc279483ded7692b496cc",
+      "DlssNr_WeightsDiff.h": "a2c64b2a90645ad4e3a06b09a9104b1116f8fc2327a3bd3bd38305d05b0f752a",
+      "DlssNr_WeightsOutcome.h": "53d0ef8b34c68d64078e56500116b808d2ec0a9bc257f93c5842229c3dfb2549"
+    }
+  },
+  "subs": {
+    "version": "libass 0.17.5, FreeType 2.15.0, FriBidi 1.0.18, HarfBuzz 15.1.0 (built from source by vcpkg; source SHA-512 pinned by the baseline)",
+    "vcpkg": "third_party/subs-vcpkg",
+    "triplet": "x64-windows-subs"
+  },
+  "rmlui": {
+    "version": "6.3 (MIT)",
+    "url": "https://github.com/mikke89/RmlUi/archive/refs/tags/6.3.zip",
+    "sha256": "bfb340660e4bce38d4211cffc836cfbe1be676aa36ef9cc48e7df3855ee74fe3",
+    "strip": 1
+  },
+  "freetype": {
+    "version": "2.15.0 (FreeType Licence)",
+    "url": "https://github.com/freetype/freetype/archive/refs/tags/VER-2-15-0.zip",
+    "sha256": "603a6a7a87ff68751256d434851e5ddd3c4f3b4f9dab8736a560d40c2afb8aec",
+    "strip": 1
+  },
+  "fonts/inter": {
+    "version": "Inter 4.1 (SIL OFL 1.1)",
+    "url": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+    "sha256": "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e",
+    "strip": 0,
+    "keep": [
+      "extras/ttf/Inter-Regular.ttf",
+      "extras/ttf/Inter-Medium.ttf",
+      "extras/ttf/Inter-SemiBold.ttf",
+      "LICENSE.txt"
+    ]
+  },
+  "fonts/chakra": {
+    "version": "Chakra Petch, cadsondemak/Chakra-Petch 3fc2b8f (SIL OFL 1.1)",
+    "url": "https://raw.githubusercontent.com/cadsondemak/Chakra-Petch/3fc2b8f9443f871cc431ec4feb7c1a538c30e634/",
+    "files": {
+      "OFL.txt": "13831d02389d917d22fcfa6c79f98f8acbf61d230add0e73a4d4dc5f3bfb9e56",
+      "fonts/ChakraPetch-Medium.ttf": "0c08fcaedf812a509037ee4246703b55ee1a834150d6b1333e680497cb76fd6f",
+      "fonts/ChakraPetch-SemiBold.ttf": "155c3449755f44172a1b6b565376fc2bf4ccd2ead5437079b2fef97b89f665d1",
+      "fonts/ChakraPetch-Bold.ttf": "c44620722a5fa412f54abe14f0323263f9ecc948d076f991a707476fcd48eba7"
+    }
+  }
+}

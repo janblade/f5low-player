@@ -1,0 +1,4 @@
+XeFG and XeLL headers of Intel's XeSS SDK, copied unchanged (Intel Simplified Software License, LICENSE.txt).
+https://github.com/intel/xess
+commit 8fe81bdbbaf00b3c1b733fd0d830c333dc84e6f0
+Declarations only. The DLLs are not here: they are the player's own copies.

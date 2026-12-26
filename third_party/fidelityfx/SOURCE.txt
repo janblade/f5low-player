@@ -1,0 +1,4 @@
+Headers of the AMD FidelityFX SDK v2.3.0, copied unchanged.
+https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+commit 60f4ea81909200d8542eca14dccb2628b763a9a3, Kits/FidelityFX
+Only what frame generation without the FidelityFX swap chain needs. The DLLs are not here: tools/fetch_deps.py.

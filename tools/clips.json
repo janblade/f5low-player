@@ -1,0 +1,8 @@
+{
+  "crowd_run":  {"type": "film", "fps": 50, "y4m": "https://media.xiph.org/video/derf/y4m/crowd_run_1080p50.y4m", "first": 100, "frames": 50, "licence": "SVT test sequence, terms at media.xiph.org/video/derf"},
+  "park_joy":   {"type": "film", "fps": 50, "y4m": "https://media.xiph.org/video/derf/y4m/park_joy_1080p50.y4m", "first": 200, "frames": 50, "licence": "SVT test sequence, terms at media.xiph.org/video/derf"},
+  "old_town":   {"type": "film", "fps": 50, "y4m": "https://media.xiph.org/video/derf/y4m/old_town_cross_1080p50.y4m", "first": 200, "frames": 50, "licence": "SVT test sequence, terms at media.xiph.org/video/derf"},
+  "bunny_a":    {"type": "animation 3D", "fps": 60, "url": "https://archive.org/download/big-buck-bunny-2008-1080p-60fps/bbb_sunflower_1080p_60fps_normal.mp4", "at": 310, "frames": 60, "licence": "CC BY 3.0, Blender Foundation"},
+  "bunny_b":    {"type": "animation 3D", "fps": 60, "url": "https://archive.org/download/big-buck-bunny-2008-1080p-60fps/bbb_sunflower_1080p_60fps_normal.mp4", "at": 200, "frames": 60, "licence": "CC BY 3.0, Blender Foundation"},
+  "sita":       {"type": "animation 2D", "fps": 24, "url": "https://archive.org/download/sita-sings-the-blues-1080-p-1/Sita%20Sings%20The%20Blues%201080P-1.mp4", "at": 600, "frames": 72, "licence": "public domain (CC0), Nina Paley"}
+}

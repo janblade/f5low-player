@@ -1,0 +1,15 @@
+#!/bin/sh
+# Refuses what must not reach GitHub from a PC: main itself, deleted branches, rewritten history.
+zero=0000000000000000000000000000000000000000
+while read -r _ local remote_ref remote; do
+  if [ "$remote_ref" = refs/heads/main ]; then
+    echo "Stopped: main changes through pull requests only. Push your branch." >&2; exit 1
+  fi
+  if [ "$local" = $zero ]; then
+    echo "Stopped: this would delete a branch on GitHub. Do that on the website." >&2; exit 1
+  fi
+  if [ "$remote" != $zero ] && ! git merge-base --is-ancestor "$remote" "$local" 2>/dev/null; then
+    echo "Stopped: GitHub has commits that you do not have (or history was rewritten). Run git pull first." >&2; exit 1
+  fi
+done
+exit 0

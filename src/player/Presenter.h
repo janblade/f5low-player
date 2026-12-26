@@ -1,0 +1,211 @@
+#pragma once
+// The presenter's thread: the swap chain, one picture per vblank, and everything that must not be shared between
+// threads (the Player, the Ui). The window thread talks to it through Post.
+#include "Links.h"
+#include "Logic.h"
+#include "SubtitleFeed.h"
+#include "Video.h"
+#include "subs/SubtitleOverlay.h"
+#include "ui/Ui.h"
+
+#include <atomic>
+#include <deque>
+#include <map>
+#include <thread>
+
+// Messages the presenter posts to the window, which alone touches window functions.
+enum : UINT
+{
+    WM_PLAYER_FULLSCREEN = WM_APP + 1, // wParam: on
+    WM_PLAYER_MINIMISE,
+    WM_PLAYER_MAXIMISE, // toggle
+    WM_PLAYER_CLOSE,
+    WM_PLAYER_OPEN_DIALOG,
+    WM_PLAYER_CURSOR,     // wParam: hidden
+    WM_PLAYER_KEEP_AWAKE, // wParam: on
+    WM_PLAYER_TITLE,      // lParam: new std::wstring
+    WM_PLAYER_FATAL,      // lParam: new std::wstring
+    // test switch only (--test-window): posted by the test script
+    WM_TEST_DPI = WM_APP + 100, // wParam: DPI
+    WM_TEST_SHOT,
+    WM_TEST_KEY, // wParam: virtual key; lParam: 1 Ctrl, 2 Shift (posted messages cannot set the keys' state)
+};
+
+std::wstring Wide(const std::string& utf8);
+std::string Utf8(const std::wstring& wide);
+std::string TrackName(const Track& track); // for the menu
+
+struct Options
+{
+    std::wstring folder; // the program's: ui\, sharpen\, f5low\, nr\ .
+    std::wstring data;   // settings, recent files
+    std::wstring log, shots;
+    std::string file;
+    bool test = false, debugLayer = false, coverCheck = true, clearRecent = false;
+    int renderWidth = 0, renderHeight = 0; // test: swap chain of this size, stretched into the window
+    double removeDeviceAfter = 0;          // test
+    unsigned adapter = 0;                  // test: the first of the computer's cards to try
+};
+
+class Presenter
+{
+  public:
+    Presenter(HWND window, const Options& options, const player::Settings& settings);
+    ~Presenter(); // the thread must have ended (Stop, then wait for Thread)
+
+    void Post(std::function<void(Presenter&)> work);
+    void Stop(); // asks the thread to save and end
+    HANDLE Thread() { return _thread.native_handle(); }
+    // For the window's hit test: HTMAXBUTTON, HTCAPTION or HTCLIENT.
+    LRESULT HitTest(int x, int y);
+
+    // All below: on the presenter's thread, through Post.
+    // A file, or a link to YouTube or Twitch; any other "://" text is refused.
+    void Open(const std::string& text);
+    void Input(const std::function<void(Ui&)>& input);
+    void Resize(int width, int height);
+    void SetScale(float scale);
+    void SetScreen(double hz, uint32_t width, uint32_t height);
+    void SetWindowState(bool visible, bool maximised, bool fullscreen);
+    void SetForeground(bool foreground);
+    void Placement(int x, int y, int width, int height, bool maximised);
+    void Media(int appCommand);
+    void ShowNotice(const std::string& text);
+    void Shot() { _shot = _dirty = true; }
+    void Event(const std::string& text); // into the log
+
+  private:
+    struct Record // one Present, until the statistics say when it was on the screen
+    {
+        uint32_t id = 0;
+        double at = 0, intended = 0, media = 0, cpu = 0;
+        uint64_t number = 0;
+        bool source = false, playing = false;
+    };
+
+    void Run();
+    void Loop();
+    void RunPosted();
+    void Present();
+    // True: something new to draw.
+    bool UpdateSubtitles(double media);
+    void CreateSwapChain();
+    void SizeBuffers();
+    void Control(const PlayerStatus& status);
+    void Commands();
+    UiState State(const PlayerStatus& status);
+    void Apply(const PlayerStatus& status);
+    void OpenFile(const std::string& file);
+    void Start(const MediaSource& source, double at);
+    void CloseFile();
+    // Links (Links.h): the message over the window, its steps, the video that was resolved
+    enum class LinkStep
+    {
+        None,
+        Ask,     // may the add-on be downloaded?
+        Install, // for the link _link, or an update if that is empty
+        Resolve,
+        Failed
+    };
+    void OpenLink(const std::string& pageLink);
+    void Install();
+    void Resolve();
+    void DropLink();
+    void Play();
+    void LiveOver();
+    bool Live() const { return !_file.empty() && _resolved.live; }
+    void LinkNews();
+    void LinkFailed(const std::string& why);
+    void PlayQuality(int quality, double at, bool paused);
+    void CardAnswer(bool yes);
+    void Problem(const std::string& why);
+    void ReadAddOn();
+    double Position() const;
+    PlayerStatus PlayerNow() const;
+    bool Take(double media);
+    void Remember(bool withThumbnail);
+    void SaveSettings();
+    void Statistics();
+    void WriteRecord(const Record& r, const player::VblankTimer::Result* shown);
+    void Summary();
+
+    HWND _window;
+    Options _options;
+    player::Settings _settings;
+    std::vector<player::Recent> _recent;
+    std::map<std::string, std::shared_ptr<const Image>> _thumbnails;
+
+    std::mutex _postMutex;
+    std::deque<std::function<void(Presenter&)>> _posted;
+    HANDLE _wake;
+    std::atomic<bool> _stop { false };
+
+    std::unique_ptr<Gpu> _gpu;
+    std::unique_ptr<Player> _player;
+    std::mutex _uiMutex; // the Ui: this thread, and the window thread's hit test
+    std::unique_ptr<Ui> _ui;
+    float _scale = 1;
+    std::unique_ptr<Video> _video;
+    std::unique_ptr<SubtitleOverlay> _overlay;
+    std::unique_ptr<SubtitleFeed> _subs; // of the open file
+
+    ComPtr<IDXGISwapChain3> _swap;
+    ComPtr<ID3D12Resource> _buffers[3];
+    ComPtr<ID3D12DescriptorHeap> _rtv;
+    ComPtr<ID3D12Fence> _fence; // one value per frame drawn
+    uint64_t _frame = 0;
+    HANDLE _waitable = nullptr;
+    int _width = 1, _height = 1, _wantWidth = 1, _wantHeight = 1;
+    ComPtr<ID3D12QueryHeap> _queries;
+    ComPtr<ID3D12Resource> _stamps;
+
+    player::VblankTimer _timer;
+    double _screenHz = 60;
+    uint32_t _screenWidth = 0, _screenHeight = 0;
+
+    player::LinkBackend _backend;
+    std::filesystem::path _addOnFolder;
+    std::unique_ptr<player::Links> _links;
+    youtube::Decodes _decodes;
+    LinkStep _step = LinkStep::None;
+    bool _installFailed = false; // what "Try again" does
+    std::string _link, _linkError, _linkProblem, _addOn, _what;
+    bool _over = false; // Failed: a live stream has ended
+    double _pausedAt = 0; // a live stream; 0: not paused
+    double _share = 0, _addOnBytes = 0;
+    youtube::Video _resolved;    // of the open link
+    int _quality = -1, _pickedHeight = 0; // the latter: the user's choice, for this run
+    double _reopenAt = 0;        // where a resolve after a lost stream goes on
+    bool _reopenPaused = false, _paused = false;
+    player::LostSource _lost;
+    std::string _linkTitle;      // of the open link; empty: a file
+    double _openedAt = 0;        // where the last Open began
+    bool _shown = false;         // a picture since the last Open
+
+    ShownPicturePtr _current;
+    PlayerStatus _status;
+    PlayerSettings _applied;
+    bool _appliedOnce = false;
+    player::Trouble _trouble;
+    std::string _crashNotice, _detail;
+    std::string _file, _notice, _soundProblem;
+    double _noticeUntil = 0, _activeUntil = 0, _savedAt = 0, _started = 0, _drawnAt = 0;
+    std::string _lastState;
+    bool _visible = true, _maximised = false, _fullscreen = false, _dirty = true, _shot = false;
+    bool _figureMoves = false; // Home's, while the window is in front
+    bool _cursorHidden = false, _awake = false;
+    int _shots = 0;
+
+    FILE* _log = nullptr;
+    Record _records[16];
+    uint32_t _written = 0, _lastId = 0;
+    struct
+    {
+        uint64_t presents = 0, seen = 0, repeats = 0, missed = 0, late = 0, lastNumber = 0, lastShown = 0;
+        uint32_t lastShownId = 0;
+        double errorSum = 0, errorMax = 0, lastAt = 0;
+        uint64_t slow = 0; // vblanks passed without a present, by the CPU's clock (covered windows have no screen times)
+    } _sum;
+
+    std::thread _thread;
+};

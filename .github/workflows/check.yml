@@ -1,0 +1,42 @@
+# Every pull request: is anything in it that must not be public, does it build, do the quick tests pass?
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tools/check_repo.py --test && python3 tools/check_repo.py
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deps
+          key: deps-${{ hashFiles('deps.lock.json', 'tools/fetch_deps.py', 'third_party/subs-vcpkg/**') }}
+      - name: Libraries
+        shell: pwsh
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          git -C $env:VCPKG_ROOT fetch -q origin
+          python tools/fetch_deps.py
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1
+      - name: Quick tests
+        run: python tools/quick_tests.py

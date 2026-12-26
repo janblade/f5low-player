@@ -1,0 +1,884 @@
+// The player's controls, without a window.
+//   ui_test shots <folder> [background.png]   every state at every size, as PNG
+//   ui_test input                             mouse and keys in, commands out
+//   ui_test debug                             1000 frames in flight with resizes, under the D3D12 debug layer
+//   ui_test bench                             CPU and GPU time per frame at 2560x1440 with the panel open
+#include "ui/Ui.h"
+
+#include <wincodec.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <set>
+
+namespace fs = std::filesystem;
+
+namespace
+{
+int failures = 0;
+std::vector<std::string> messages;
+
+void Expect(bool ok, const std::string& what)
+{
+    if (ok)
+        return;
+    ++failures;
+    printf("FAIL %s\n", what.c_str());
+}
+
+fs::path ExeFolder()
+{
+    wchar_t path[MAX_PATH];
+    GetModuleFileNameW(nullptr, path, MAX_PATH);
+    return fs::path(path).parent_path();
+}
+
+std::unique_ptr<Ui> MakeUi(Gpu& gpu)
+{
+    return std::make_unique<Ui>(gpu.Device(), DXGI_FORMAT_R8G8B8A8_UNORM, ExeFolder() / "ui", [](const std::string& m) {
+        messages.push_back(m);
+        printf("%s\n", m.c_str());
+    }, [] { return std::string("pasted"); });
+}
+
+Image Picture(uint32_t w, uint32_t h)
+{
+    Image image;
+    image.width = w;
+    image.height = h;
+    image.format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    image.pixels.resize(size_t(w) * h * 4);
+    return image;
+}
+
+std::shared_ptr<const Image> Thumbnail(int kind)
+{
+    auto image = std::make_shared<Image>(Picture(320, 180));
+    const int sky[4][3] = { { 47, 100, 112 }, { 242, 185, 166 }, { 124, 196, 221 }, { 236, 220, 195 } };
+    const int ground[4][3] = { { 16, 28, 34 }, { 51, 41, 77 }, { 95, 143, 78 }, { 168, 106, 66 } };
+    for (int y = 0; y < 180; ++y)
+        for (int x = 0; x < 320; ++x)
+        {
+            const bool low = y > 110 + 14 * std::sin((x + kind * 70) / 43.0);
+            const bool sun = std::hypot(x - 100 - kind * 40, y - 70) < 22;
+            uint8_t* p = image->pixels.data() + (size_t(y) * 320 + x) * 4;
+            for (int c = 0; c < 3; ++c)
+                p[c] = static_cast<uint8_t>(low ? ground[kind % 4][c] : sun ? 255 - c * 25 : sky[kind % 4][c]);
+            p[3] = 255;
+        }
+    return image;
+}
+
+UiState Sample() // the mockup's example
+{
+    UiState s;
+    s.open = true;
+    s.paused = true;
+    s.title = "Harbour Light";
+    s.detail = "Sample film, 1080p, 24 fps";
+    s.position = 2536;
+    s.duration = 6138;
+    s.buffered = 3300;
+    s.audioTracks = { "English, 5.1", "Commentary, stereo" };
+    s.subtitleTracks = { "English", "Deutsch", "Lietuvi\xc5\xb3" };
+    s.subtitleTrack = 0;
+    s.generators = { { "XeFG Tensor", 6, "" }, { "FSR", 2, "" }, { "Intel XeFG", 6, "" }, { "DLSS-G", 6, "" } };
+    s.multiplier = 6;
+    s.sourceFps = 24;
+    s.screenHz = 144;
+    s.neural = true;
+    return s;
+}
+
+UiState Home(bool recent)
+{
+    UiState s = Sample();
+    s.open = false;
+    if (recent)
+        s.recent = { { "a", "Harbour Light", "1 h left, plays at 144 fps", 0.41f, Thumbnail(0) },
+                     { "b", "Paper Mountains, episode 4", "7 min left, plays at 120 fps", 0.72f, Thumbnail(1) },
+                     { "c", "Sunday lap, onboard", "14 min left, plays at 120 fps", 0.18f, Thumbnail(2) },
+                     { "d", "Noodles in ten minutes <draft> & \"notes\" with a very long name that has to be cut", "5 min left", 0.55f, nullptr } };
+    return s;
+}
+
+// A render target the UI draws on, several frames in flight as a swap chain has them.
+class Screen
+{
+  public:
+    static constexpr int Frames = 3;
+    Screen(Gpu& g) : gpu(g)
+    {
+        D3D12_DESCRIPTOR_HEAP_DESC heap { D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1 };
+        Check(gpu.Device()->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&rtv)), "RTV heap");
+        for (auto& a : allocators)
+            Check(gpu.Device()->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "allocator");
+        Check(gpu.Device()->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocators[0].Get(), nullptr, IID_PPV_ARGS(&list)), "list");
+        Check(list->Close(), "Close");
+        Check(gpu.Device()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "fence");
+        event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        D3D12_QUERY_HEAP_DESC queries { D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 2 };
+        Check(gpu.Device()->CreateQueryHeap(&queries, IID_PPV_ARGS(&stamps)), "queries");
+        stampBuffer = gpu.Buffer(16, D3D12_HEAP_TYPE_READBACK);
+    }
+    ~Screen()
+    {
+        Wait(value);
+        CloseHandle(event);
+    }
+
+    void Wait(uint64_t v)
+    {
+        if (fence->GetCompletedValue() < v)
+        {
+            Check(fence->SetEventOnCompletion(v, event), "SetEventOnCompletion");
+            Expect(WaitForSingleObject(event, 10000) == WAIT_OBJECT_0, "the GPU finishes");
+        }
+    }
+
+    void Resize(uint32_t w, uint32_t h, const Image* behind)
+    {
+        Wait(value);
+        width = w;
+        height = h;
+        target = gpu.Texture(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        gpu.Device()->CreateRenderTargetView(target.Get(), nullptr, rtv->GetCPUDescriptorHandleForHeapStart());
+        background.Reset();
+        if (behind) // the video: fill the screen, centred
+        {
+            Image fit = Picture(w, h);
+            const double scale = (std::max)(double(w) / behind->width, double(h) / behind->height);
+            for (uint32_t y = 0; y < h; ++y)
+                for (uint32_t x = 0; x < w; ++x)
+                {
+                    const auto from = [&](uint32_t at, uint32_t size, uint32_t full) {
+                        return static_cast<uint32_t>(std::clamp((at + 0.5 - size / 2.0) / scale + full / 2.0, 0.0, full - 1.0));
+                    };
+                    memcpy(&fit.pixels[(size_t(y) * w + x) * 4],
+                           &behind->pixels[(size_t(from(y, h, behind->height)) * behind->width + from(x, w, behind->width)) * 4], 4);
+                }
+            background = gpu.Texture(w, h, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_NONE);
+            gpu.Write(background.Get(), fit);
+        }
+    }
+
+    // One frame: the video (or black) and the controls over it. gpuMs: the controls' GPU time (waits).
+    void Draw(Ui& ui, double* gpuMs = nullptr, double* recordMs = nullptr)
+    {
+        const int slot = static_cast<int>(value % Frames);
+        Wait(value >= Frames ? value - Frames + 1 : 0);
+        Check(allocators[slot]->Reset(), "allocator Reset");
+        Check(list->Reset(allocators[slot].Get(), nullptr), "list Reset");
+        const D3D12_CPU_DESCRIPTOR_HANDLE view = rtv->GetCPUDescriptorHandleForHeapStart();
+        if (background)
+        {
+            Gpu::Barrier(list.Get(), target.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyResource(target.Get(), background.Get());
+            Gpu::Barrier(list.Get(), target.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        }
+        else
+        {
+            Gpu::Barrier(list.Get(), target.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const float black[4] = { 0, 0, 0, 1 };
+            list->ClearRenderTargetView(view, black, 0, nullptr);
+        }
+        list->EndQuery(stamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+        const auto start = std::chrono::steady_clock::now();
+        ui.Render(list.Get(), view, value + 1, fence->GetCompletedValue());
+        if (recordMs)
+            *recordMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        list->EndQuery(stamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
+        list->ResolveQueryData(stamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, stampBuffer.Get(), 0);
+        Gpu::Barrier(list.Get(), target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
+        Check(list->Close(), "Close");
+        ID3D12CommandList* lists[] = { list.Get() };
+        gpu.Queue()->ExecuteCommandLists(1, lists);
+        Check(gpu.Queue()->Signal(fence.Get(), ++value), "Signal");
+        if (gpuMs)
+        {
+            Wait(value);
+            uint64_t* t = nullptr;
+            uint64_t frequency = 0;
+            Check(stampBuffer->Map(0, nullptr, reinterpret_cast<void**>(&t)), "Map");
+            gpu.Queue()->GetTimestampFrequency(&frequency);
+            *gpuMs = (t[1] - t[0]) * 1000.0 / frequency;
+            stampBuffer->Unmap(0, nullptr);
+        }
+    }
+
+    Image Read()
+    {
+        Wait(value);
+        return gpu.Read(target.Get());
+    }
+
+    Gpu& gpu;
+    uint32_t width = 0, height = 0;
+    ComPtr<ID3D12Resource> target, background, stampBuffer;
+    ComPtr<ID3D12DescriptorHeap> rtv;
+    ComPtr<ID3D12CommandAllocator> allocators[Frames];
+    ComPtr<ID3D12GraphicsCommandList> list;
+    ComPtr<ID3D12Fence> fence;
+    ComPtr<ID3D12QueryHeap> stamps;
+    HANDLE event = nullptr;
+    uint64_t value = 0;
+};
+
+ComPtr<IWICImagingFactory> Wic()
+{
+    ComPtr<IWICImagingFactory> factory;
+    Check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "WIC");
+    return factory;
+}
+
+Image LoadPng(const fs::path& path)
+{
+    auto wic = Wic();
+    ComPtr<IWICBitmapDecoder> decoder;
+    Check(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder), "opening the picture");
+    ComPtr<IWICBitmapFrameDecode> frame;
+    Check(decoder->GetFrame(0, &frame), "GetFrame");
+    ComPtr<IWICFormatConverter> rgba;
+    Check(wic->CreateFormatConverter(&rgba), "converter");
+    Check(rgba->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom), "convert");
+    UINT w = 0, h = 0;
+    rgba->GetSize(&w, &h);
+    Image image = Picture(w, h);
+    Check(rgba->CopyPixels(nullptr, w * 4, static_cast<UINT>(image.pixels.size()), image.pixels.data()), "CopyPixels");
+    return image;
+}
+
+void SavePng(const fs::path& path, Image image)
+{
+    for (size_t i = 0; i < image.pixels.size(); i += 4)
+    {
+        std::swap(image.pixels[i], image.pixels[i + 2]); // WIC's PNG writer takes BGRA
+        image.pixels[i + 3] = 255;
+    }
+    auto wic = Wic();
+    ComPtr<IWICStream> stream;
+    Check(wic->CreateStream(&stream), "stream");
+    Check(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE), "writing the picture");
+    ComPtr<IWICBitmapEncoder> encoder;
+    Check(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder), "encoder");
+    Check(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "encoder");
+    ComPtr<IWICBitmapFrameEncode> frame;
+    Check(encoder->CreateNewFrame(&frame, nullptr), "frame");
+    Check(frame->Initialize(nullptr), "frame");
+    Check(frame->SetSize(image.width, image.height), "size");
+    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+    Check(frame->SetPixelFormat(&format), "format");
+    Check(frame->WritePixels(image.height, image.width * 4, static_cast<UINT>(image.pixels.size()), image.pixels.data()), "pixels");
+    Check(frame->Commit(), "Commit");
+    Check(encoder->Commit(), "Commit");
+}
+
+void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
+{
+    struct State
+    {
+        const char* name;
+        UiState state;
+        std::vector<int> keys;
+        double wait = 1;
+    };
+    UiState playing = Sample();
+    playing.paused = false;
+    UiState limited = Sample();
+    limited.generators = { { "XeFG Tensor", 6, "Needs an NVIDIA RTX card" }, { "FSR", 2, "" }, { "Intel XeFG", 6, "", "Closed the player last time. Click to try again" } };
+    limited.generator = 1;
+    limited.multiplier = 2;
+    limited.generationProblem = "it stopped answering. Close the player and open it again";
+    limited.neural = false;
+    limited.neuralUnavailable = "Needs an NVIDIA RTX card";
+    UiState slowed = Sample();
+    slowed.multiplier = 6;
+    slowed.slowedTo = 4;
+    UiState none = Sample();
+    none.generators = { { "XeFG Tensor", 6, "Needs an NVIDIA RTX card" }, { "Intel XeFG", 6, "", "Too slow on this computer for this video. Click to try again" },
+                        { "FSR", 2, "AMD's files for it are not installed" } };
+    none.noGenerator = true;
+    none.generator = 0;
+    none.multiplier = 1;
+    UiState error = Sample();
+    error.error = "The file ends early or is damaged.";
+    UiState loading = Sample();
+    loading.paused = false;
+    loading.buffering = true;
+    UiState live = playing;
+    live.live = true;
+    live.duration = 0;
+    live.title = "christmas radio \xF0\x9F\x8E\x84 to relax \xE2\x9D\xA4\xEF\xB8\x8F \xF0\x9F\xA5\xB3 now";
+    live.detail = "720p, 30 fps";
+    live.qualities = { "720p", "480p" };
+    live.quality = 0;
+    UiState moving = Home(true);
+    moving.animate = true;
+    std::vector<State> states = {
+        { "live", live, {} },
+        { "panel", Sample(), { 'G' } },          { "playing", playing, {} },
+        { "limited", limited, { 'G' } },         { "tracks", Sample(), { 'S' } },
+        { "slowed", slowed, { 'G' } },          { "none", none, { 'G' } },
+        { "speed", Sample(), { VK_TAB, -1 } },   { "focus", Sample(), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB } },
+        { "error", error, {} },                  { "loading", loading, {} },
+        { "hidden", playing, {}, 10 },           { "home", Home(true), {} },
+        { "home-empty", Home(false), {} },       { "home-hawk", moving, {}, 3.0 },
+        { "home-turn", moving, {}, 4.8 },        { "home-man", moving, {}, 5.6 },
+    };
+    const struct
+    {
+        uint32_t w, h;
+        float scale;
+    } sizes[] = { { 2560, 1440, 1 }, { 1920, 1080, 1 }, { 1280, 720, 1 }, { 1280, 720, 1.5f }, { 1920, 1080, 1.5f }, { 1440, 900, 1 } };
+    fs::create_directories(folder);
+    Screen screen(gpu);
+    for (const auto& size : sizes)
+    {
+        screen.Resize(size.w, size.h, behind);
+        for (const State& state : states)
+        {
+            auto ui = MakeUi(gpu);
+            ui->Resize(size.w, size.h, size.scale);
+            ui->Update(state.state, 0);
+            for (int key : state.keys)
+            {
+                if (key == -1) // the speed menu, opened with the mouse
+                {
+                    int x = 0, y = 0;
+                    Expect(ui->Find("speedbtn", x, y), "speed button");
+                    ui->MouseDown(0);
+                    ui->MouseMove(x, y);
+                    ui->MouseDown(0);
+                    ui->MouseUp(0);
+                    ui->MouseMove(2, size.h / 2);
+                }
+                else
+                    ui->Key(key, false, false);
+                ui->Update(state.state, 0);
+            }
+            ui->Update(state.state, state.wait);
+            screen.Draw(*ui);
+            const std::string name = std::string(state.name) + "_" + std::to_string(size.w) + "x" + std::to_string(size.h) + "_" +
+                                     std::to_string(int(size.scale * 100)) + ".png";
+            SavePng(folder / name, screen.Read());
+            screen.Wait(screen.value);
+        }
+    }
+    printf("%zu states at %zu sizes in %s\n", states.size(), std::size(sizes), folder.string().c_str());
+}
+
+struct Input
+{
+    Gpu& gpu;
+    std::unique_ptr<Ui> ui;
+    UiState state;
+    double time = 0;
+
+    Input(Gpu& g, const UiState& s) : gpu(g), ui(MakeUi(g)), state(s)
+    {
+        ui->Resize(1280, 800, 1);
+        Step();
+    }
+    void Step(double seconds = 0.01)
+    {
+        time += seconds;
+        ui->Update(state, time);
+    }
+    std::vector<UiCommand> Take()
+    {
+        auto c = ui->TakeCommands();
+        Step();
+        return c;
+    }
+    std::vector<UiCommand> Key(int key, bool shift = false)
+    {
+        ui->Key(key, false, shift);
+        return Take();
+    }
+    bool Point(const std::string& id)
+    {
+        int x = 0, y = 0;
+        const bool there = ui->Find(id, x, y);
+        Expect(there, "shown: " + id);
+        if (there)
+            ui->MouseMove(x, y);
+        return there;
+    }
+    std::vector<UiCommand> Click(const std::string& id)
+    {
+        if (Point(id))
+        {
+            Step(1); // apart from the click before: not a double click
+            ui->MouseDown(0);
+            ui->MouseUp(0);
+        }
+        return Take();
+    }
+};
+
+void One(const std::vector<UiCommand>& c, UiCommand::Type type, double number, const std::string& what)
+{
+    Expect(c.size() == 1 && c[0].type == type && std::abs(c[0].number - number) < 0.6,
+           what + ": got " + std::to_string(c.size()) + (c.empty() ? "" : " first " + std::to_string(c[0].type) + " " + std::to_string(c[0].number)));
+}
+
+// Every name Tab reaches, once around.
+std::set<std::string> Reach(Input& in)
+{
+    std::set<std::string> found;
+    for (int k = 0; k < 80; ++k)
+    {
+        in.Key(VK_TAB);
+        if (const std::string id = in.ui->Focused(); !id.empty())
+            found.insert(id);
+    }
+    return found;
+}
+
+void Same(const std::set<std::string>& found, const std::set<std::string>& wanted, const std::string& what)
+{
+    for (const auto& id : wanted)
+        Expect(found.count(id) == 1, what + ": Tab does not reach " + id);
+    for (const auto& id : found)
+        Expect(wanted.count(id) == 1, what + ": Tab also stops at " + id);
+}
+
+void Inputs(Gpu& gpu)
+{
+    UiState playing = Sample();
+    playing.paused = false;
+    playing.multiplier = 2;
+    {
+        Input in(gpu, playing);
+        One(in.Key(VK_SPACE), UiCommand::Pause, 0, "space");
+        One(in.Key('K'), UiCommand::Pause, 0, "K");
+        One(in.Key(VK_LEFT), UiCommand::Seek, 2526, "left");
+        One(in.Key(VK_RIGHT), UiCommand::Seek, 2566, "right");
+        One(in.Key(VK_UP), UiCommand::SetVolume, 0.75, "up");
+        One(in.Key(VK_DOWN), UiCommand::SetVolume, 0.65, "down");
+        One(in.Key('M'), UiCommand::SetMuted, 1, "M");
+        One(in.Key('F'), UiCommand::SetFullscreen, 1, "F");
+        One(in.Key('N'), UiCommand::SetNeural, 0, "N");
+        One(in.Key('O'), UiCommand::OpenFileDialog, 0, "O");
+        One(in.Key(VK_BACK), UiCommand::GoHome, 0, "backspace");
+        auto speed = in.Key(VK_OEM_4);
+        Expect(speed.size() == 1 && speed[0].type == UiCommand::SetSpeed && speed[0].number == 0.75, "[ slows down");
+        speed = in.Key(VK_OEM_6);
+        Expect(speed.size() == 1 && speed[0].number == 1.25, "] speeds up");
+        Expect(in.Key(VK_ESCAPE).empty(), "escape with nothing to close");
+
+        One(in.Click("playbtn"), UiCommand::Pause, 0, "play button");
+        One(in.Click("back10"), UiCommand::Seek, 2526, "-10");
+        One(in.Click("fwd30"), UiCommand::Seek, 2566, "+30");
+        One(in.Key(VK_SPACE), UiCommand::Pause, 0, "space after a click still pauses");
+        One(in.Click("mutebtn"), UiCommand::SetMuted, 1, "speaker");
+        One(in.Click("fsbtn"), UiCommand::SetFullscreen, 1, "full screen button");
+        One(in.Click("minbtn"), UiCommand::Minimise, 0, "minimise");
+        One(in.Click("maxbtn"), UiCommand::ToggleMaximise, 0, "maximise");
+        One(in.Click("closebtn"), UiCommand::Close, 0, "close");
+        One(in.Click("backbtn"), UiCommand::GoHome, 0, "back arrow");
+        One(in.Click("seek"), UiCommand::Seek, 3069, "click on the timeline");
+        One(in.Click("volume"), UiCommand::SetVolume, 0.5, "click on the volume");
+
+        // drag along the timeline
+        in.Point("seek");
+        in.ui->MouseDown(0);
+        in.Take();
+        int x = 0, y = 0;
+        in.ui->Find("seek", x, y);
+        in.ui->MouseMove(2000, y + 100);
+        in.ui->MouseUp(0);
+        One(in.Take(), UiCommand::Seek, 6138, "drag past the end of the timeline");
+        in.ui->MouseMove(400, 300);
+        Expect(in.Take().empty(), "no seek after the button is up");
+        in.ui->MouseWheel(1);
+        One(in.Take(), UiCommand::SetVolume, 0.75, "wheel over the video");
+        Expect(!in.ui->DragArea(400, 300), "the video is not the title bar");
+        Expect(in.ui->DragArea(700, 24), "the title bar drags the window");
+        in.ui->Find("closebtn", x, y);
+        Expect(!in.ui->DragArea(x, y), "the close button does not drag");
+
+        in.Step(1);
+        in.ui->MouseDown(0);
+        in.ui->MouseUp(0);
+        One(in.Take(), UiCommand::Pause, 0, "click on the video");
+        in.ui->MouseDown(0);
+        in.ui->MouseUp(0);
+        const auto twice = in.Take();
+        Expect(std::any_of(twice.begin(), twice.end(), [](const UiCommand& c) { return c.type == UiCommand::SetFullscreen; }),
+               "double click on the video: full screen");
+
+        // the panel
+        in.Click("fpsbtn");
+        One(in.Click("gen2"), UiCommand::SetGenerator, 2, "a generator");
+        auto fsr = in.Click("gen1");
+        Expect(fsr.size() == 1 && fsr[0].type == UiCommand::SetGenerator, "FSR at 2x keeps the multiplier");
+        One(in.Click("mult4"), UiCommand::SetMultiplier, 4, "4x");
+        One(in.Click("nrswitch"), UiCommand::SetNeural, 0, "Neural Rendering switch");
+        One(in.Click("strength"), UiCommand::SetNeuralStrength, 0.5, "strength");
+        Expect(in.Click("panelhead").empty(), "a click on the panel is not a click on the video");
+        in.Point("strength");
+        Expect(in.Key(VK_ESCAPE).empty(), "escape closes the panel, commands nothing");
+        int px = 0, py = 0;
+        Expect(!in.ui->Find("gen0", px, py), "escape closed the panel");
+    }
+    {
+        UiState fsr = playing;
+        fsr.generator = 1;
+        Input in(gpu, fsr);
+        in.Click("fpsbtn");
+        Expect(in.Click("mult6").empty(), "6x cannot be picked with a 2x generator");
+        fsr.generator = 0;
+        fsr.multiplier = 6;
+        in.state = fsr;
+        in.Step();
+        auto c = in.Click("gen1");
+        Expect(c.size() == 2 && c[1].type == UiCommand::SetMultiplier && c[1].number == 2, "switching to FSR at 6x asks for 2x");
+    }
+    {
+        // menus
+        Input in(gpu, playing);
+        in.Click("tracksbtn");
+        One(in.Click("sub1"), UiCommand::SetSubtitleTrack, 1, "subtitle track");
+        int x = 0, y = 0;
+        Expect(!in.ui->Find("sub1", x, y), "the menu closes after a pick");
+        in.Click("tracksbtn");
+        One(in.Click("sub-1"), UiCommand::SetSubtitleTrack, -1, "subtitles off");
+        in.Click("tracksbtn");
+        One(in.Click("aud1"), UiCommand::SetAudioTrack, 1, "sound track");
+        in.Click("speedbtn");
+        auto c = in.Click("spd150");
+        Expect(c.size() == 1 && c[0].type == UiCommand::SetSpeed && c[0].number == 1.5, "speed 1.5x");
+        in.Click("speedbtn");
+            }
+    std::set<std::string> bar = { "minbtn", "maxbtn", "closebtn", "backbtn", "seek",    "back10",   "playbtn",
+                                  "fwd30",  "fpsbtn", "tracksbtn", "speedbtn", "mutebtn", "volume", "fsbtn" };
+    {
+        UiState live = playing;
+        live.live = true;
+        live.duration = 0;
+        Input on(gpu, live);
+        std::set<std::string> rest = bar;
+        for (const char* id : { "seek", "back10", "fwd30", "speedbtn" })
+            rest.erase(id);
+        Same(Reach(on), rest, "live");
+        for (const int key : { VK_LEFT, VK_RIGHT, VK_OEM_4, VK_OEM_6 })
+            Expect(on.Key(key).empty(), "a live stream has no other place and no other speed");
+    }
+    {
+        // keyboard only
+        Input in(gpu, playing);
+        Same(Reach(in), bar, "playing");
+        in.Key('G');
+        std::set<std::string> panel = bar;
+        panel.insert({ "gen0", "gen1", "gen2", "gen3", "mult1", "mult2", "mult3", "mult4", "mult5", "mult6", "nrswitch", "strength" });
+        Same(Reach(in), panel, "panel");
+        const auto to = [&](const std::string& id) {
+            for (int k = 0; k < 80 && in.ui->Focused() != id; ++k)
+                in.Key(VK_TAB);
+            Expect(in.ui->Focused() == id, "Tab to " + id);
+        };
+        to("gen2");
+        One(in.Key(VK_RETURN), UiCommand::SetGenerator, 2, "Enter on a generator");
+        to("mult3");
+        One(in.Key(VK_SPACE), UiCommand::SetMultiplier, 3, "Space on a multiplier");
+        to("nrswitch");
+        One(in.Key(VK_RETURN), UiCommand::SetNeural, 0, "Enter on the switch");
+        to("strength");
+        One(in.Key(VK_LEFT), UiCommand::SetNeuralStrength, 0.95, "arrow on the strength slider");
+        to("volume");
+        One(in.Key(VK_LEFT), UiCommand::SetVolume, 0.65, "arrow on the volume slider");
+        to("seek");
+        One(in.Key(VK_RIGHT), UiCommand::Seek, 2566, "arrow on the timeline");
+        One(in.Key(VK_SPACE), UiCommand::Pause, 0, "Space on the timeline pauses");
+        to("playbtn");
+        in.Key(VK_TAB, true);
+        Expect(in.ui->Focused() == "back10", "Shift+Tab goes back");
+        in.Key(VK_ESCAPE); // the panel
+        to("tracksbtn");
+        in.Key(VK_RETURN);
+        Expect(in.ui->Focused() == "sub-1", "the menu takes the focus");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "sub0", "Down moves in the menu");
+        One(in.Key(VK_RETURN), UiCommand::SetSubtitleTrack, 0, "Enter in the menu");
+        Expect(in.ui->Focused() == "tracksbtn", "focus returns to the menu's button");
+        in.Key(VK_RETURN);
+        Expect(in.Key(VK_ESCAPE).empty() && in.ui->Focused() == "tracksbtn", "Escape closes the menu");
+    }
+    {
+        UiState home = Home(true);
+        Input in(gpu, home);
+        Expect(!in.ui->Animating(), "Home's figure stands still when told to");
+        in.state.animate = true;
+        in.Step();
+        Expect(in.ui->Animating(), "Home's figure moves");
+        in.state.open = true;
+        in.Step();
+        Expect(!in.ui->Animating(), "but not behind a video");
+    }
+    {
+        UiState home = Home(true);
+        Input in(gpu, home);
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "choose", "linkfield", "linkplay", "rec0", "rec1", "rec2", "rec3" }, "home");
+        for (int k = 0; k < 20 && in.ui->Focused() != "rec1"; ++k)
+            in.Key(VK_TAB);
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenRecent && c[0].text == "b", "Enter on a recent file");
+        c = in.Click("rec2");
+        Expect(c.size() == 1 && c[0].text == "c", "click on a recent file");
+        One(in.Click("choose"), UiCommand::OpenFileDialog, 0, "choose file");
+        Expect(in.Click("linkplay").empty(), "an empty link box plays nothing");
+    }
+    {
+        UiState error = playing;
+        error.error = "damaged";
+        Input in(gpu, error);
+        One(in.Click("erroropen"), UiCommand::OpenFileDialog, 0, "open another file");
+        in.Key(VK_TAB); // the click left the focus there: from here on by keyboard
+        for (int k = 0; k < 30 && in.ui->Focused() != "erroropen"; ++k)
+            in.Key(VK_TAB);
+        One(in.Key(VK_RETURN), UiCommand::OpenFileDialog, 0, "open another file by keyboard");
+    }
+    {
+        // auto-hide
+        Input in(gpu, playing);
+        in.ui->MouseMove(400, 300);
+        in.Step();
+        in.Step(2);
+        Expect(!in.ui->CursorHidden(), "shown for 3 s after input");
+        in.Step(2);
+        Expect(in.ui->CursorHidden(), "hidden after a pause in input");
+        int x = 0, y = 0;
+        Expect(!in.ui->Find("playbtn", x, y), "the controls are hidden");
+        in.ui->MouseMove(410, 300);
+        in.Step();
+        Expect(!in.ui->CursorHidden() && in.ui->Find("playbtn", x, y), "the mouse brings them back");
+        in.Step(10);
+        in.Key(VK_TAB);
+        Expect(!in.ui->CursorHidden() && !in.ui->Focused().empty(), "Tab brings them back");
+    }
+    {
+        Input paused(gpu, Sample());
+        paused.Step(60);
+        Expect(!paused.ui->CursorHidden(), "paused: the controls stay");
+    }
+    {
+        // a link's title comes from a web page: on the player, its quality menu, a message and a recent card
+        const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}} & \"q\" '{}'";
+        UiState link = playing;
+        link.title = hostile;
+        link.qualities = { "1440p60", hostile };
+        link.quality = 0;
+        Input in(gpu, link);
+        int x = 0, y = 0;
+        Expect(!in.ui->Find("evil", x, y), "a title is text on the player");
+        in.Click("qualbtn");
+        Expect(!in.ui->Find("evil", x, y), "and in the quality menu");
+        One(in.Click("qual1"), UiCommand::SetQuality, 1, "a quality");
+        link.cardHead = link.cardText = link.cardYes = link.cardNo = hostile;
+        in.state = link;
+        in.Step();
+        Expect(!in.ui->Find("evil", x, y), "and in a message");
+        One(in.Click("cardyes"), UiCommand::CardYes, 0, "the message's first button");
+        One(in.Click("cardno"), UiCommand::CardNo, 0, "the message's second button");
+        One(in.Key(VK_ESCAPE), UiCommand::CardNo, 0, "Escape answers no");
+        Expect(in.Key(VK_SPACE).empty(), "no shortcut behind a message");
+        in.Key(VK_TAB);
+        Expect(in.ui->Focused() == "cardyes", "Tab reaches the message's buttons only: " + in.ui->Focused());
+        in.state.cardHead = in.state.cardYes = in.state.cardNo = "";
+        in.Step();
+        One(in.Key(VK_SPACE), UiCommand::Pause, 0, "a gone message keeps no focus");
+    }
+    {
+        // one Ui at a time: RmlUi is global
+        const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}} & \"q\" '{}'";
+        int x = 0, y = 0;
+        UiState home = Home(false);
+        home.recent = { { "https://www.youtube.com/watch?v=abcdefghij1", hostile, hostile, 0.5f, nullptr } };
+        home.linkProblem = home.addOn = hostile;
+        Input there(gpu, home);
+        Expect(!there.ui->Find("evil", x, y), "and on Home");
+    }
+    {
+        // the link box: typing, the keys that edit it, pasting, and no shortcut while it has the focus
+        Input in(gpu, Home(false));
+        const auto type = [&](const char* words) {
+            for (const char* c = words; *c; ++c)
+                in.ui->Key(toupper(*c), false, false), in.ui->Text(*c);
+        };
+        type("o"); // outside the box: the shortcut
+        One(in.Take(), UiCommand::OpenFileDialog, 0, "O outside the box");
+        in.Click("linkfield");
+        Expect(in.ui->Typing(), "a click in the box");
+        type("youtu.be/o m");
+        Expect(in.Take().empty(), "no shortcut while typing");
+        in.ui->Key(VK_BACK, false, false);
+        in.ui->Key(VK_BACK, false, false);
+        in.ui->Text(8), in.ui->Text(13), in.ui->Text(22); // what Windows sends with Back, Enter and Ctrl+V
+        in.ui->Key(VK_RETURN, false, false);
+        auto c = in.Take();
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenLink && c[0].text == "youtu.be/o", "Enter plays what was typed: " +
+               (c.empty() ? std::string("nothing") : c[0].text));
+        in.ui->Key('A', true, false);
+        in.ui->Key('V', true, false);
+        c = in.Click("linkplay");
+        Expect(c.size() == 1 && c[0].text == "pasted", "Ctrl+A, Ctrl+V replaces; the button plays");
+        in.Click("linkfield");
+        in.Key(VK_ESCAPE);
+        Expect(!in.ui->Typing(), "Escape leaves the box");
+        in.ui->Key('V', true, false);
+        c = in.Take();
+        Expect(c.size() == 1 && c[0].type == UiCommand::PasteLink && c[0].text == "pasted", "Ctrl+V outside the box");
+        in.state.linkProblem = "no";
+        in.Step();
+        in.Click("linkfield");
+        in.Take();
+        in.ui->Text('x');
+        c = in.Take();
+        Expect(c.size() == 1 && c[0].type == UiCommand::LinkEdited, "typing takes the sentence under the box away");
+        in.state.linkProblem.clear();
+        in.Step();
+        // the question that follows a typed link: the keyboard reaches its buttons
+        in.Click("linkfield");
+        in.ui->Key(VK_RETURN, false, false);
+        in.state.cardHead = "?", in.state.cardYes = "Yes", in.state.cardNo = "No";
+        in.Step();
+        in.Take();
+        in.Key(VK_TAB);
+        Expect(in.ui->Focused() == "cardyes", "Tab after typing reaches the message: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::CardYes, 0, "and Enter answers");
+    }
+    {
+        // Home after the player: a focused button that is gone does not keep Tab among its hidden neighbours
+        Input in(gpu, playing);
+        in.Key(VK_TAB), in.Key(VK_TAB);
+        in.state = Home(false);
+        in.Step();
+        in.Take();
+        in.Key(VK_TAB);
+        Expect(in.ui->Focused() == "minbtn", "Tab starts anew on Home: " + in.ui->Focused());
+    }
+    {
+        // file names are untrusted text
+        UiState odd = playing;
+        odd.title = "<button data-cmd=\"close\">{{x}}</button> & \"quotes\"";
+        Input in(gpu, odd);
+        int x = 0, y = 0;
+        Expect(in.ui->Find("title", x, y), "title shown");
+        in.ui->MouseMove(x, y);
+        in.ui->MouseDown(0);
+        in.ui->MouseUp(0);
+        Expect(in.Take().empty(), "a title is text, not markup");
+    }
+}
+
+// Frames in flight, states changing, the window resized: nothing may upset the debug layer.
+void Debug(Gpu& gpu)
+{
+    Screen screen(gpu);
+    auto ui = MakeUi(gpu);
+    const uint32_t sizes[][2] = { { 1280, 720 }, { 2560, 1440 }, { 853, 480 }, { 1920, 1080 }, { 640, 360 } };
+    double time = 0;
+    for (int frame = 0; frame < 1000; ++frame)
+    {
+        if (frame % 50 == 0)
+        {
+            const auto& size = sizes[frame / 50 % std::size(sizes)];
+            screen.Resize(size[0], size[1], nullptr);
+            ui->Resize(size[0], size[1], frame / 50 % 3 == 2 ? 1.5f : 1.0f);
+        }
+        UiState s = frame / 100 % 3 == 2 ? Home(frame % 200 < 100) : Sample(); // new thumbnails each time
+        s.position = frame;
+        s.paused = frame / 100 % 2 == 0;
+        if (frame % 90 == 0)
+            ui->Key('G', false, false);
+        if (frame % 130 == 0)
+            ui->Key('S', false, false);
+        if (frame % 7 == 0)
+            ui->Key(VK_TAB, false, false);
+        ui->MouseMove(frame * 13 % screen.width, frame * 7 % screen.height);
+        ui->TakeCommands();
+        ui->Update(s, time += 0.05);
+        screen.Draw(*ui);
+    }
+    screen.Wait(screen.value);
+    printf("1000 frames, %llu debug layer errors\n", gpu.DebugErrors());
+    Expect(gpu.DebugErrors() == 0, "debug layer");
+}
+
+void Bench(Gpu& gpu)
+{
+    Screen screen(gpu);
+    screen.Resize(2560, 1440, nullptr);
+    auto ui = MakeUi(gpu);
+    ui->Resize(2560, 1440, 1);
+    UiState s = Sample();
+    s.paused = false;
+    ui->Key('G', false, false);
+    std::vector<double> update, record, work;
+    double time = 0;
+    for (int frame = 0; frame < 660; ++frame)
+    {
+        s.position += 1.0 / 144;
+        ui->MouseMove(1200 + frame % 2 * 4, 700); // controls stay shown
+        const auto start = std::chrono::steady_clock::now();
+        ui->Update(s, time += 1.0 / 144);
+        const double u = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        double g = 0, r = 0;
+        screen.Draw(*ui, &g, &r);
+        if (frame >= 60)
+            update.push_back(u), record.push_back(r), work.push_back(g);
+    }
+    const auto report = [](const char* name, std::vector<double> v) {
+        std::sort(v.begin(), v.end());
+        printf("%-22s median %.3f ms, 99th %.3f ms, longest %.3f ms\n", name, v[v.size() / 2], v[v.size() * 99 / 100], v.back());
+    };
+    printf("%ls, 2560x1440, controls and panel shown, %zu frames\n", gpu.Name().c_str(), work.size());
+    report("CPU update and layout", update);
+    report("CPU recording", record);
+    report("GPU", work);
+}
+} // namespace
+
+int wmain(int argc, wchar_t** argv)
+{
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    try
+    {
+        Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "COM");
+        const std::wstring mode = argc > 1 ? argv[1] : L"";
+        Gpu gpu(mode == L"debug" || mode == L"input");
+        if (mode == L"shots" && argc > 2)
+        {
+            Image behind;
+            if (argc > 3)
+                behind = LoadPng(argv[3]);
+            Shots(gpu, argv[2], argc > 3 ? &behind : nullptr);
+        }
+        else if (mode == L"input")
+        {
+            Inputs(gpu);
+            Expect(gpu.DebugErrors() == 0, "debug layer");
+        }
+        else if (mode == L"debug")
+            Debug(gpu);
+        else if (mode == L"bench")
+            Bench(gpu);
+        else
+        {
+            puts("ui_test shots <folder> [background.png] | input | debug | bench");
+            return 2;
+        }
+        Expect(messages.empty(), "no messages from the UI (" + std::to_string(messages.size()) + ")");
+    }
+    catch (const std::exception& e)
+    {
+        printf("ERROR %s\n", e.what());
+        return 1;
+    }
+    printf("%d failures\n", failures);
+    return failures ? 1 : 0;
+}

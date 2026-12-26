@@ -6,6 +6,7 @@
 namespace text
 {
 inline constexpr const char* AppName = "F5Low Player";
+inline constexpr const char* AfterMark = "Low Player"; // the title bar: the mark before it is the F5
 inline constexpr const char* Back = "Back to Home (Backspace)";
 inline constexpr const char* Minimise = "Minimise";
 inline constexpr const char* Maximise = "Maximise";

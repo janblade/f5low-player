@@ -24,11 +24,11 @@ body.home #head { background-color: #0d0c0c; }
 body.home #brand { padding-left: 20dp; }
 #backbtn { width: 44dp; height: 44dp; margin-right: 14dp; }
 body.home #backbtn { display: none; }
-#mark { position: relative; width: 18.1dp; height: 24.2dp; margin-right: 10dp; }
+#mark { position: relative; width: 18.1dp; height: 24.2dp; margin-right: 5dp; }
 #mark img { position: absolute; left: 0; top: 0; width: 18.1dp; height: 24.2dp; }
 .markf { image-color: #0d0c0c; }
 .mark5 { image-color: #f6f1ed; }
-#appname { display: block; margin-right: 14dp; font-weight: bold; font-size: 19dp; font-effect: shadow(-1dp 0dp #25e0f0), shadow(1dp 0dp #e8113c); }
+#appname { display: block; margin-right: 14dp; font-weight: bold; font-size: 23dp; font-effect: shadow(-1dp 0dp #25e0f0), shadow(1dp 0dp #e8113c); }
 .barcode { width: 49dp; height: 14dp; image-color: #0d0c0c; }
 #winbuttons { display: flex; }
 #winbuttons button { width: 48dp; height: 48dp; }

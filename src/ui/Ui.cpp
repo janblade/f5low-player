@@ -391,7 +391,7 @@ struct Ui::Impl : Rml::EventListener
         document->SetClass("playing", s.open);
         document->SetClass("compact", width / scale < 1000 || height / scale < 620);
         document->SetClass("short", height / scale < 560);
-        Words("appname", text::AppName);
+        Words("appname", text::AfterMark);
         Attribute("backbtn", "data-tip", text::Back);
         Attribute("minbtn", "data-tip", text::Minimise);
         Attribute("maxbtn", "data-tip", s.maximised ? text::Restore : text::Maximise);

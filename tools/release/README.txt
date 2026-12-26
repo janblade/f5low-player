@@ -18,7 +18,7 @@ YOU NEED
    Tried on an NVIDIA RTX 50 only so far. The player always plays your videos, if need be at their own frame rate.
 
 KEYS
-   G  smoothness, sharpness      Space  pause      F  full screen      S  subtitles and sound      Left / Right  jump
+   G  smoothness, AI upscale, sharpness      Space  pause      F  full screen      S  subtitles and sound      Left / Right  jump
 
 AMD FSR (OPTIONAL)
    get-fsr.cmd downloads AMD's two FSR files (about 40 MB) from AMD's own GitHub page, after asking you, and checks them.

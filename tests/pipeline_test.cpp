@@ -642,6 +642,31 @@ void Larger(const std::wstring& folder, const std::string& clip, const std::stri
     printf("  after switching it over and over: %s, state %d at %.1f s, %ux%u, prepare %.1f ms; %s %s %s\n", back ? "on" : "NOT ON", end.state, end.position,
            rig.shown->width, rig.shown->height, end.prepareMs, end.aiProblem.c_str(), end.error.c_str(), end.detail.c_str());
     CHECK(back && end.state == PlayerStatus::Playing);
+    // too slow it gives up by itself, soon when it is far too slow; at a lower speed and asked for anew it is tried again
+    for (const uint32_t ms : { 22u, 200u })
+    {
+        rig.settings.slowAi = ms;
+        rig.settings.ai = false;
+        rig.Apply();
+        CHECK(rig.Until(plain));
+        rig.settings.ai = true;
+        rig.Apply();
+        CHECK(rig.Until(large));
+        from = Now();
+        CHECK(rig.Until([&] { return !rig.Status().aiProblem.empty(); }) && rig.Until(plain));
+        printf("  %u ms more per picture: off after %.1f s, %s\n", ms, Now() - from, rig.Status().detail.c_str());
+        rig.Run(1);
+        CHECK(plain() && rig.Status().generating && rig.player->Generators()[0].unavailable.empty());
+    }
+    rig.settings.slowAi = 0;
+    rig.Apply();
+    rig.Run(0.5);
+    CHECK(plain() && !rig.Status().aiProblem.empty());
+    rig.player->SetSpeed(0.5);
+    CHECK(rig.Until(large) && rig.Status().aiProblem.empty());
+    rig.player->SetSpeed(1);
+    rig.Run(1);
+    CHECK(large());
     Debug(rig);
     // a folder without the network
     Rig bare(std::filesystem::path(clip).parent_path().wstring(), false, 0, 1);
@@ -673,9 +698,9 @@ void Churn(const std::wstring& folder, const std::string& clip, bool debug, int 
     const Held_ late = Holding();
     printf("30 open / close: handles %lu -> %lu, private memory %.0f -> %.0f MB (after the 10th and the 30th)\n", early.handles, late.handles,
            early.megabytes, late.megabytes);
-    // XeFG Tensor leaves 2 handles per generator built, Intel XeFG up to 1 and 4 MB (with FSR or without a generator the
+    // XeFG Tensor leaves 2 handles per generator built, Intel XeFG 0.5 to 2.2 and 4 MB (with FSR or without a generator the
     // count stands still)
-    CHECK(late.handles <= early.handles + (multiplier < 2 ? 8u : generator == 0 ? 44u : generator == 1 ? 28u : 8u));
+    CHECK(late.handles <= early.handles + (multiplier < 2 ? 8u : generator == 0 ? 44u : generator == 1 ? 48u : 8u));
     CHECK(late.megabytes < early.megabytes + 150);
     Debug(rig);
     rig.shown.reset();

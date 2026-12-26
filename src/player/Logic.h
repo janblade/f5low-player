@@ -31,10 +31,12 @@ class Trouble
 {
   public:
     static constexpr const char* Neural = "neural";
+    static constexpr const char* Ai = "ai";
     std::function<void(const std::string&)> save; // called with what Write returns, when that changes
     std::vector<std::string> Read(const std::string& data); // returns what ended the player last time
     std::string Write() const;
-    void Trying(const std::string& generator, bool neural); // what is on now; empty: none
+    // What is on now; empty: none. ai: it comes before the others, so they are not blamed until it works
+    void Trying(const std::string& generator, bool neural, bool ai = false);
     void Works(const std::string& name);
     void Hangs(const std::string& name);   // it never answered: not used at the next start
     void Forgive(const std::string& name); // the user picked it again

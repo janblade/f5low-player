@@ -164,6 +164,7 @@ struct Player::Impl
             why.clear();
         st.generatorSlow.assign(st.generatorSlow.size(), false);
         st.neuralUnavailable.clear();
+        st.neuralSlow = false;
         st.prepare = {};
         st.generate = {};
         st.underrunBase = st.audio->Underruns();
@@ -349,7 +350,7 @@ void Player::SetSpeed(double speed)
         if (_impl->s->source.live)
             speed = 1;
         if (speed < _impl->s->clock.Rate())
-            _impl->s->ForgiveSlow();
+            _impl->s->LessToDo(false), ++_impl->s->aiAsked;
         _impl->s->clock.SetRate(speed);
     }
     _impl->s->cv.notify_all();
@@ -378,8 +379,12 @@ void Player::Apply(const PlayerSettings& settings)
         ++s.settingsSerial; // what failed is tried again
     if (old.generator != settings.generator || old.multiplier != settings.multiplier)
         s.status.slowedTo = 0;
-    if ((old.neural && !settings.neural) || (old.ai && !settings.ai))
+    if (old.neural && !settings.neural) // also when it is off because it gave up: it is not forgiven itself
         s.ForgiveSlow();
+    if (old.ai && !settings.ai)
+        s.LessToDo(true);
+    if (old.ai != settings.ai)
+        ++s.aiAsked;
     // paused, nothing new would be made: show the picture again with the new look
     if (look && s.paused && !s.ended && s.hasVideo)
         s.Seek(s.clock.Now());

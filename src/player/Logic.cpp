@@ -53,7 +53,7 @@ std::vector<std::string> Trouble::Read(const std::string& data)
         const std::string what = line.substr(0, space);
         if (what == "trying")
             ended.push_back(name);
-        if ((what == "trying" || what == "failed") && name != Neural) // Neural Rendering is only switched off
+        if ((what == "trying" || what == "failed") && name != Neural && name != Ai) // those two are only switched off
             _failed.insert(name);
     }
     _written = Write(); // the caller writes it
@@ -81,9 +81,15 @@ void Trouble::Changed()
     }
 }
 
-void Trouble::Trying(const std::string& generator, bool neural)
+void Trouble::Trying(const std::string& generator, bool neural, bool ai)
 {
     _trying.clear();
+    if (ai && !_works.count(Ai))
+    {
+        _trying.insert(Ai);
+        Changed();
+        return;
+    }
     if (!generator.empty() && !_works.count(generator))
         _trying.insert(generator);
     if (neural && !_works.count(Neural))

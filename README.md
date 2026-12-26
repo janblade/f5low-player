@@ -76,9 +76,9 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
 - **Generated pictures are a guess.** Fast or tangled movement can smear; <kbd>G</kbd> → Off shows the video as it was
   made.
 - **Larger and sharper:** a video smaller than the window is enlarged and sharpened with OptiSharpen. <kbd>G</kbd> shows
-  whether it is, sets the strength, turns it off, or sharpens every video. **Upscale → AI** lets a small neural network
-  do the enlarging, up to twice the size; it also cleans up compression. It works the graphics card harder and turns
-  itself off when a video is too much.
+  whether it is, sets the strength, turns it off, or sharpens every normal-range video. **Upscale → AI** lets a small neural network
+  do the enlarging, up to the size of the screen and at most twice; it also cleans up compression. It works the graphics
+  card harder, in a small window too, and turns itself off when a video is too much.
 - **Twitch** often begins with its own advertisement card for about half a minute. The stream follows by itself.
 - **HDR** videos are shown in normal brightness range.
 - **Private by design.** No account and no statistics. Settings, recent videos and a log of the last two runs

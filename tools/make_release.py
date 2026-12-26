@@ -11,10 +11,10 @@ if subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"], te
 folder = out / f"F5Low-Player-{version}"
 if folder.exists():
     sys.exit(f"{folder} exists already")
+if (ROOT / "deps/f5low-local").exists() or (BUILD / "f5low/f5low.dll").read_bytes() != (ROOT / "deps/f5low/f5low.dll").read_bytes():
+    sys.exit("deps/f5low-local replaces parts of the pinned f5low kit (or did at the last build): not for a release")
 folder.mkdir(parents=True)
 
-if (ROOT / "deps/f5low-local").exists():
-    sys.exit("deps/f5low-local replaces parts of the pinned f5low kit: not for a release")
 libraries = [p.name for pattern in ("av*-*.dll", "sw*-*.dll") for p in BUILD.glob(pattern)]
 for f in ["f5player.exe", "ass-9.dll", "fribidi-0.dll", *libraries]:
     shutil.copy2(BUILD / f, folder)

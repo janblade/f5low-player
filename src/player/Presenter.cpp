@@ -597,9 +597,12 @@ void Presenter::Apply(const PlayerStatus& status)
         _trouble.Works(generators[status.madeBy].name);
     if (status.neuralWorking)
         _trouble.Works(player::Trouble::Neural);
+    if (_current && _current->ai)
+        _trouble.Works(player::Trouble::Ai);
     // neither starts with a tiny picture, nor Neural Rendering with HDR
     const bool tiny = status.width && (std::min)(status.width, status.height) < 128;
-    _trouble.Trying(open && !tiny ? starting : "", open && !tiny && s.neural && status.neuralProblem.empty());
+    _trouble.Trying(open && !tiny ? starting : "", open && !tiny && s.neural && status.neuralProblem.empty(),
+                    open && !tiny && s.ai && status.aiProblem.empty() && status.width && status.width < _screenWidth && status.height < _screenHeight);
     if (_appliedOnce && s.generator == _applied.generator && s.multiplier == _applied.multiplier && s.neural == _applied.neural &&
         s.neuralStrength == _applied.neuralStrength && s.ai == _applied.ai && s.avoided == _applied.avoided && s.maxWidth == _applied.maxWidth && s.maxHeight == _applied.maxHeight)
         return;
@@ -1328,8 +1331,11 @@ void Presenter::Run()
         const bool neural = name == player::Trouble::Neural;
         if (neural)
             _settings.neural = false;
+        const bool ai = name == player::Trouble::Ai;
+        if (ai)
+            _settings.upscale = player::UpscalePlain;
         Event("ended while starting " + name);
-        names += (names.empty() ? "" : text::OrWord) + std::string(neural ? text::Neural : text::Generator(name));
+        names += (names.empty() ? "" : text::OrWord) + std::string(neural ? text::Neural : ai ? text::AiUpscale : text::Generator(name));
     }
     if (!names.empty())
         _crashNotice = Replace(text::CrashNotice, "{name}", names);

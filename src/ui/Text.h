@@ -59,6 +59,7 @@ inline constexpr const char* CrashNotice = "The player closed last time while st
 inline constexpr const char* TwoOnly = "2x only";
 inline constexpr const char* UpTo = "Up to {n}x";
 inline constexpr const char* Neural = "Neural Rendering";
+inline constexpr const char* AiUpscale = "AI upscale";
 inline constexpr const char* Strength = "Strength";
 
 inline constexpr const char* UpscaleHead = "Upscale";

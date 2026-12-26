@@ -621,7 +621,7 @@ void Larger(const std::wstring& folder, const std::string& clip, const std::stri
     rig.settings.maxWidth = w;
     rig.settings.maxHeight = h;
     rig.Apply();
-    CHECK(rig.Until(plain) && rig.Status().aiProblem.empty());
+    CHECK(rig.Until(plain) && rig.Status().aiProblem.empty() && rig.Status().aiIdle);
     rig.settings.maxWidth = 2560;
     rig.settings.maxHeight = 1440;
     rig.Apply();
@@ -654,7 +654,9 @@ void Larger(const std::wstring& folder, const std::string& clip, const std::stri
         CHECK(rig.Until(large));
         from = Now();
         CHECK(rig.Until([&] { return !rig.Status().aiProblem.empty(); }) && rig.Until(plain));
-        printf("  %u ms more per picture: off after %.1f s, %s\n", ms, Now() - from, rig.Status().detail.c_str());
+        const double took = Now() - from;
+        CHECK(ms < 100 || (took < 4 && rig.Status().detail.find("dropped") != std::string::npos));
+        printf("  %u ms more per picture: off after %.1f s, %s\n", ms, took, rig.Status().detail.c_str());
         rig.Run(1);
         CHECK(plain() && rig.Status().generating && rig.player->Generators()[0].unavailable.empty());
     }

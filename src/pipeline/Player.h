@@ -71,6 +71,7 @@ struct PlayerStatus // a copy, any time
     bool neuralWorking = false;    // it is in use
     std::string neuralProblem;     // why Neural Rendering is off although asked for; in plain words
     std::string aiProblem;         // why AI upscale is off although asked for; in plain words
+    bool aiIdle = false;           // asked for, but this video is as large as the screen already
     std::string detail;            // the technical reason behind the last of these, for the log
     std::string soundProblem;      // why the chosen sound track is silent
     uint64_t made = 0, cuts = 0, underruns = 0, damaged = 0, late = 0; // late: pictures ready only after their time

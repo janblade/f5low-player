@@ -602,7 +602,7 @@ void Presenter::Apply(const PlayerStatus& status)
     // neither starts with a tiny picture, nor Neural Rendering with HDR
     const bool tiny = status.width && (std::min)(status.width, status.height) < 128;
     _trouble.Trying(open && !tiny ? starting : "", open && !tiny && s.neural && status.neuralProblem.empty(),
-                    open && !tiny && s.ai && status.aiProblem.empty() && status.width && status.width < _screenWidth && status.height < _screenHeight);
+                    open && !tiny && s.ai && status.aiProblem.empty() && !status.aiIdle && status.width && status.width < _screenWidth && status.height < _screenHeight);
     if (_appliedOnce && s.generator == _applied.generator && s.multiplier == _applied.multiplier && s.neural == _applied.neural &&
         s.neuralStrength == _applied.neuralStrength && s.ai == _applied.ai && s.avoided == _applied.avoided && s.maxWidth == _applied.maxWidth && s.maxHeight == _applied.maxHeight)
         return;

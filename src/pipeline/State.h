@@ -210,6 +210,7 @@ struct State
     std::vector<bool> generatorBlocked;      // cannot run whatever is tried
     std::string neuralBlocked, neuralUnavailable; // cannot run whatever is tried; a start with this file failed
     bool neuralSlow = false;                      // ... because it was too slow
+    uint32_t workWidth = 0, workHeight = 0;       // of the pictures worked on now; what failed at another size says nothing
     uint64_t aiAsked = 1;                         // a new one: AI upscale may be tried again with this file
 
     // Under m. Is there a generator besides this one that has not failed with this file?

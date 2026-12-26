@@ -64,7 +64,7 @@ struct Generate
     void GiveUp(const Key& key, const char* why, const std::string& detail)
     {
         failed = key;
-        if (key.file != s.file)
+        if (key.file != s.file || key.width != s.workWidth || key.height != s.workHeight)
             return;
         s.status.generationProblem = why;
         s.status.slowedTo = 0;

@@ -114,6 +114,7 @@ struct Video
     uint64_t aiAsked = 0;          // State's, when it was last tried
     Times aiShare;                 // of the time a picture is shown, how much it took
     double aiRate = 1;             // the speed those are for
+    uint32_t aiMostWidth = 0, aiMostHeight = 0; // the screen it was tried for
     std::unique_ptr<Motion> motion;
     bool pqMotion = false;
     bool neuralAsked = false; // for the picture before
@@ -174,6 +175,7 @@ struct Video
         s.status.aiProblem = why;
         s.status.detail = "AI upscale: " + detail;
         s.prepare = {}; // the rest is judged without it
+        s.workWidth = s.workHeight = 0; // the next picture says
         s.LessToDo(true);
     }
 
@@ -215,7 +217,7 @@ struct Video
                 s.neuralUnavailable.clear();
                 s.status.neuralProblem.clear();
             }
-            else if (!result->nr && result->file == file && file == s.file) // an earlier file's failure says nothing
+            else if (!result->nr && current && result->file == file && file == s.file) // an earlier file's failure says nothing
             {
                 nrFailed = result->serial;
                 NeuralOver("Does not work here with this video", result->why);
@@ -266,6 +268,7 @@ struct Video
         uint32_t wanted;
         double target;
         uint64_t tryAi;
+        bool generatorStarts;
         {
             std::lock_guard lock(s.m);
             if (epoch != s.epoch)
@@ -275,6 +278,7 @@ struct Video
             wanted = s.Wanted();
             target = s.target;
             tryAi = s.aiAsked;
+            generatorStarts = s.starting;
         }
 
         if (!(p.pixelAspect >= 0.1 && p.pixelAspect <= 10)) // a broken header
@@ -330,25 +334,21 @@ struct Video
         }
 
         // AI upscale: what is not enlarged needs none
-        if (aiAsked != tryAi)
+        if (aiAsked != tryAi || aiMostWidth != settings.maxWidth || aiMostHeight != settings.maxHeight)
         {
             aiAsked = tryAi;
+            aiMostWidth = settings.maxWidth;
+            aiMostHeight = settings.maxHeight;
             aiOver = false;
-        }
-        if (!settings.ai)
-        {
-            if (ai)
-                gpu->WaitIdle();
-            ai.reset();
         }
         std::pair<uint32_t, uint32_t> size = Fit(p, settings.maxWidth, settings.maxHeight, 1);
         const char* aiProblem = "";
-        bool enlarge = false;
+        bool enlarge = false, idle = false;
         if (settings.ai && !aiOver)
         {
             const std::pair<uint32_t, uint32_t> larger = Fit(p, settings.maxWidth, settings.maxHeight, 2);
             if (larger.first <= p.width)
-                ; // as large as the screen already
+                idle = true; // as large as the screen already
             else if (p.color.pq || p.color.hlg)
                 aiProblem = "Does not work with HDR video yet";
             else if (std::min(p.width, p.height) < kLeastSide)
@@ -359,11 +359,19 @@ struct Video
                 size = larger;
             }
         }
+        if (ai && !enlarge)
+        {
+            gpu->WaitIdle();
+            ai.reset();
+        }
         if (!aiOver)
         {
             std::lock_guard lock(s.m);
             if (file == s.file)
+            {
                 s.status.aiProblem = aiProblem;
+                s.status.aiIdle = idle;
+            }
         }
         // The generators take 10 bits for HDR10 only, Neural Rendering 8 bits only: SDR (and HLG) pictures are 8-bit
         const DXGI_FORMAT format = p.color.pq ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -372,6 +380,8 @@ struct Video
             try
             {
                 Prepare(p, size.first, size.second, format);
+                if (settings.neural && !p.color.pq && !rgb)
+                    rgb = gpu->Texture(size.first, size.second, format, kUav);
                 shown = std::make_shared<Held>(colors);
             }
             catch (const std::exception& e)
@@ -395,6 +405,8 @@ struct Video
             NeuralProblem("This video is too small for it");
         {
             std::lock_guard lock(s.m);
+            if (file == s.file)
+                s.workWidth = w, s.workHeight = h;
             s.sourcesAhead = std::clamp(static_cast<size_t>(kAheadBytes / (uint64_t { w } * h * 4 * (wanted + 1))), kLeastAhead, kMostAhead);
         }
         NeuralRendering* const nr = asked ? Neural(w, h, settings.neuralStrength, serial) : nullptr;
@@ -409,8 +421,6 @@ struct Video
         ID3D12Resource* converted = shown->texture.Get();
         if (nr)
         {
-            if (!rgb)
-                rgb = gpu->Texture(w, h, format, kUav);
             converted = rgb.Get();
         }
         ID3D12GraphicsCommandList* list = gpu->Begin();
@@ -444,7 +454,8 @@ struct Video
         gpu->Run();
         if (enlarge && settings.slowAi)
             Sleep(settings.slowAi);
-        if (enlarge && !first && !s.clock.Paused()) // a card at rest is slow, and nothing is in a hurry then
+        // Not paused: a card at rest is slow, and nothing is in a hurry then. Nor while something else starts
+        if (enlarge && !first && !s.clock.Paused() && !starting && !generatorStarts)
         {
             // What it leaves has to do for the pictures in between, the window and the rest: with half the time gone
             // on a run of pictures the next ones are enlarged plainly
@@ -484,6 +495,8 @@ struct Video
             catch (const std::exception& e)
             {
                 moving = false;
+                if (enlarge && ai && SUCCEEDED(gpu->Device()->GetDeviceRemovedReason()))
+                    AiOver("Not enough graphics memory for this video", e.what());
                 std::lock_guard lock(s.m);
                 s.status.generationProblem = "the movement in this video could not be measured";
                 s.status.detail = e.what();
@@ -537,7 +550,7 @@ struct Video
             }
             catch (const std::exception& e)
             {
-                if (!enlarge || FAILED(gpu->Device()->GetDeviceRemovedReason()))
+                if (!ai || FAILED(gpu->Device()->GetDeviceRemovedReason()))
                     throw;
                 AiOver("Not enough graphics memory for this video", e.what());
                 next.reset();

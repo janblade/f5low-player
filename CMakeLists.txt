@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(f5low_player LANGUAGES C CXX)
+project(f5low_player LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -219,7 +219,7 @@ target_link_libraries(shell PUBLIC ui upscale media subs youtube dxgi dwmapi she
 target_compile_options(shell PRIVATE /W4 /external:W0 /external:I${FFMPEG}/include)
 target_compile_definitions(shell PRIVATE UNICODE _UNICODE)
 function(f5_player name)
-  add_executable(${name} WIN32 src/player/player.manifest ${ARGN})
+  add_executable(${name} WIN32 src/player/player.manifest src/player/f5player.rc ${ARGN})
   target_link_libraries(${name} PRIVATE shell)
   add_dependencies(${name} ui_files licence_files)
   add_custom_command(TARGET ${name} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different

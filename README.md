@@ -1,4 +1,7 @@
 <p align="center">
+  <img src="docs/images/logo.svg" width="96" alt="The F5Low Player mark: an orange F and a cyan 5">
+</p>
+<p align="center">
   <img src="docs/images/banner.gif" width="100%" alt="F5Low Player. A black cheetah runs, becomes a hawk, lands, walks as a man and runs again; the pictures in between follow in cyan. Your 24 fps videos, as smooth as your screen.">
 </p>
 

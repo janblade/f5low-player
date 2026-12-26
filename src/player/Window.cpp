@@ -609,7 +609,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     type.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     type.lpszClassName = L"F5LowPlayer";
-    type.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)); // f5player.rc
     RegisterClassExW(&type);
 
     // first size: 1280x720 dp in the middle of the primary monitor's work area; a test window small in a corner

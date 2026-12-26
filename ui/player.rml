@@ -6,6 +6,7 @@
     <div id="head">
         <div id="brand">
             <button id="backbtn" data-cmd="home"><img src="icon:back" class="back"/></button>
+            <div id="mark"><img src="icon:markf" class="markf"/><img src="icon:mark5" class="mark5"/></div>
             <span id="appname"/>
             <img src="icon:barcode" class="barcode"/>
         </div>

@@ -61,12 +61,14 @@ void FindGenerators(State& s, bool rtx)
     else if (!rtx)
         tensor.unavailable = "Needs an NVIDIA RTX card";
     if (!Exists(s.folder + L"\\amd_fidelityfx_loader_dx12.dll") || !Exists(s.folder + L"\\amd_fidelityfx_framegeneration_dx12.dll"))
-        s.generators[2].unavailable = "AMD's files for it are not installed";
+        s.generators[2].unavailable = "Run get-fsr.cmd in the player's folder to add it";
     auto& intel = s.generators[1];
     if (!have)
         intel.unavailable = kMissing;
-    else if (!Exists(f5low + L"libxess_fg.dll") || !Exists(f5low + L"libxell.dll"))
+    else if (!Exists(f5low + L"libxess_fg.dll"))
         intel.unavailable = kMissing;
+    else if (!Exists(f5low + L"libxell.dll")) // comes with the f5low release that can hand its pictures to a player
+        intel.unavailable = "Not in this version yet";
     else
     {
         // stays loaded, as with every use of it
@@ -74,7 +76,7 @@ void FindGenerators(State& s, bool rtx)
         if (dll == nullptr)
             intel.unavailable = kMissing;
         else if (GetProcAddress(dll, "f5lowCaptureSet") == nullptr)
-            intel.unavailable = "The player's f5low.dll is too old for it";
+            intel.unavailable = "Not in this version yet";
     }
     if (HasTestMaker()) // a stand-in needs no files
         for (GeneratorInfo& g : s.generators)

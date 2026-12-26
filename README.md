@@ -30,12 +30,17 @@ makes the pictures in between**, on your graphics card, while you watch.
 They all work from **Optical F5Low**, our own motion estimation. It reads the movement from the pictures themselves, so it
 needs nothing from the video but the video.
 
-(*) Not in a build from this repository yet: it needs the next release of [f5low-fg](https://github.com/janblade/f5low-fg).
+(*) Not in the download yet: it needs the next release of [f5low-fg](https://github.com/janblade/f5low-fg).
 
 ## Try it
 
-**There is no download yet.** The player is young: it runs well on the RTX 50 card it was made on, and other cards are
-still being tested. To build it yourself on Windows 10 or 11 (64-bit) you need Visual Studio 2022 with C++, Python 3 and
+**[Download the newest version](../../releases/latest)**, unpack the zip and double-click `f5player.exe`. Nothing is
+installed. Windows may warn you, because the program is not signed yet: More info, then Run anyway.
+
+The player is young: it runs well on the RTX 50 card it was made on, and other cards are still being tested. FSR needs two
+files from AMD, which `get-fsr.cmd` in the zip fetches for you.
+
+**Build it yourself** on Windows 10 or 11 (64-bit) with Visual Studio 2022 with C++, Python 3 and
 [vcpkg](https://github.com/microsoft/vcpkg):
 
 ```powershell

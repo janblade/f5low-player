@@ -126,7 +126,7 @@ struct Window
             return;
         const std::wstring video = Wide(text::VideoFiles), all = Wide(text::AllFiles);
         const COMDLG_FILTERSPEC filters[] = {
-            { video.c_str(), L"*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.ts;*.m2ts;*.mpg;*.mpeg;*.wmv;*.flv;*.ogv" },
+            { video.c_str(), L"*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.3gp;*.3g2;*.ts;*.m2ts;*.mpg;*.mpeg;*.wmv;*.flv;*.ogv" },
             { all.c_str(), L"*.*" },
         };
         dialog->SetFileTypes(2, filters);

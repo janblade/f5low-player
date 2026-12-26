@@ -21,7 +21,7 @@ for f in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]:
 for d in ["ui", "sharpen", "licences"]:
     shutil.copytree(BUILD / d, folder / d)
 (folder / "f5low").mkdir()
-for f in ["f5low.dll", "libxess_fg.dll", "LICENSE", "XeSS_LICENSE.txt", "zstd_LICENSE.txt"]:
+for f in ["f5low.dll", "libxess_fg.dll", "libxell.dll", "LICENSE", "XeSS_LICENSE.txt", "zstd_LICENSE.txt"]:
     shutil.copy2(BUILD / "f5low" / f, folder / "f5low")
 
 deps = json.loads((ROOT / "deps.lock.json").read_text(encoding="utf-8"))

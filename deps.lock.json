@@ -12,10 +12,18 @@
     ]
   },
   "f5low": {
-    "version": "1.1.0.233 (with Intel's libxess_fg.dll)",
-    "url": "https://github.com/janblade/f5low-fg/releases/download/v1.1.0.233/f5low-kit-1.1.0.233%2B5d5c58b.zip",
-    "sha256": "b6e5f5b186dbfaa38ac4c86384e39fc0152472b24d1f45882b6ed1059946ac36",
+    "version": "1.1.0.241 (with Intel's libxess_fg.dll)",
+    "url": "https://github.com/janblade/f5low-fg/releases/download/v1.1.0.241/f5low-kit-1.1.0.241%2Bbdcffb5.zip",
+    "sha256": "a05233450f6402444307a8d1bf9a8d84bf5c471556a74fb2e2bef6e06e044072",
     "strip": 0
+  },
+  "xell": {
+    "version": "1.3.2.10, from Intel's XeSS SDK 3.0.2 (Intel XeFG needs it; Intel's licence is in the f5low kit)",
+    "url": "https://raw.githubusercontent.com/intel/xess/8fe81bdbbaf00b3c1b733fd0d830c333dc84e6f0/",
+    "files": {
+      "bin/libxell.dll": "d2030dcd694fda8f2ec7e044b13e6db8f0b56d4ba9113a5efad334e3f3ded8c7",
+      "third-party-programs.txt": "e8d8899dbfc4de0e8ca25560be9358e03c1405d7c956d20a1838c3c709b9b51c"
+    }
   },
   "fidelityfx": {
     "version": "2.3.0 (AMD's signed DLLs: loader 2.3.0.2740, frame generation 4.0.1.2740)",

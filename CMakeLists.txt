@@ -55,11 +55,12 @@ add_custom_target(runtime
     ${FFMPEG}/bin/avcodec-63.dll ${FFMPEG}/bin/avformat-63.dll ${FFMPEG}/bin/avutil-61.dll
     ${FFMPEG}/bin/swscale-10.dll ${FFMPEG}/bin/swresample-7.dll ${OUT}
   COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/deps/f5low ${OUT}/f5low
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/deps/xell/bin/libxell.dll ${OUT}/f5low
   COMMAND ${CMAKE_COMMAND} -E copy_if_different # next to the program: its loader looks there
     ${CMAKE_SOURCE_DIR}/deps/fidelityfx/signedbin/amd_fidelityfx_loader_dx12.dll
     ${CMAKE_SOURCE_DIR}/deps/fidelityfx/signedbin/amd_fidelityfx_framegeneration_dx12.dll ${OUT}
   COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/third_party/sharpen ${OUT}/sharpen)
-# Until an f5low release has capture mode (Intel XeFG needs it): f5low.dll and Intel's libxell.dll put here by hand, not in git
+# To try an f5low.dll of your own: put it here, not in git
 if(EXISTS ${CMAKE_SOURCE_DIR}/deps/f5low-local)
   message(STATUS "f5low: files of deps/f5low-local in place of the pinned kit's")
   add_custom_command(TARGET runtime POST_BUILD
@@ -92,6 +93,7 @@ licence(F5Low-Player LICENSE)
 licence(F5Low deps/f5low/LICENSE)
 licence(zstd deps/f5low/zstd_LICENSE.txt)
 licence(Intel-XeSS deps/f5low/XeSS_LICENSE.txt)
+licence(Intel-XeSS-third-party deps/xell/third-party-programs.txt)
 licence(Intel-XeSS-headers third_party/xess/LICENSE.txt)
 licence(AMD-FidelityFX deps/fidelityfx/docs/license.md)
 licence(AMD-FidelityFX-headers third_party/fidelityfx/LICENSE.txt)

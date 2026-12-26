@@ -65,10 +65,8 @@ void FindGenerators(State& s, bool rtx)
     auto& intel = s.generators[1];
     if (!have)
         intel.unavailable = kMissing;
-    else if (!Exists(f5low + L"libxess_fg.dll"))
+    else if (!Exists(f5low + L"libxess_fg.dll") || !Exists(f5low + L"libxell.dll"))
         intel.unavailable = kMissing;
-    else if (!Exists(f5low + L"libxell.dll")) // comes with the f5low release that can hand its pictures to a player
-        intel.unavailable = "Not in this version yet";
     else
     {
         // stays loaded, as with every use of it
@@ -76,7 +74,7 @@ void FindGenerators(State& s, bool rtx)
         if (dll == nullptr)
             intel.unavailable = kMissing;
         else if (GetProcAddress(dll, "f5lowCaptureSet") == nullptr)
-            intel.unavailable = "Not in this version yet";
+            intel.unavailable = "The player's f5low.dll is too old for it";
     }
     if (HasTestMaker()) // a stand-in needs no files
         for (GeneratorInfo& g : s.generators)

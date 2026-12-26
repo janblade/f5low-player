@@ -24,21 +24,19 @@ makes the pictures in between**, on your graphics card, while you watch.
 | Generator | Up to | Graphics card |
 |---|---|---|
 | **XeFG Tensor** | 6x | NVIDIA RTX |
-| **Intel XeFG** | 6x | any with Direct3D 12 and Shader Model 6.4 (*) |
+| **Intel XeFG** | 6x | any with Direct3D 12 and Shader Model 6.4 |
 | **FSR** | 2x | any with Direct3D 12 |
 
 They all work from **Optical F5Low**, our own motion estimation. It reads the movement from the pictures themselves, so it
 needs nothing from the video but the video.
-
-(*) Not in the download yet: it needs the next release of [f5low-fg](https://github.com/janblade/f5low-fg).
 
 ## Try it
 
 **[Download the newest version](../../releases/latest)**, unpack the zip and double-click `f5player.exe`. Nothing is
 installed. Windows may warn you, because the program is not signed yet: More info, then Run anyway.
 
-The player is young: it runs well on the RTX 50 card it was made on, and other cards are still being tested. FSR needs two
-files from AMD, which `get-fsr.cmd` in the zip fetches for you.
+The player is young: it runs well on the RTX 50 card it was made on, and other cards are still being tested. A slower card may
+not manage 6x: the player then lowers it. FSR needs two files from AMD, which `get-fsr.cmd` in the zip fetches for you.
 
 **Build it yourself** on Windows 10 or 11 (64-bit) with Visual Studio 2022 with C++, Python 3 and
 [vcpkg](https://github.com/microsoft/vcpkg):

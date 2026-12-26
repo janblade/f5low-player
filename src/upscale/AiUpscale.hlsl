@@ -1,17 +1,17 @@
-// ArtCNN's C4F16 network and what follows it (AiUpscale.cpp). Compiled with the player, since it takes seconds: FIRST the
-// layer from brightness to 16 features, MIDDLE those after it, SUM the one that adds the first layer's, LAST the one to
+// The network of AiNetwork.h and what follows it (AiUpscale.cpp). Compiled with the player, since it takes seconds: FIRST the
+// layer from brightness to 8 features, MIDDLE those after it, SUM the one that adds the first layer's, LAST the one to
 // the four pixels.
-// Features lie four to a texel, a picture's pixel being a tile of 2x2 texels, so that a read outside the picture gives
-// the zeros the network was trained with.
+// Features lie four to a texel, a picture's pixel being two texels side by side, so that a read outside the picture
+// gives the zeros the network was trained with.
 #ifdef FIRST
 #define IN 1
 #else
-#define IN 4
+#define IN 2
 #endif
 #ifdef LAST
 #define OUT 1
 #else
-#define OUT 4
+#define OUT 2
 #endif
 
 cbuffer W : register(b0) { float4 weight[OUT * IN * 9 * 4]; float4 bias[OUT]; };
@@ -32,7 +32,7 @@ void network(uint2 id : SV_DispatchThreadID, uint2 at : SV_GroupThreadID, uint i
 #ifdef FIRST
         seen[k] = float4(dot(In.Load(int3(pixel, 0)).rgb, float3(0.2126, 0.7152, 0.0722)), 0, 0, 0);
 #else
-        seen[k] = In.Load(int3(pixel * 2 + int2(part % 2, part / 2), 0));
+        seen[k] = In.Load(int3(pixel.x * 2 + part, pixel.y, 0));
 #endif
     }
     GroupMemoryBarrierWithGroupSync();
@@ -53,7 +53,7 @@ void network(uint2 id : SV_DispatchThreadID, uint2 at : SV_GroupThreadID, uint i
                 sum += v.w * weight[w + 3];
 #endif
             }
-        const uint2 to = OUT == 1 ? id : id * 2 + uint2(o % 2, o / 2);
+        const uint2 to = uint2(id.x * OUT + o, id.y);
 #ifdef MIDDLE
         sum = max(sum, 0);
 #endif

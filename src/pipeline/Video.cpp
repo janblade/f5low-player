@@ -193,7 +193,7 @@ struct Video
         }
         try
         {
-            ai = std::make_unique<AiUpscale>(*gpu, s.folder + L"\\ai\\ArtCNN_C4F16_DN.onnx", w, h, outW, outH);
+            ai = std::make_unique<AiUpscale>(*gpu, w, h, outW, outH);
             return true;
         }
         catch (const std::exception& e)

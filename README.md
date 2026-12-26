@@ -101,9 +101,13 @@ It stands on [FFmpeg](https://ffmpeg.org) (LGPL), [RmlUi](https://github.com/mik
 [FreeType](https://freetype.org), [libass](https://github.com/libass/libass) (ISC),
 [AMD FidelityFX](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) (headers MIT; its DLLs have AMD's own licence),
 [Intel XeSS](https://github.com/intel/xess) (Intel Simplified Software License), Neural (BaBa) sharpening by Barbatos
-Bachiko (MIT), [ArtCNN](https://github.com/Artoriuz/ArtCNN) by João Chrisóstomo (MIT), and the fonts [Inter](https://github.com/rsms/inter) and
+Bachiko (MIT), [ArtCNN](https://github.com/Artoriuz/ArtCNN) by João Chrisóstomo (MIT; AI upscale has
+its design, trained further by us), and the fonts [Inter](https://github.com/rsms/inter) and
 [Chakra Petch](https://github.com/cadsondemak/Chakra-Petch) (OFL). Optical F5Low comes from
 [OptiScaler-F5](https://github.com/janblade/OptiScaler-F5-DLSSNR-Multipass).
+
+AI upscale learned from pictures of *Tears of Steel*, *Sintel* and *Big Buck Bunny*, © Blender Foundation,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), and *Sita Sings the Blues* by Nina Paley (public domain).
 
 Pictures on this page: *Sita Sings the Blues* by Nina Paley (public domain) and *Big Buck Bunny*, © Blender Foundation,
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

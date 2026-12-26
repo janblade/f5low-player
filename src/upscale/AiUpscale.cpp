@@ -6,11 +6,10 @@
 #include "AiUpscale_MIDDLE.h"
 #include "AiUpscale_SUM.h"
 #include "AiUpscale_TOGETHER.h"
+#include "AiNetwork.h"
 
 #include <cstring>
-#include <fstream>
 #include <iterator>
-#include <map>
 
 namespace
 {
@@ -19,144 +18,10 @@ constexpr auto kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 constexpr auto kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 constexpr auto kCommon = D3D12_RESOURCE_STATE_COMMON;
 
-[[noreturn]] void Unknown() { throw std::runtime_error("the AI upscale's model file is not the one expected"); }
-
-// As much of protobuf's format as an .onnx file needs: numbered fields holding a number or bytes.
-struct Message
-{
-    const uint8_t *at, *end;
-
-    uint32_t field = 0;
-    uint64_t number = 0;
-    const uint8_t* bytes = nullptr;
-    size_t size = 0;
-
-    uint64_t Number()
-    {
-        uint64_t v = 0;
-        for (int shift = 0; shift < 64; shift += 7)
-        {
-            if (at == end)
-                Unknown();
-            v |= uint64_t { *at & 0x7Fu } << shift;
-            if (!(*at++ & 0x80))
-                return v;
-        }
-        Unknown();
-    }
-    bool Next()
-    {
-        if (at == end)
-            return false;
-        const uint64_t key = Number();
-        field = static_cast<uint32_t>(key >> 3);
-        bytes = nullptr;
-        size = 0;
-        switch (key & 7)
-        {
-        case 0: number = Number(); return true;
-        case 1: Take(8); return true;
-        case 2: Take(Number()); return true;
-        case 5: Take(4); return true;
-        }
-        Unknown();
-    }
-    Message In() const { return { bytes, bytes + size }; }
-    std::string Text() const { return { reinterpret_cast<const char*>(bytes), size }; }
-
-  private:
-    void Take(uint64_t n)
-    {
-        if (n > static_cast<uint64_t>(end - at))
-            Unknown();
-        bytes = at;
-        size = static_cast<size_t>(n);
-        at += n;
-    }
-};
-
-struct Tensor
-{
-    std::vector<uint64_t> shape;
-    std::vector<float> values;
-};
-struct Convolution
-{
-    Tensor weights, bias; // [out][in][3][3], [out]
-};
-
-// The convolutions in the file's order, which is the order they are used in.
-std::vector<Convolution> ReadNetwork(const std::wstring& path)
-{
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
-        throw std::runtime_error("the AI upscale's model file is missing");
-    const std::vector<char> data { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
-    const auto* start = reinterpret_cast<const uint8_t*>(data.data());
-    std::map<std::string, Tensor> tensors;
-    std::vector<std::vector<std::string>> inputs; // of each convolution
-    for (Message model { start, start + data.size() }; model.Next();)
-    {
-        if (model.field != 7) // graph
-            continue;
-        for (Message graph = model.In(); graph.Next();)
-        {
-            if (graph.field == 1) // node
-            {
-                std::vector<std::string> in;
-                std::string type;
-                for (Message node = graph.In(); node.Next();)
-                    if (node.field == 1)
-                        in.push_back(node.Text());
-                    else if (node.field == 4)
-                        type = node.Text();
-                if (type == "Conv")
-                    inputs.push_back(in);
-            }
-            else if (graph.field == 5) // initializer
-            {
-                Tensor t;
-                std::string name;
-                uint64_t type = 0;
-                for (Message tensor = graph.In(); tensor.Next();)
-                    if (tensor.field == 1 && tensor.bytes)
-                        for (Message dims = tensor.In(); dims.at != dims.end;)
-                            t.shape.push_back(dims.Number());
-                    else if (tensor.field == 1)
-                        t.shape.push_back(tensor.number);
-                    else if (tensor.field == 2)
-                        type = tensor.number;
-                    else if (tensor.field == 8)
-                        name = tensor.Text();
-                    else if (tensor.field == 9 || (tensor.field == 4 && tensor.bytes)) // little endian floats
-                    {
-                        t.values.resize(tensor.size / 4);
-                        memcpy(t.values.data(), tensor.bytes, t.values.size() * 4);
-                    }
-                if (type == 1) // float
-                    tensors[name] = std::move(t);
-            }
-        }
-    }
-    std::vector<Convolution> layers;
-    for (const auto& in : inputs)
-    {
-        if (in.size() != 3 || !tensors.count(in[1]) || !tensors.count(in[2]))
-            Unknown();
-        layers.push_back({ tensors[in[1]], tensors[in[2]] });
-    }
-    // 1 -> 16, five times 16 -> 16, 16 -> 4
-    if (layers.size() != 7)
-        Unknown();
-    for (size_t k = 0; k < 7; ++k)
-    {
-        const uint64_t out = k == 6 ? 4 : 16, in = k == 0 ? 1 : 16;
-        const Tensor& w = layers[k].weights;
-        if (w.shape != std::vector<uint64_t> { out, in, 3, 3 } || w.values.size() != out * in * 9 || layers[k].bias.values.size() != out)
-            Unknown();
-    }
-    return layers;
-}
+// Of each of the seven layers: 1 -> 8, five times 8 -> 8, 8 -> 4
+constexpr uint32_t Ins(uint32_t layer) { return layer == 0 ? 1 : 8; }
+constexpr uint32_t Outs(uint32_t layer) { return layer == 6 ? 4 : 8; }
+static_assert(std::size(kAiNetwork) == 8 * 9 + 8 + 5 * (8 * 8 * 9 + 8) + 4 * 8 * 9 + 4);
 
 } // namespace
 
@@ -167,12 +32,11 @@ void AiUpscale::Target::To(ID3D12GraphicsCommandList* list, D3D12_RESOURCE_STATE
     state = next;
 }
 
-AiUpscale::AiUpscale(Gpu& gpu, const std::wstring& model, uint32_t width, uint32_t height, uint32_t outWidth, uint32_t outHeight)
-    : _gpu(gpu), _width(width), _height(height), _outWidth(outWidth), _outHeight(outHeight), _down(gpu, width * 2, height * 2, outWidth, outHeight)
+AiUpscale::AiUpscale(Gpu& gpu, uint32_t width, uint32_t height, uint32_t outWidth, uint32_t outHeight)
+    : _gpu(gpu), _width(width), _height(height), _outWidth(outWidth), _outHeight(outHeight)
 {
     if (width > kMostSide || height > kMostSide || outWidth > width * 2 || outHeight > height * 2)
         throw std::runtime_error("AI upscale does not do this size");
-    const std::vector<Convolution> network = ReadNetwork(model);
     ID3D12Device* device = gpu.Device();
 
     D3D12_DESCRIPTOR_RANGE ranges[2] {};
@@ -201,6 +65,7 @@ AiUpscale::AiUpscale(Gpu& gpu, const std::wstring& model, uint32_t width, uint32
     };
     std::vector<ComPtr<ID3D12Resource>> staging;
     ID3D12GraphicsCommandList* list = gpu.Begin();
+    const float* given = kAiNetwork;
     for (uint32_t k = 0; k < 7; ++k)
     {
         Layer layer;
@@ -210,16 +75,16 @@ AiUpscale::AiUpscale(Gpu& gpu, const std::wstring& model, uint32_t width, uint32
                          : k == 5 ? pipeline(kSum, sizeof(kSum))
                                   : pipeline(kLast, sizeof(kLast));
         // [out / 4][tap][in / 4][in % 4] -> the four of out % 4
-        const Convolution& c = network[k];
-        const uint32_t outs = static_cast<uint32_t>(c.weights.shape[0]), ins = static_cast<uint32_t>(c.weights.shape[1]), inParts = (ins + 3) / 4;
+        const uint32_t outs = Outs(k), ins = Ins(k), inParts = (ins + 3) / 4;
         std::vector<float> numbers(size_t { outs } * inParts * 4 * 9 + outs);
         for (uint32_t o = 0; o < outs; ++o)
         {
             for (uint32_t i = 0; i < ins; ++i)
                 for (uint32_t tap = 0; tap < 9; ++tap)
-                    numbers[((((o / 4) * 9 + tap) * inParts + i / 4) * 4 + i % 4) * 4 + o % 4] = c.weights.values[(o * ins + i) * 9 + tap];
-            numbers[numbers.size() - outs + o] = c.bias.values[o];
+                    numbers[((((o / 4) * 9 + tap) * inParts + i / 4) * 4 + i % 4) * 4 + o % 4] = given[(o * ins + i) * 9 + tap];
+            numbers[numbers.size() - outs + o] = given[outs * ins * 9 + o];
         }
+        given += outs * ins * 9 + outs;
         const uint64_t bytes = numbers.size() * 4;
         ComPtr<ID3D12Resource> upload = gpu.Buffer(bytes, D3D12_HEAP_TYPE_UPLOAD);
         void* mapped = nullptr;
@@ -237,9 +102,11 @@ AiUpscale::AiUpscale(Gpu& gpu, const std::wstring& model, uint32_t width, uint32
     constexpr auto kFloat = DXGI_FORMAT_R16G16B16A16_FLOAT;
     constexpr auto kUav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     for (Target* t : { &_first, &_even, &_odd })
-        t->texture = gpu.Texture(width * 2, height * 2, kFloat, kUav);
+        t->texture = gpu.Texture(width * 2, height, kFloat, kUav);
     _luma.texture = gpu.Texture(width, height, kFloat, kUav);
-    _twice.texture = gpu.Texture(width * 2, height * 2, kFloat, kUav);
+    if (outWidth != width * 2 || outHeight != height * 2)
+        _down = std::make_unique<Resample>(gpu, width * 2, height * 2, outWidth, outHeight);
+    _twice.texture = gpu.Texture(width * 2, height * 2, _down ? kFloat : DXGI_FORMAT_R8G8B8A8_UNORM, kUav);
 }
 
 void AiUpscale::Pass(ID3D12GraphicsCommandList* list, uint32_t slot, const Layer& layer, ID3D12Resource* in, ID3D12Resource* second, Target& out,
@@ -285,5 +152,5 @@ ID3D12Resource* AiUpscale::Record(ID3D12GraphicsCommandList* list, ID3D12Resourc
     Pass(list, 7, _layers[7], color, _luma.texture.Get(), _twice, _width * 2, _height * 2);
     Gpu::Barrier(list, color, kRead, kCommon);
     _twice.To(list, kCommon);
-    return _down.Record(list, _twice.texture.Get());
+    return _down ? _down->Record(list, _twice.texture.Get()) : _twice.texture.Get();
 }

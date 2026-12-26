@@ -1,10 +1,10 @@
 #pragma once
-// AI enlargement with ArtCNN C4F16 (Artoriuz, MIT licence): a small network that makes the brightness exactly twice as large
-// and cleans up compression on the way. The colours are enlarged plainly, and the result is brought to the size asked for.
-// Plain compute shaders, so any card. The network's numbers are read from its author's unchanged .onnx file.
+// AI enlargement: a small network that makes the brightness exactly twice as large and cleans up compression on the way
+// (AiNetwork.h). The colours are enlarged plainly, and the result is brought to the size asked for. Plain compute shaders,
+// so any card.
 #include "Resample.h"
 
-#include <string>
+#include <memory>
 #include <vector>
 
 class AiUpscale
@@ -12,9 +12,8 @@ class AiUpscale
   public:
     static constexpr uint32_t kMostSide = 8192; // of the picture given: what the textures allow
 
-    // model: ArtCNN_C4F16*.onnx. Throws when it is missing or another one.
     // The size out: at most twice the size in.
-    AiUpscale(Gpu& gpu, const std::wstring& model, uint32_t width, uint32_t height, uint32_t outWidth, uint32_t outHeight);
+    AiUpscale(Gpu& gpu, uint32_t width, uint32_t height, uint32_t outWidth, uint32_t outHeight);
     bool Is(uint32_t width, uint32_t height, uint32_t outWidth, uint32_t outHeight) const
     {
         return width == _width && height == _height && outWidth == _outWidth && outHeight == _outHeight;
@@ -44,5 +43,5 @@ class AiUpscale
     ComPtr<ID3D12DescriptorHeap> _heap;
     std::vector<Layer> _layers; // the network's seven, then the one that puts brightness and colour together
     Target _first, _even, _odd, _luma, _twice;
-    Resample _down;
+    std::unique_ptr<Resample> _down; // none: twice the size is the size asked for
 };

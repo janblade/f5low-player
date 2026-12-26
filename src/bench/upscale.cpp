@@ -1,5 +1,5 @@
 // f5bench upscale <clip> <out.rgba|-> <plain|baba|opti|ai|rtx|dlss> <outWidth> <outHeight> [start=0] [frames=all]
-//                 [warm=16] [strength=0.4] [crisp] [dlss=<folder>] [mvscale=1] [model=<.onnx>] [debug]
+//                 [warm=16] [strength=0.4] [crisp] [dlss=<folder>] [mvscale=1] [debug]
 // Enlarges a clip's pictures and writes them raw (RGBA, 8 bit). warm: pictures before start that are processed but
 // not written, so that DLSS has a history there. Times are medians of D3D12 timestamps unless said otherwise.
 #include "bench.h"
@@ -79,7 +79,7 @@ int RunUpscale(int argc, char** argv)
     float strength = 0.4f, mvScale = 1.0f; // 0.4: OptiScaler's default Sharpness
     bool crisp = false, debug = false;
     const std::wstring folder = ExeFolder();
-    std::wstring dlssFolder = folder + L"\\dlss", model = folder + L"\\ai\\ArtCNN_C4F16_DN.onnx";
+    std::wstring dlssFolder = folder + L"\\dlss";
     for (int i = 7; i < argc; ++i)
     {
         const std::string a = argv[i];
@@ -92,7 +92,6 @@ int RunUpscale(int argc, char** argv)
         else if (const char* y = value("strength=")) strength = static_cast<float>(atof(y));
         else if (const char* z = value("mvscale=")) mvScale = static_cast<float>(atof(z));
         else if (const char* d = value("dlss=")) dlssFolder.assign(d, d + strlen(d));
-        else if (const char* m = value("model=")) model.assign(m, m + strlen(m));
         else throw std::runtime_error("unknown option " + a);
     }
     if (method != "plain" && method != "baba" && method != "opti" && method != "ai" && method != "rtx" && method != "dlss")
@@ -144,7 +143,7 @@ int RunUpscale(int argc, char** argv)
             else if (method == "ai")
             {
                 const double a = Now();
-                ai = std::make_unique<AiUpscale>(gpu, model, width, height, outWidth, outHeight);
+                ai = std::make_unique<AiUpscale>(gpu, width, height, outWidth, outHeight);
                 printf("AI upscale made in %.0f ms\n", Now() - a);
             }
             else

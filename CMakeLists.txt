@@ -73,9 +73,7 @@ add_custom_target(runtime
   COMMAND ${CMAKE_COMMAND} -E copy_if_different # next to the program: its loader looks there
     ${CMAKE_SOURCE_DIR}/deps/fidelityfx/signedbin/amd_fidelityfx_loader_dx12.dll
     ${CMAKE_SOURCE_DIR}/deps/fidelityfx/signedbin/amd_fidelityfx_framegeneration_dx12.dll ${OUT}
-  COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/third_party/sharpen ${OUT}/sharpen
-  COMMAND ${CMAKE_COMMAND} -E make_directory ${OUT}/ai
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/deps/artcnn/ONNX/ArtCNN_C4F16_DN.onnx ${OUT}/ai)
+  COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/third_party/sharpen ${OUT}/sharpen)
 # To try an f5low.dll of your own: put it here, not in git
 if(EXISTS ${CMAKE_SOURCE_DIR}/deps/f5low-local)
   message(STATUS "f5low: files of deps/f5low-local in place of the pinned kit's")
@@ -114,7 +112,7 @@ licence(Intel-XeSS-headers third_party/xess/LICENSE.txt)
 licence(AMD-FidelityFX deps/fidelityfx/docs/license.md)
 licence(AMD-FidelityFX-headers third_party/fidelityfx/LICENSE.txt)
 licence(BaBaNeuralSharpen third_party/sharpen/BaBaNeuralSharpen_LICENSE.txt)
-licence(ArtCNN deps/artcnn/LICENSE)
+licence(ArtCNN third_party/artcnn/LICENSE)
 licence(FFmpeg deps/ffmpeg/LICENSE.txt)
 licence(Inter deps/fonts/inter/LICENSE.txt)
 licence(ChakraPetch deps/fonts/chakra/OFL.txt)

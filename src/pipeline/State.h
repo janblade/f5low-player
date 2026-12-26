@@ -64,6 +64,8 @@ struct Prepared
     int rotation = 0;
     ColorInfo color;
     bool reset = false;
+    uint32_t sourceWidth = 0, sourceHeight = 0;
+    bool ai = false;
     std::shared_ptr<Pool> colors, motions;
     ComPtr<ID3D12Resource> picture, motion;
 

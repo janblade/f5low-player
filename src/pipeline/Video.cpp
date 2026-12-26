@@ -1,9 +1,10 @@
-// The video thread: decode, colour, smaller if the screen is smaller, Optical F5Low and the cut, Neural Rendering; then the
+// The video thread: decode, colour, smaller if the screen is smaller (or larger by AI if asked for), Optical F5Low and the cut, Neural Rendering; then the
 // picture is ready to be shown and, when pictures are to be made between, goes on to the generator.
 #include "State.h"
 #include "fg/Motion.h"
 #include "media/YuvToRgb.h"
 #include "nr/NeuralRendering.h"
+#include "upscale/AiUpscale.h"
 #include "upscale/ComputePass.h"
 
 #include <cmath>
@@ -41,17 +42,18 @@ constexpr auto kUav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 constexpr auto kCommon = D3D12_RESOURCE_STATE_COMMON;
 constexpr uint32_t kLeastSide = 128; // of a picture that is worked on, pixels
 
-// The size pictures are worked on: the source's, or what fits the limit as it will be seen.
-std::pair<uint32_t, uint32_t> Fit(const Picture& p, uint32_t maxWidth, uint32_t maxHeight)
+// The size pictures are worked on: the source's, or what fits the limit as it will be seen. most: how many times larger
+// than the source it may be.
+std::pair<uint32_t, uint32_t> Fit(const Picture& p, uint32_t maxWidth, uint32_t maxHeight, double most)
 {
     if (p.rotation % 180 != 0)
         std::swap(maxWidth, maxHeight);
-    double scale = 1;
+    double scale = maxWidth > 0 && maxHeight > 0 ? most : 1;
     if (maxWidth > 0)
         scale = std::min(scale, maxWidth / (p.width * p.pixelAspect));
     if (maxHeight > 0)
         scale = std::min(scale, maxHeight / static_cast<double>(p.height));
-    if (scale >= 1)
+    if (scale >= 1 && scale < 1.02) // a few pixels are not worth it
         return { p.width, p.height };
     const auto even = [&](uint32_t v) { return std::max(2u, static_cast<uint32_t>(std::lround(v * scale)) & ~1u); };
     return { even(p.width), even(p.height) };
@@ -107,6 +109,9 @@ struct Video
     ComPtr<ID3D12Resource> full, rgb; // the source size before it is made smaller; the picture Neural Rendering reads
     uint32_t sourceWidth = 0, sourceHeight = 0;
     std::unique_ptr<ComputePass> shrink;
+    std::unique_ptr<AiUpscale> ai; // for this size
+    bool aiOver = false;           // it gave up with this file, until it is asked for anew
+    Times aiMs;
     std::unique_ptr<Motion> motion;
     bool pqMotion = false;
     bool neuralAsked = false; // for the picture before
@@ -152,6 +157,36 @@ struct Video
             shrink = std::make_unique<ComputePass>(*gpu, ComputePass::Compile(kShrink, sizeof(kShrink) - 1, "main").Get(), 1, 4, 1);
         }
         broken = true;
+    }
+
+    // Not again with this file, unless the user asks for it anew.
+    void AiOver(const char* why, const std::string& detail)
+    {
+        gpu->WaitIdle();
+        ai.reset();
+        aiOver = true;
+        std::lock_guard lock(s.m);
+        s.status.aiProblem = why;
+        s.status.detail = "AI upscale: " + detail;
+    }
+
+    bool Ai(uint32_t w, uint32_t h, uint32_t outW, uint32_t outH)
+    {
+        if (ai && ai->Is(w, h, outW, outH))
+            return true;
+        gpu->WaitIdle(); // the old one's work
+        ai.reset();
+        aiMs = {};
+        try
+        {
+            ai = std::make_unique<AiUpscale>(*gpu, s.folder + L"\\ai\\ArtCNN_C4F16_DN.onnx", w, h, outW, outH);
+            return true;
+        }
+        catch (const std::exception& e)
+        {
+            AiOver("Does not work here with this video", e.what());
+            return false;
+        }
     }
 
     // The one for this size if it is there; else one is started, or its result taken.
@@ -272,7 +307,38 @@ struct Video
             return;
         }
 
-        const auto [w, h] = Fit(p, settings.maxWidth, settings.maxHeight);
+        // AI upscale: what is not enlarged needs none
+        if (!settings.ai)
+        {
+            aiOver = false;
+            if (ai)
+                gpu->WaitIdle();
+            ai.reset();
+        }
+        std::pair<uint32_t, uint32_t> size = Fit(p, settings.maxWidth, settings.maxHeight, 1);
+        const char* aiProblem = "";
+        bool enlarge = false;
+        if (settings.ai && !aiOver)
+        {
+            const std::pair<uint32_t, uint32_t> larger = Fit(p, settings.maxWidth, settings.maxHeight, 2);
+            if (larger.first <= p.width)
+                ; // as large as the screen already
+            else if (p.color.pq || p.color.hlg)
+                aiProblem = "Does not work with HDR video yet";
+            else if (std::min(p.width, p.height) < kLeastSide)
+                aiProblem = "This video is too small for it";
+            else if (Ai(p.width, p.height, larger.first, larger.second))
+            {
+                enlarge = true;
+                size = larger;
+            }
+        }
+        if (!aiOver)
+        {
+            std::lock_guard lock(s.m);
+            s.status.aiProblem = aiProblem;
+        }
+        const auto [w, h] = size;
         // Tiny pictures are only shown: a 48x48 one with Neural Rendering hung the graphics driver
         const uint32_t side = std::min(w, h);
         if (side < kLeastSide)
@@ -308,7 +374,17 @@ struct Video
             converted = rgb.Get();
         }
         ID3D12GraphicsCommandList* list = gpu->Begin();
-        if (full)
+        if (enlarge)
+        {
+            convert->Record(list, p, full.Get());
+            ID3D12Resource* const larger = ai->Record(list, full.Get());
+            Gpu::Barrier(list, larger, kCommon, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            Gpu::Barrier(list, converted, kCommon, D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyResource(converted, larger);
+            Gpu::Barrier(list, converted, D3D12_RESOURCE_STATE_COPY_DEST, kCommon);
+            Gpu::Barrier(list, larger, D3D12_RESOURCE_STATE_COPY_SOURCE, kCommon);
+        }
+        else if (full)
         {
             constexpr auto kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
             constexpr auto kWrite = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -324,7 +400,16 @@ struct Video
         }
         else
             convert->Record(list, p, converted);
+        const double sent = State::Now();
         gpu->Run();
+        if (enlarge)
+        {
+            // What it leaves has to do for the pictures in between, the window and the rest: with half the time gone
+            // on a run of pictures the next ones are enlarged plainly
+            aiMs.Add((State::Now() - sent) * 1000);
+            if (aiMs.last.size() >= 24 && aiMs.Median() > 500 * duration / s.clock.Rate())
+                AiOver("Too slow on this computer for this video", std::to_string(aiMs.Median()) + " ms per picture");
+        }
 
         const bool generate = wanted > 0;
         ID3D12Resource* vectors = nullptr;
@@ -414,6 +499,9 @@ struct Video
             next->index = ++index;
             next->seconds = seconds;
             next->duration = duration;
+            next->sourceWidth = p.width;
+            next->sourceHeight = p.height;
+            next->ai = enlarge;
             next->pixelAspect = p.pixelAspect;
             next->rotation = p.rotation;
             next->color = p.color;
@@ -423,6 +511,9 @@ struct Video
         const bool worked = nr && nrFailed != serial;
         shown->seconds = seconds;
         shown->duration = duration;
+        shown->sourceWidth = p.width;
+        shown->sourceHeight = p.height;
+        shown->ai = enlarge;
         shown->pixelAspect = p.pixelAspect;
         shown->rotation = p.rotation;
         shown->color = p.color;
@@ -485,6 +576,8 @@ struct Video
                 decoder.reset();
                 Release();
                 nrFailed = 0;
+                ai.reset();
+                aiOver = false;
                 lock.lock();
                 epoch = 0;
                 have = false;
@@ -637,6 +730,7 @@ struct Video
             gpu->WaitIdle();
         decoder.reset();
         Release();
+        ai.reset();
     }
 };
 } // namespace

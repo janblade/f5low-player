@@ -242,11 +242,16 @@ Shown ShownSize(int width, int height, int outWidth, int outHeight)
     return ratio > 1.01 ? Shown::Enlarged : ratio >= 0.99 ? Shown::Full : Shown::Smaller; // a rounded pixel is no change
 }
 
+bool Sharpens(int which, float strength, Shown size, bool hdr10)
+{
+    return strength > 0 && (size == Shown::Enlarged ? which != SharpenOff : which == SharpenAlways && !hdr10);
+}
+
 std::string WriteSettings(const Settings& s)
 {
     std::string out = std::string(SettingsHead) + "\nvolume=" + Str(s.volume) + "\nmuted=" + (s.muted ? "1" : "0") + "\ngenerator=" + s.generator +
                       "\nmultiplier=" + std::to_string(s.multiplier) + "\nneural=" + (s.neural ? "1" : "0") + "\nstrength=" + Str(s.neuralStrength) +
-                      "\nsharpen=" + std::to_string(s.sharpen) + "\nsharpness=" + Str(s.sharpenStrength) + "\n";
+                      "\nupscale=" + std::to_string(s.upscale) + "\nsharpen=" + std::to_string(s.sharpen) + "\nsharpness=" + Str(s.sharpenStrength) + "\n";
     if (s.placed)
         out += "window=" + std::to_string(s.x) + " " + std::to_string(s.y) + " " + std::to_string(s.width) + " " + std::to_string(s.height) +
                "\nmaximised=" + (s.maximised ? "1" : "0") + "\n";
@@ -281,6 +286,8 @@ Settings ReadSettings(std::string_view text)
             s.neural = value == "1";
         else if (key == "strength")
             s.neuralStrength = Unit(value, s.neuralStrength);
+        else if (key == "upscale")
+            s.upscale = value == "1" ? UpscaleAi : UpscalePlain;
         else if (key == "sharpen")
         {
             int k = 0;

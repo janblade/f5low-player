@@ -553,7 +553,6 @@ Held_ Holding()
     return h;
 }
 
-// 30 files opened and closed; players closed in every state.
 // f5low's unlock off: Intel XeFG makes fewer than asked for, and the player goes on with those. clip: 24 fps
 void Few(const std::wstring& folder, const std::string& clip, bool debug)
 {
@@ -569,6 +568,93 @@ void Few(const std::wstring& folder, const std::string& clip, bool debug)
     Debug(rig);
 }
 
+// AI upscale. clip: numbered, 30 fps, smaller than the screen given here; pq: the same in HDR
+void Larger(const std::wstring& folder, const std::string& clip, const std::string& pq, bool debug)
+{
+    Rig rig(folder, debug, 0, 3);
+    rig.settings.maxWidth = 2560;
+    rig.settings.maxHeight = 1440;
+    rig.Apply();
+    CHECK(rig.Open(clip));
+    if (!rig.shown)
+        return;
+    const uint32_t w = rig.shown->sourceWidth, h = rig.shown->sourceHeight;
+    CHECK(rig.shown->width == w && rig.shown->height == h && !rig.shown->ai);
+    const uint32_t outW = std::min(2 * w, 2560u), outH = std::min(2 * h, 1440u);
+    const auto large = [&] { return rig.shown->ai && rig.shown->width == outW && rig.shown->height == outH && rig.shown->sourceWidth == w; };
+    const auto plain = [&] { return !rig.shown->ai && rig.shown->width == w; };
+    const auto right = [&] { return !rig.shown->isSource || rig.Number() == std::lround(rig.shown->seconds * 30); };
+
+    rig.settings.ai = true;
+    double from = Now();
+    rig.Apply();
+    CHECK(rig.Until(large));
+    printf("  %ux%u to %ux%u: on after %.0f ms, ", w, h, outW, outH, (Now() - from) * 1000);
+    CHECK(rig.Until([&] { return !rig.shown->isSource; })); // the generator starts anew at that size
+    printf("with pictures made in between after %.0f ms; ", (Now() - from) * 1000);
+    int made = 0, sources = 0, wrong = 0;
+    for (const double end = Now() + 4; Now() < end;)
+        if (rig.Tick())
+        {
+            CHECK(large());
+            (rig.shown->isSource ? sources : made) += 1;
+        }
+    for (int k = 0; k < 10; ++k)
+        if (rig.Until([&] { return rig.shown->isSource; }))
+            wrong += !right(), rig.Tick();
+    const PlayerStatus s = rig.Status();
+    printf("%d shown, %d of them made, %d numbers wrong, prepare %.2f ms, generate %.2f ms; %s\n", made + sources, made, wrong, s.prepareMs, s.generateMs,
+           s.aiProblem.c_str());
+    CHECK(sources > 110 && made > 228 && wrong == 0 && s.aiProblem.empty());
+    // paused, the picture changes too
+    rig.player->Pause();
+    CHECK(rig.State(PlayerStatus::Paused));
+    for (const bool on : { false, true })
+    {
+        rig.settings.ai = on;
+        rig.Apply();
+        CHECK(on ? rig.Until(large) : rig.Until(plain));
+        CHECK(right());
+    }
+    rig.player->Play();
+    // not where nothing is enlarged, and not with HDR, which says so
+    rig.settings.maxWidth = w;
+    rig.settings.maxHeight = h;
+    rig.Apply();
+    CHECK(rig.Until(plain) && rig.Status().aiProblem.empty());
+    rig.settings.maxWidth = 2560;
+    rig.settings.maxHeight = 1440;
+    rig.Apply();
+    CHECK(rig.Until(large));
+    CHECK(rig.Open(pq));
+    rig.Run(1);
+    CHECK(!rig.shown->ai && !rig.Status().aiProblem.empty());
+    CHECK(rig.Open(clip) && rig.Until(large) && rig.Status().aiProblem.empty());
+    // turned from one to the other over and over
+    for (int k = 0; k < 12; ++k)
+    {
+        rig.settings.ai = !rig.settings.ai;
+        rig.Apply();
+        rig.Run(0.15);
+    }
+    const bool back = rig.Until(large);
+    const PlayerStatus end = rig.Status();
+    printf("  after switching it over and over: %s, state %d at %.1f s, %ux%u, prepare %.1f ms; %s %s %s\n", back ? "on" : "NOT ON", end.state, end.position,
+           rig.shown->width, rig.shown->height, end.prepareMs, end.aiProblem.c_str(), end.error.c_str(), end.detail.c_str());
+    CHECK(back && end.state == PlayerStatus::Playing);
+    Debug(rig);
+    // a folder without the network
+    Rig bare(std::filesystem::path(clip).parent_path().wstring(), false, 0, 1);
+    bare.settings.ai = true;
+    bare.settings.maxWidth = 2560;
+    bare.settings.maxHeight = 1440;
+    bare.Apply();
+    CHECK(bare.Open(clip));
+    CHECK(bare.Until([&] { return !bare.Status().aiProblem.empty(); }) && !bare.shown->ai && bare.Status().state == PlayerStatus::Playing);
+    printf("  without its file: %s (%s)\n", bare.Status().aiProblem.c_str(), bare.Status().detail.c_str());
+}
+
+// 30 files opened and closed; players closed in every state.
 void Churn(const std::wstring& folder, const std::string& clip, bool debug, int generator, uint32_t multiplier)
 {
     Rig rig(folder, debug, generator, multiplier);
@@ -1761,6 +1847,8 @@ int wmain(int argc, wchar_t** argv)
             Churn(folder, clip, true, static_cast<int>(number(5, 0)), static_cast<uint32_t>(number(4, 6)));
         else if (mode == L"few") // clip
             Few(folder, clip, true);
+        else if (mode == L"larger") // clip hdrClip
+            Larger(folder, clip, argc > 4 ? std::filesystem::path(argv[4]).string() : clip, true);
         else if (mode == L"bad") // clip emptyFolder
             Bad(folder, clip, argc > 4 ? argv[4] : L".", true);
         else if (mode == L"edge") // the clip folder

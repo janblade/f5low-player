@@ -93,6 +93,7 @@ UiState Sample() // the mockup's example
     s.videoHeight = 1080;
     s.shownHeight = 1440;
     s.shownSize = 1;
+    s.sharpened = true;
     return s;
 }
 
@@ -297,6 +298,8 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     limited.generationProblem = "it stopped answering. Close the player and open it again";
     limited.neural = false;
     limited.sharpenFailed = true;
+    limited.upscale = 1;
+    limited.aiProblem = "Too slow on this computer for this video";
     limited.neuralUnavailable = "Needs an NVIDIA RTX card";
     UiState slowed = Sample();
     slowed.multiplier = 6;
@@ -524,7 +527,7 @@ void Inputs(Gpu& gpu)
         auto fsr = in.Click("gen1");
         Expect(fsr.size() == 1 && fsr[0].type == UiCommand::SetGenerator, "FSR at 2x keeps the multiplier");
         One(in.Click("mult4"), UiCommand::SetMultiplier, 4, "4x");
-        One(in.Click("nrswitch"), UiCommand::SetNeural, 0, "Neural Rendering switch");
+        One(in.Click("up1"), UiCommand::SetUpscale, 1, "AI upscale");
         One(in.Click("sharp2"), UiCommand::SetSharpen, 2, "OptiSharpen always");
         One(in.Click("sharpness"), UiCommand::SetSharpenStrength, 0.5, "OptiSharpen strength");
         Expect(in.Click("panelhead").empty(), "a click on the panel is not a click on the video");
@@ -535,6 +538,7 @@ void Inputs(Gpu& gpu)
             in.Step();
             Sleep(5);
         }
+        One(in.Click("nrswitch"), UiCommand::SetNeural, 0, "Neural Rendering switch");
         One(in.Click("strength"), UiCommand::SetNeuralStrength, 0.5, "strength");
         in.Point("strength");
         Expect(in.Key(VK_ESCAPE).empty(), "escape closes the panel, commands nothing");
@@ -591,7 +595,7 @@ void Inputs(Gpu& gpu)
         in.Key('G');
         std::set<std::string> panel = bar;
         panel.insert({ "gen0", "gen1", "gen2", "gen3", "mult1", "mult2", "mult3", "mult4", "mult5", "mult6", "nrswitch", "strength",
-                       "sharp0", "sharp1", "sharp2", "sharpness" });
+                       "up0", "up1", "sharp0", "sharp1", "sharp2", "sharpness" });
         Same(Reach(in), panel, "panel");
         const auto to = [&](const std::string& id) {
             for (int k = 0; k < 80 && in.ui->Focused() != id; ++k)

@@ -31,7 +31,8 @@ TO REMOVE IT
    Delete the folder, and %LOCALAPPDATA%\F5LowPlayer, where the settings, recent videos and log are.
 
 HELP
-   When something fails, log.txt in %LOCALAPPDATA%\F5LowPlayer says what happened (it names the videos you opened).
+   When something fails, log.txt in %LOCALAPPDATA%\F5LowPlayer says what happened, log-before.txt
+   the same for the run before. They name the videos and links you opened.
    https://github.com/janblade/f5low-player/issues
 
 SOURCE CODE AND LICENCES

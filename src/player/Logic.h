@@ -98,12 +98,19 @@ class VblankTimer
     int _latency = 2;
 };
 
+// How a video smaller than the screen is enlarged
+enum Upscaling
+{
+    UpscalePlain,
+    UpscaleAi,
+};
+
 // OptiSharpen: which pictures it works on
 enum Sharpening
 {
     SharpenOff,
     SharpenEnlarged,
-    SharpenAlways, // also a video at its own size
+    SharpenAlways, // also a video at its own size or shown smaller
 };
 
 // How large a video is shown, against its own size.
@@ -114,6 +121,8 @@ enum class Shown
     Enlarged,
 };
 Shown ShownSize(int width, int height, int outWidth, int outHeight);
+// hdr10: only when enlarged, as the passes would cost its fine steps
+bool Sharpens(int which, float strength, Shown size, bool hdr10);
 
 struct Settings
 {
@@ -123,6 +132,7 @@ struct Settings
     int multiplier = 0;    // 0: chosen for the screen
     bool neural = false;
     float neuralStrength = 1;
+    int upscale = UpscalePlain;
     int sharpen = SharpenEnlarged;
     float sharpenStrength = 0.4f; // OptiScaler's default
     bool placed = false; // x, y, width, height hold the window's place

@@ -68,14 +68,16 @@ body.home #middle, body.home #foot, body.playing #home { display: none; }
 .mult.off { background-color: transparent; color: #5a2300; }
 .mult.off span { text-decoration: line-through; }
 #neural, #picture { margin-top: 18dp; padding-top: 14dp; border-top: 2dp #0d0c0c; }
-#sharphead { font-weight: 600; margin-bottom: 6dp; }
-#sharps { display: flex; justify-content: space-between; }
+#uphead, #sharphead { font-weight: 600; margin-bottom: 6dp; }
+#sharphead { margin-top: 12dp; }
+#ups, #sharps { display: flex; justify-content: space-between; }
 .sharp { width: 92dp; height: 36dp; font-weight: 600; font-size: 14dp; background-color: #ff8f4d; }
 #sharp1 { width: 128dp; }
+.up { width: 159dp; }
 .sharp span { display: block; }
 .sharp.on { background-color: #0d0c0c; color: #ffffff; }
 .sharp.off { background-color: transparent; color: #5a2300; }
-#sharpnote { font-size: 13dp; font-weight: 600; margin-top: 4dp; }
+#upnote, #sharpnote { font-size: 13dp; font-weight: 600; margin-top: 4dp; }
 #nrswitch { width: 100%; height: 44dp; justify-content: space-between; font-weight: 600; }
 #nrlabel { display: block; }
 #switch { display: flex; align-items: center; width: 52dp; height: 26dp; box-sizing: border-box; padding: 2dp 4dp; border: 2dp #0d0c0c; }
@@ -240,7 +242,7 @@ body.short .gen.off { padding: 5dp 7dp; }
 body.short .mult { width: 90dp; height: 36dp; }
 body.short #neural, body.short #picture { margin-top: 8dp; padding-top: 2dp; }
 body.short #nrswitch { height: 36dp; }
-body.short .sharp, body.short #sharp1 { width: 185dp; height: 32dp; }
+body.short .sharp, body.short #sharp1, body.short .up { width: 185dp; height: 32dp; }
 
 /* auto-hide */
 body.hidden #head, body.hidden #foot, body.hidden #panel, body.hidden #toast { visibility: hidden; }

@@ -232,6 +232,13 @@ struct Ui::Impl : Rml::EventListener
                      (m == 1 ? std::string(text::Off) : std::to_string(m) + "x") + "</span></button>";
         }
         Content("mults", mults);
+        Words("uphead", text::UpscaleHead);
+        std::string ups;
+        for (int k = 0; k < 2; ++k)
+            ups += "<button class=\"sharp up" + std::string(k == s.upscale ? " on" : "") + "\" id=\"up" + std::to_string(k) + "\" data-cmd=\"up\" data-arg=\"" +
+                   std::to_string(k) + "\"><span>" + (k ? text::UpscaleAi : text::UpscalePlain) + "</span></button>";
+        Content("ups", ups);
+        Words("upnote", s.upscale && !s.aiProblem.empty() ? text::AiProblem + s.aiProblem + "." : std::string());
         Words("sharphead", text::SharpenHead);
         std::string sharps;
         for (int k = 0; k < 3; ++k)
@@ -239,12 +246,11 @@ struct Ui::Impl : Rml::EventListener
                       "\" data-cmd=\"sharp\" data-arg=\"" + std::to_string(k) + "\"><span>" +
                       (k == 0 ? text::Off : k == 1 ? text::SharpenEnlarged : text::SharpenAlways) + "</span></button>";
         Content("sharps", sharps);
-        const bool sharpened = s.sharpenStrength > 0 && (s.shownSize > 0 ? s.sharpen > 0 : s.shownSize == 0 && s.sharpen == 2);
         Words("sharpnote", s.sharpenFailed     ? std::string(text::SharpenFailed)
                            : s.videoHeight == 0 ? std::string()
                                                 : With(With(s.shownSize > 0 ? text::Enlarged : s.shownSize < 0 ? text::Smaller : text::FullSize, "{a}", s.videoHeight),
                                                        "{b}", s.shownHeight) +
-                                                      (sharpened ? text::Sharpened : text::NotSharpened));
+                                                      (s.aiWorking && s.shownSize > 0 ? text::WithAi : "") + (s.sharpened ? text::Sharpened : text::NotSharpened));
         Show("sharprow", !s.sharpenFailed && s.sharpen > 0, "flex");
         Words("sharplabel", text::Strength);
         Words("sharpvalue", std::to_string(std::lround(s.sharpenStrength * 100)) + "%");
@@ -598,6 +604,8 @@ struct Ui::Impl : Rml::EventListener
         }
         else if (cmd == "mult" && k <= MaxCount())
             Emit(UiCommand::SetMultiplier, k);
+        else if (cmd == "up")
+            Emit(UiCommand::SetUpscale, k);
         else if (cmd == "sharp" && !s.sharpenFailed)
             Emit(UiCommand::SetSharpen, k);
         else if (cmd == "neural")

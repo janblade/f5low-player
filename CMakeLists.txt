@@ -38,9 +38,23 @@ target_include_directories(nr PUBLIC src)
 target_link_libraries(nr PUBLIC media upscale)
 target_compile_options(nr PRIVATE /W4)
 
-add_library(upscale STATIC src/upscale/ComputePass.cpp src/upscale/Resample.cpp src/upscale/Sharpen.cpp
+add_library(upscale STATIC src/upscale/ComputePass.cpp src/upscale/Resample.cpp src/upscale/Sharpen.cpp src/upscale/AiUpscale.cpp
   src/upscale/RtxVideo.cpp src/upscale/Dlss.cpp)
-target_include_directories(upscale PUBLIC src)
+target_include_directories(upscale PUBLIC src PRIVATE ${CMAKE_BINARY_DIR}/shaders)
+# AI upscale's shaders take seconds to compile: done here
+find_program(FXC fxc REQUIRED) # of the Windows SDK, on the path of Visual Studio's command prompt
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/shaders)
+foreach(pass First Middle Sum Last Together)
+  string(TOUPPER ${pass} define)
+  set(entry network)
+  if(pass STREQUAL Together)
+    set(entry together)
+  endif()
+  set(header ${CMAKE_BINARY_DIR}/shaders/AiUpscale_${define}.h)
+  add_custom_command(OUTPUT ${header} DEPENDS src/upscale/AiUpscale.hlsl VERBATIM
+    COMMAND ${FXC} /nologo /T cs_5_1 /O3 /E ${entry} /D ${define} /Vn k${pass} /Fh ${header} ${CMAKE_SOURCE_DIR}/src/upscale/AiUpscale.hlsl)
+  target_sources(upscale PRIVATE ${header})
+endforeach()
 target_link_libraries(upscale PUBLIC media d3d11)
 target_compile_options(upscale PRIVATE /W4)
 
@@ -59,7 +73,9 @@ add_custom_target(runtime
   COMMAND ${CMAKE_COMMAND} -E copy_if_different # next to the program: its loader looks there
     ${CMAKE_SOURCE_DIR}/deps/fidelityfx/signedbin/amd_fidelityfx_loader_dx12.dll
     ${CMAKE_SOURCE_DIR}/deps/fidelityfx/signedbin/amd_fidelityfx_framegeneration_dx12.dll ${OUT}
-  COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/third_party/sharpen ${OUT}/sharpen)
+  COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/third_party/sharpen ${OUT}/sharpen
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${OUT}/ai
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/deps/artcnn/ONNX/ArtCNN_C4F16_DN.onnx ${OUT}/ai)
 # To try an f5low.dll of your own: put it here, not in git
 if(EXISTS ${CMAKE_SOURCE_DIR}/deps/f5low-local)
   message(STATUS "f5low: files of deps/f5low-local in place of the pinned kit's")
@@ -98,6 +114,7 @@ licence(Intel-XeSS-headers third_party/xess/LICENSE.txt)
 licence(AMD-FidelityFX deps/fidelityfx/docs/license.md)
 licence(AMD-FidelityFX-headers third_party/fidelityfx/LICENSE.txt)
 licence(BaBaNeuralSharpen third_party/sharpen/BaBaNeuralSharpen_LICENSE.txt)
+licence(ArtCNN deps/artcnn/LICENSE)
 licence(FFmpeg deps/ffmpeg/LICENSE.txt)
 licence(Inter deps/fonts/inter/LICENSE.txt)
 licence(ChakraPetch deps/fonts/chakra/OFL.txt)

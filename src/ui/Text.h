@@ -61,6 +61,11 @@ inline constexpr const char* UpTo = "Up to {n}x";
 inline constexpr const char* Neural = "Neural Rendering";
 inline constexpr const char* Strength = "Strength";
 
+inline constexpr const char* UpscaleHead = "Upscale";
+inline constexpr const char* UpscalePlain = "Plain";
+inline constexpr const char* UpscaleAi = "AI";
+inline constexpr const char* AiProblem = "AI upscale is off: ";
+inline constexpr const char* WithAi = " with AI";
 inline constexpr const char* SharpenHead = "OptiSharpen";
 inline constexpr const char* SharpenEnlarged = "When enlarged";
 inline constexpr const char* SharpenAlways = "Always";
@@ -69,7 +74,7 @@ inline constexpr const char* FullSize = "Shown at its own size, {a}p";
 inline constexpr const char* Smaller = "Shown smaller than it is, {a}p to {b}p";
 inline constexpr const char* Sharpened = ": sharpened";
 inline constexpr const char* NotSharpened = ": not sharpened";
-inline constexpr const char* SharpenFailed = "OptiSharpen does not work on this computer.";
+inline constexpr const char* SharpenFailed = "OptiSharpen could not start. The next start of the player tries again.";
 
 inline constexpr const char* OpenHead = "Open a video";
 inline constexpr const char* OpenHint = "Drop a file anywhere in this window, or choose one.";

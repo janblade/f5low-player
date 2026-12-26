@@ -50,6 +50,9 @@
             <div class="label" id="multhead"/>
             <div id="mults"/>
             <div id="picture">
+                <div id="uphead"/>
+                <div id="ups"/>
+                <div id="upnote"/>
                 <div id="sharphead"/>
                 <div id="sharps"/>
                 <div id="sharprow">

@@ -20,7 +20,7 @@ for f in ["f5player.exe", "f5bench.exe", "ass-9.dll", "fribidi-0.dll", *[p.name 
     shutil.copy2(BUILD / f, player)
 for f in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]:
     shutil.copy2(crt / f, player)
-for d in ["ui", "sharpen", "licences"]:
+for d in ["ui", "sharpen", "ai", "licences"]:
     shutil.copytree(BUILD / d, player / d)
 (player / "f5low").mkdir()
 for f in ["f5low.dll", "libxess_fg.dll", "libxell.dll", "LICENSE", "XeSS_LICENSE.txt", "zstd_LICENSE.txt"]:

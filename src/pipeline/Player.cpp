@@ -373,12 +373,12 @@ void Player::Apply(const PlayerSettings& settings)
     const PlayerSettings old = s.settings;
     s.settings = settings;
     s.settings.neuralStrength = std::clamp(settings.neuralStrength, 0.0f, 1.0f);
-    const bool look = old.neural != settings.neural || (settings.neural && old.neuralStrength != s.settings.neuralStrength);
+    const bool look = old.ai != settings.ai || old.neural != settings.neural || (settings.neural && old.neuralStrength != s.settings.neuralStrength);
     if (look || old.generator != settings.generator || old.multiplier != settings.multiplier)
         ++s.settingsSerial; // what failed is tried again
     if (old.generator != settings.generator || old.multiplier != settings.multiplier)
         s.status.slowedTo = 0;
-    if (old.neural && !settings.neural)
+    if ((old.neural && !settings.neural) || (old.ai && !settings.ai))
         s.ForgiveSlow();
     // paused, nothing new would be made: show the picture again with the new look
     if (look && s.paused && !s.ended && s.hasVideo)

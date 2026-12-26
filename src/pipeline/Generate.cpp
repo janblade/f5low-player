@@ -317,6 +317,9 @@ struct Generate
                     p->seconds = before + (f.seconds - before) * (k + 1.0) / (got + 1.0);
                     p->duration = (f.seconds - before) / (got + 1.0);
                     p->isSource = false;
+                    p->sourceWidth = f.sourceWidth;
+                    p->sourceHeight = f.sourceHeight;
+                    p->ai = f.ai;
                     p->pixelAspect = f.pixelAspect;
                     p->rotation = f.rotation;
                     p->color = f.color;

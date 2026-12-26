@@ -13,12 +13,14 @@ if folder.exists():
     sys.exit(f"{folder} exists already")
 folder.mkdir(parents=True)
 
+if (ROOT / "deps/f5low-local").exists():
+    sys.exit("deps/f5low-local replaces parts of the pinned f5low kit: not for a release")
 libraries = [p.name for pattern in ("av*-*.dll", "sw*-*.dll") for p in BUILD.glob(pattern)]
 for f in ["f5player.exe", "ass-9.dll", "fribidi-0.dll", *libraries]:
     shutil.copy2(BUILD / f, folder)
 for f in ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]:
     shutil.copy2(crt / f, folder)
-for d in ["ui", "sharpen", "licences"]:
+for d in ["ui", "sharpen", "ai", "licences"]:
     shutil.copytree(BUILD / d, folder / d)
 (folder / "f5low").mkdir()
 for f in ["f5low.dll", "libxess_fg.dll", "libxell.dll", "LICENSE", "XeSS_LICENSE.txt", "zstd_LICENSE.txt"]:

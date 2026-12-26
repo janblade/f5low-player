@@ -72,7 +72,8 @@ class Presenter
     void Media(int appCommand);
     void ShowNotice(const std::string& text);
     void Shot() { _shot = _dirty = true; }
-    void Event(const std::string& text); // into the log
+    // into the logs. often: things that come by the hundred while the mouse moves, not for the kept one
+    void Event(const std::string& text, bool often = false);
 
   private:
     struct Record // one Present, until the statistics say when it was on the screen

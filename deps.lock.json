@@ -34,6 +34,14 @@
       "docs/license.md": "6757f2fec461238da6f84f83536ec195e8c036b1773a06f6f34301b9ed8c0963"
     }
   },
+  "artcnn": {
+    "version": "1.6.2 (AI upscale's network, MIT)",
+    "url": "https://raw.githubusercontent.com/Artoriuz/ArtCNN/f606e1f0ba7e6f0ab55049f33dac4d854819b00b/",
+    "files": {
+      "ONNX/ArtCNN_C4F16_DN.onnx": "c05055bec4149988cdaeadc9a67d4d7a1382f22f512302ba15510a5a7cca2b0e",
+      "LICENSE": "285055c4b8b8bcb891685ca9cc6047baf25a8c1cf56e8ab2cbcdecaea0437c0b"
+    }
+  },
   "nr/model": {
     "optional": "nr",
     "version": "NVIDIA's nvngx_dlssnr.dll 310.9.16 (SHA-256 2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f); never committed, never shipped by the player",

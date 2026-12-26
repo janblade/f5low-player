@@ -75,13 +75,15 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
 - **Live streams** have no seeking. Advertisements are not blocked, and videos that need an account do not play.
 - **Generated pictures are a guess.** Fast or tangled movement can smear; <kbd>G</kbd> → Off shows the video as it was
   made.
-- **Sharper picture:** a video smaller than the window is enlarged and sharpened with OptiSharpen. <kbd>G</kbd> shows
-  whether it is, sets the strength, turns it off, or sharpens every video.
+- **Larger and sharper:** a video smaller than the window is enlarged and sharpened with OptiSharpen. <kbd>G</kbd> shows
+  whether it is, sets the strength, turns it off, or sharpens every video. **Upscale → AI** lets a small neural network
+  do the enlarging, up to twice the size; it also cleans up compression. It works the graphics card harder and turns
+  itself off when a video is too much.
 - **Twitch** often begins with its own advertisement card for about half a minute. The stream follows by itself.
 - **HDR** videos are shown in normal brightness range.
 - **Private by design.** No account and no statistics. Settings, recent videos and a log of the last two runs
-  stay in `%LOCALAPPDATA%\F5LowPlayer`. When something fails, `log.txt` there says what happened (it holds the names of the
-  videos you opened).
+  stay in `%LOCALAPPDATA%\F5LowPlayer`. When something fails, `log.txt` there says what happened, and `log-before.txt` the
+  same for the run before. They hold the names of the videos and links you opened.
 
 </details>
 
@@ -99,7 +101,7 @@ It stands on [FFmpeg](https://ffmpeg.org) (LGPL), [RmlUi](https://github.com/mik
 [FreeType](https://freetype.org), [libass](https://github.com/libass/libass) (ISC),
 [AMD FidelityFX](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) (headers MIT; its DLLs have AMD's own licence),
 [Intel XeSS](https://github.com/intel/xess) (Intel Simplified Software License), Neural (BaBa) sharpening by Barbatos
-Bachiko (MIT), and the fonts [Inter](https://github.com/rsms/inter) and
+Bachiko (MIT), [ArtCNN](https://github.com/Artoriuz/ArtCNN) by João Chrisóstomo (MIT), and the fonts [Inter](https://github.com/rsms/inter) and
 [Chakra Petch](https://github.com/cadsondemak/Chakra-Petch) (OFL). Optical F5Low comes from
 [OptiScaler-F5](https://github.com/janblade/OptiScaler-F5-DLSSNR-Multipass).
 

@@ -28,7 +28,7 @@ YOUTUBE AND TWITCH
    The player asks before it downloads the two free programs this needs (yt-dlp and Deno).
 
 TO REMOVE IT
-   Delete the folder, and %LOCALAPPDATA%\F5Low Player, where the settings and recent videos are.
+   Delete the folder, and %LOCALAPPDATA%\F5LowPlayer, where the settings and recent videos are.
 
 HELP
    https://github.com/janblade/f5low-player/issues

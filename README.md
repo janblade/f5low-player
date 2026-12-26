@@ -77,7 +77,7 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
   made.
 - **HDR** videos are shown in normal brightness range.
 - **Private by design.** No account and no statistics. Settings and recent videos stay in
-  `%LOCALAPPDATA%\F5Low Player`.
+  `%LOCALAPPDATA%\F5LowPlayer`.
 
 </details>
 

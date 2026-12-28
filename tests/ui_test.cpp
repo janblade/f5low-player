@@ -1065,6 +1065,52 @@ void Inputs(Gpu& gpu)
         Expect(in.Key('Y').empty(), "YouTube's side does not ask Twitch");
     }
     {
+        // the same with the mouse: a click puts the focus on what is inside the row, which has no name of its own
+        int x = 0, y = 0;
+        UiState s = Home(false);
+        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        Input in(gpu, s);
+        in.Click("findbtn"), in.Click("findtw"), in.Click("findfield");
+        in.ui->Key('K', false, false), in.ui->Text('k');
+        in.Click("findgo");
+        in.state.twitch.done = true;
+        in.state.twitch.rows = { { "g", "Game", "", nullptr, "game 1", true }, { "a", "Past videos", "", nullptr, "channel 1", true } };
+        in.Step();
+        for (const std::string& row : { "found0", "found1" })
+        {
+            const auto c = in.Click(row);
+            Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == (row == "found0" ? "game 1" : "channel 1"), "a click opens a list: " + row);
+            in.state.opened = true, in.state.inside.loading = true;
+            in.Step();
+            Expect(in.ui->Find("findback", x, y) && !in.ui->Find("found0", x, y), "inside, waiting, after a click");
+            in.state.inside = {}, in.state.inside.done = true;
+            in.state.inside.rows = { { "v1", "1:00", "", nullptr, "link-1" }, { "v2", "1:00", "", nullptr, "link-2" } };
+            in.Step();
+            Expect(in.ui->Find("found1", x, y), "its videos, after a click");
+            One(in.Click("findback"), UiCommand::LeaveInside, 0, "back by the mouse");
+            in.state.opened = false, in.state.inside = {};
+            in.Step();
+            Expect(in.ui->Find("found1", x, y), "the results again, after a click");
+        }
+    }
+    {
+        // rows that are clicked and then built anew: the end card's
+        Input in(gpu, AtEnd(true));
+        One(in.Click("more0"), UiCommand::PlayListed, 0, "a click on the channel's video");
+        in.state.more.rows.clear();
+        in.Step();
+        One(in.Click("minis0"), UiCommand::OpenRecent, 0, "a click on a recent file");
+        in.state.recent.clear();
+        in.Step();
+    }
+    {
+        // and the first page's
+        Input in(gpu, Home(true));
+        One(in.Click("rec0"), UiCommand::OpenRecent, 0, "a click on a recent card");
+        in.state.recent.erase(in.state.recent.begin());
+        in.Step();
+    }
+    {
         // Twitch's search: rows that play, rows that open a list, and back
         int x = 0, y = 0;
         UiState s = Home(false);

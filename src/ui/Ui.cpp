@@ -369,7 +369,9 @@ struct Ui::Impl : Rml::EventListener
                 now_.push_back(l.link);
             const std::vector<std::string> before = std::exchange(links[id], now_);
             const Rml::Element* focus = context->GetFocusElement();
-            const std::string had = focus && Within(focus, id) ? focus->GetId().substr(strlen(id)) : "";
+            while (focus && focus->GetId().empty()) // a click gives it to the words inside the row, which have no name
+                focus = focus->GetParentNode();
+            const std::string had = Within(focus, id) && focus->GetId().starts_with(id) ? focus->GetId().substr(strlen(id)) : "";
             const size_t row = had.empty() || had.find_first_not_of("0123456789") != std::string::npos ? before.size() : std::stoul(had);
             const bool keys = keyboard;
             Content(id, rml);

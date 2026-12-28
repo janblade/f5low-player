@@ -64,6 +64,8 @@ void Shipped()
     CHECK(local.ready("x", other).state == Readiness::Ready && you.ready("x", video).state == Readiness::Ready && twitch.ready("x", channel).state == Readiness::Ready);
     const Readiness none = player::TwitchSource(addOn, { nullptr, "" }).ready("x", "");
     CHECK(none.state == Readiness::CannotWork && !none.why.empty());
+    // what the window says then: Twitch links still play. As any link, with nobody signed in
+    CHECK(player::TwitchSource(addOn, { nullptr, "" }).ready("x", channel).state == Readiness::Ready);
     CHECK(!local.signIn.begin && !you.signIn.begin && twitch.signIn.begin);
 
     const std::atomic<bool> go { false };

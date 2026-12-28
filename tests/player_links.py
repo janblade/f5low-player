@@ -1,6 +1,7 @@
 # YouTube links in the window, driven as tests/player_run.py drives it: f5player_fake with its stand-in add-on and resolver
 # (tests/fake_youtube.cpp), posted messages to the test window only. No internet, no clipboard: paste reads clipboard.txt.
-#   python tests/player_links.py <work folder> home | flow | sites | source | failure | lost | cancel | secrets | shots <picture folder> [size..]
+#   python tests/player_links.py <work folder> <case> | shots <picture folder> [size..]
+# The cases: home flow sites source failure lost live cancel end search browser playlist twitch recents browse secrets.
 # "secrets" looks through everything the runs before it wrote in that work folder.
 import os, re, shutil, sys, time
 
@@ -52,6 +53,12 @@ class Run(Player):
         if not ok:
             check(False, "waited in vain for %r x%d; last events: %s" % (pattern, times, self.events()[-6:]))
         return ok
+
+    def drawn(self):
+        """The log is ahead of the window: an event is written before what it changed is drawn, and a key that comes in between
+        goes to what was there before. A picture is taken of a frame drawn after it was asked for: once it is there, so is the change."""
+        self.post(SHOT, then=0)
+        self.until("^shot$", self.count("^shot$") + 1)
 
     def keys(self, *codes, then=0.2):
         for code in codes:
@@ -184,8 +191,7 @@ def flow(work):
     check(p.count("^refused That is not a link") == 2, "any other :// text is refused")
     p.close()
 
-    recent = open(os.path.join(p.data, "recent.txt"), encoding="utf-8").read().splitlines()
-    entry = [r.split("\t") for r in recent if r.startswith(WATCH + "abcdefghij1")]
+    entry = [r.split("\t") for r in lines(p, "history.txt") if r.startswith(WATCH + "abcdefghij1")]
     check(len(entry) == 1 and entry[0][5] == "Fake film abcdefghij1" and float(entry[0][1]) > 58, "recent keeps the watch link, title and place: %s" % entry)
 
     # the command line, and the choice of quality is forgotten with the program
@@ -205,7 +211,7 @@ def flow(work):
     s.keys(*[TAB] * 9)
     s.keys(ENTER)
     s.until("add-on installed")
-    s.wait(0.5)  # the log is ahead of the window
+    s.drawn()
     check(not s.calls() and not s.count("^resolve"), "Update downloads and plays nothing")
     s.keys(TAB, ENTER)
     s.until("add-on remove")
@@ -224,6 +230,7 @@ def home(work):
     first = "&lt;b&gt; %s.webm"
     path = lambda name: os.path.join(films, name)
     recent = lambda: [r.split("\t")[0] for r in lines(p, "recent.txt")[1:]]
+    others = lambda: [r.split("\t")[0] for r in lines(p, "history.txt")[1:]]  # YouTube's and Twitch's have their own file
     opens = lambda: [re.match(r"open at ([\d.]+) (.*)$", e).groups() for e in p.events() if e.startswith("open at ")]
 
     p = Run(work, "home", installed=True)
@@ -241,7 +248,7 @@ def home(work):
     p.keys(ENTER, then=1)
     check(opens()[-1] == ("0.000000", first[:-5]), "the folder's first video by name plays: %s" % (opens()[-1],))
     p.keys(BACK, then=0.8)
-    check(recent() == [path(first), path("one.mkv"), WATCH + "abcdefghij1"], "all three are kept: %s" % recent())
+    check(recent() == [path(first), path("one.mkv")] and others() == [WATCH + "abcdefghij1"], "all three are kept: %s %s" % (recent(), others()))
     p.keys(ESC, then=0.3)
     p.other_tab()
     p.keys(DOWN, RIGHT, ENTER, then=1)  # the second card
@@ -249,14 +256,14 @@ def home(work):
     p.keys(BACK, then=0.8)
     p.ctrl("1")
     p.keys(DELETE, then=0.5)
-    check(recent() == [path(first), WATCH + "abcdefghij1"], "Delete removes the card in focus: %s" % recent())
+    check(recent() == [path(first)] and others() == [WATCH + "abcdefghij1"], "Delete removes the card in focus: %s %s" % (recent(), others()))
     p.keys(DOWN, ENTER, then=0.4)  # Clear this list
     p.keys(ESC, then=0.4)
-    check(len(recent()) == 2, "it asks first")
+    check(len(recent()) == 1, "it asks first")
     p.keys(ENTER, then=0.4)
     p.yes()
     p.wait(0.4)
-    check(recent() == [WATCH + "abcdefghij1"], "Clear takes Local's entries only: %s" % recent())
+    check(not recent() and others() == [WATCH + "abcdefghij1"], "Clear takes Local's entries only: %s %s" % (recent(), others()))
 
     p.ctrl("3")
     tabs = lambda: [l for l in lines(p, "settings.txt") if l.startswith("tabs=")]
@@ -270,7 +277,7 @@ def home(work):
     p.keys(ENTER)
     p.until("^link .*bbbbbbbbbb2$")
     p.until(r"^open at .*bbbbbbbbbb2")
-    p.wait(0.5)  # the log is ahead of the window
+    p.drawn()
     p.keys(BACK, then=0.5)
     p.ctrl("2")
     p.other_tab()  # YouTube, Browse
@@ -285,7 +292,7 @@ def home(work):
         return q, found
     p, found = place("home_again")
     check(found == [1, 1], "a restart: YouTube, Browse: %s" % found)
-    check(recent() == [WATCH + "bbbbbbbbbb2", WATCH + "abcdefghij1"], "the list as it was left: %s" % recent())
+    check(others() == [WATCH + "bbbbbbbbbb2", WATCH + "abcdefghij1"] and not recent(), "the list as it was left: %s %s" % (others(), recent()))
     p.ctrl("1")
     p.close()
     p, found = place("home_third")
@@ -365,8 +372,8 @@ def source(work):
     check(p.title() == '<button data-cmd="close">{{x}}</button> &', "its title is text, without what cannot be seen: " + p.title())
     p.keys(BACK, then=0.8)
     p.ctrl("1")
-    recent = lines(p, "recent.txt")[1:]
-    check(len(recent) == 1 and recent[0].startswith(SITE + "film\t"), "only what played is kept: %s" % recent)
+    recent = lines(p, "history.txt")[1:]
+    check(len(recent) == 1 and not lines(p, "recent.txt")[1:] and recent[0].startswith(SITE + "film\t"), "only what played is kept: %s" % recent)
     drop(p, SITE + "never")
     p.wait(0.5)
     start = time.time()
@@ -430,7 +437,7 @@ def lost(work):
     p.keys(ESC, then=1.5)
     check(p.title() == "F5Low Player" and len(p.opened()) == 3, "Cancel during the retry goes home")
     p.close()
-    recent = open(os.path.join(p.data, "recent.txt"), encoding="utf-8").read()
+    recent = open(os.path.join(p.data, "history.txt"), encoding="utf-8").read()
     check(WATCH + "twiceaaaaa1" in recent, "the place is kept")
 
 
@@ -458,7 +465,7 @@ def live(work):
     p.keys(SPACE, then=1)
     check(len(opens()) == 2 and " 0.0" in opens()[1] and p.calls() == ["livechan"], "after a long pause it goes on live, without asking again: %s" % opens())
     p.keys(BACK, then=1)
-    recent = open(os.path.join(p.data, "recent.txt"), encoding="utf-8").read()
+    recent = open(os.path.join(p.data, "history.txt"), encoding="utf-8").read()
     check("https://www.twitch.tv/livechan\t0\t0\t" in recent, "the recent list has the channel, without a place")
     p.close()
 
@@ -564,12 +571,15 @@ def end(work):
 def search(work):
     p = Run(work, "search")
     p.wait(1.5)
-    p.keys(ord("Y"))
-    p.type("HIDDENWORDS")
-    p.keys(ENTER, then=0.5)
-    check(not lines(p, "lists.txt") and not p.installed(), "a search without the add-on asks first")
-    p.yes()
+    p.keys(ord("Y"), then=1)
+    check(not p.count("add-on install") and not p.installed(), "without the add-on Home says so and downloads nothing by itself")
+    p.keys(ENTER)  # the pane's one button
     p.until("add-on installed")
+    p.drawn()
+    check(not lines(p, "lists.txt") and not p.calls(), "then nothing is asked for: there are no words yet")
+    p.keys(ord("Y"), then=0.3)
+    p.type("HIDDENWORDS")
+    p.keys(ENTER)
     p.until("^listed 8$")
     check(lines(p, "lists.txt") == ["sHIDDENWORDS"], "then searches: %s" % lines(p, "lists.txt"))
     p.keys(ord("Y"), then=0.2)
@@ -607,6 +617,15 @@ def search(work):
     p.keys(ENTER, then=0.5)
     p.keys(ESC, then=0.5)
     check(p.title() == "fake:fps=24" and not p.installed(), "Not now leaves the playing file alone: " + p.title())
+    p.keys(ord("Y"), then=0.3)
+    p.ctrl("A")
+    p.type("cats")
+    p.keys(ENTER, then=0.5)
+    check(not lines(p, "lists.txt") and not p.installed(), "beside a video a search without the add-on asks first")
+    p.yes()
+    p.until("add-on installed")
+    p.until("^listed 8$")
+    check(lines(p, "lists.txt") == ["scats"] and p.title() == "fake:fps=24", "then searches: %s" % lines(p, "lists.txt"))
     p.close()
 
 
@@ -708,11 +727,12 @@ def twitch(work):
     check(lines(p, "twitch.txt")[4:] == ["categories", "channels"], "one search: %s" % lines(p, "twitch.txt")[4:])
     p.keys(DOWN, DOWN, DOWN, DOWN, RIGHT)  # game, live, its past videos, the second channel's
     p.until("^twitch: 2 found$")
-    p.keys(LEFT, then=0.3)
+    p.keys(ESC, then=0.3)
     p.keys(ENTER)
     p.until("^twitch: 2 found$", times=2)
+    p.drawn()
     check(lines(p, "twitch.txt")[6:] == ["videos", "videos"], "opened, back to the same row, opened again: %s" % lines(p, "twitch.txt")[6:])
-    p.keys(DOWN, ENTER)
+    p.keys(RIGHT, ENTER)  # cards, beside each other
     p.until(r"^open at .*twitch\.tv/videos/9002 ")
     p.wait(0.5)
     p.keys(ord("Y"), then=0.3)
@@ -727,7 +747,11 @@ def twitch(work):
     p.wait(0.5)
     check(p.title() == "Fake film liverow2", "a live channel plays: " + p.title())
     p.close()
+    asked = lines(p, "pictures.txt")
+    check(sorted(set(asked)) == ["https://static-cdn.jtvnw.net/cf_vods/v1-320x180.jpg", "https://static-cdn.jtvnw.net/previews-ttv/live1-320x180.jpg"] and len(asked) == 2,
+          "pictures from Twitch's own server only, each once: %s" % asked)
     log = open(p.log, encoding="utf-8").read() + open(os.path.join(p.data, "log.txt"), encoding="utf-8").read()
+    check("jtvnw" not in log and "evil.example" not in log, "no picture's address is in the log")
     check("hidden_name" not in log and "ABCDEFGH" not in log and "Live Row" not in log and "HIDDENTITLE" not in log and "Hidden" not in log and "hidden g" not in log.lower(), "neither name, code, list, words nor what was found is in the log")
 
     p = Run(work, "twitch_again", clear=False, data="twitch")
@@ -758,6 +782,155 @@ def twitch(work):
     p.close()
 
 
+def recents(work):
+    """what was played of YouTube and Twitch: kept, continued, removed, cleared; and a file that means no good"""
+    entries = lambda: [r.split("\t") for r in lines(p, "history.txt")[1:]]
+    CHANNEL = "UCaaaaaaaaaaaaaaaaaaaaaa"
+    p = Run(work, "recents", installed=True)
+    p.wait(1.5)
+    drop(p, "https://www.twitch.tv/livechan")
+    p.until(r"^open at .*livechan ")
+    p.wait(0.5)
+    drop(p, "https://youtu.be/shortfilm01")
+    p.until(r"^open at .*shortfilm01 ")
+    p.until("^state ended")
+    p.wait(1)
+    drop(p, "https://youtu.be/abcdefghij1?t=5&feature=TRACKED")
+    p.until(r"^open at .*abcdefghij1 ")
+    p.wait(1)
+    p.keys(RIGHT, RIGHT, then=1)
+    p.keys(BACK, then=0.8)
+    p.close()
+    kept = entries()
+    check([e[0] for e in kept] == [WATCH + "abcdefghij1", WATCH + "shortfilm01", "https://www.twitch.tv/livechan"], "kept, the newest first, as the player writes a link: %s" % kept)
+    check(58 < float(kept[0][1]) < 75 and kept[0][2].startswith("600") and kept[0][5:8] == ["Fake film abcdefghij1", "Fake channel", CHANNEL], "its place, length, title and channel: %s" % kept[0])
+
+    p = Run(work, "recents_again", clear=False, data="recents")
+    asked = len(p.calls())
+    p.wait(1.5)
+    p.ctrl("3")
+    p.wait(0.5)
+    p.ctrl("2")
+    p.wait(1)
+    check(len(p.calls()) == asked and not p.count("^resolve|^link ") and not lines(p, "twitch.txt"), "showing them asks nobody")
+    p.keys(ENTER)
+    p.until(r"^open at .*abcdefghij1 ")
+    check(58 < p.opened()[-1][0] < 75, "it goes on where it was: %s" % p.opened())
+    p.wait(1)
+    p.keys(BACK, then=0.8)
+    p.ctrl("2")
+    p.keys(DELETE, then=0.5)
+    check([e[0] for e in entries()] == [WATCH + "shortfilm01", "https://www.twitch.tv/livechan"], "Delete removes the card in focus: %s" % entries())
+    p.keys(DOWN, ENTER, then=0.4)  # Clear this list
+    p.keys(ESC, then=0.4)
+    check(len(entries()) == 2, "it asks first")
+    p.keys(ENTER, then=0.4)
+    p.yes()
+    p.wait(0.4)
+    check([e[0] for e in entries()] == ["https://www.twitch.tv/livechan"], "Clear takes YouTube's only: %s" % entries())
+    p.close()
+
+    good = WATCH + "goodfilm001\t100\t600\t\t\tA good one\tFake channel\t" + CHANNEL
+    bad = ["", "\t\t\t\t", "BADLINE", WATCH + "badfilmaaa1\tnan\t600\t\t\tBADTITLE", WATCH + "badfilmaaa2\t-5\t600\t\t\tBADTITLE", WATCH + "badfilmaaa3&list=x\t5\t600\t\t\tBADTITLE",
+           "http://www.youtube.com/watch?v=badfilmaaa4\t5\t600\t\t\tBADTITLE", "https://rr1---sn-x.googlevideo.example/videoplayback?sig=BADKEY\t5\t600\t\t\tBADTITLE",
+           "C:\\BADFILE.mkv\t5\t600\t\t\tBADTITLE", "javascript:BADTITLE\t0\t0\t\t", "https://evil.example/BADTITLE\t5\t600\t\t", "https://www.twitch.tv/../BADTITLE\t0\t0\t\t",
+           WATCH + "badfilmaaa5" + "A" * 40000 + "\t5\t600\t\t\tBADTITLE"]
+    odd = "https://www.twitch.tv/oddchannel\t0\t0\t\t..\\..\\BADFILE.thumb\t<button id=\"evil\" data-cmd=\"close\">{{x}}</button>\u202e\x07" + "B" * 5000 + "\tx\tUC\"><b>"
+    def hostile(name, content):
+        q = Run(work, name, clear=True, installed=True)  # makes the folder; its file comes with the next start
+        q.close()
+        open(os.path.join(q.data, "history.txt"), "wb").write(content)
+        return Run(work, name, clear=False, installed=True)
+    p = hostile("recents_hostile", ("F5Low history 1\n" + "\n".join(bad + [good, odd] + [good.replace("goodfilm001", "film%07d" % k) for k in range(3000)])).encode("utf-8") + b"\n\xff\xfe\x00\x80")
+    p.wait(1.5)
+    p.ctrl("3")
+    p.wait(0.5)
+    p.ctrl("2")
+    p.wait(0.5)
+    p.keys(ENTER)
+    p.until(r"^open at .*goodfilm001 ")
+    check(95 < p.opened()[-1][0] < 105, "what is right in it is used: %s" % p.opened())
+    p.wait(0.5)
+    p.keys(BACK, then=0.8)
+    p.close()
+    kept, text = entries(), open(os.path.join(p.data, "history.txt"), encoding="utf-8").read()
+    check(len([e for e in kept if e[0].startswith(WATCH)]) == 12 and len(kept) == 13 and "badfilm" not in text and not re.search("BAD", text), "the rest is gone, twelve of a source stay: %d" % len(kept))
+    check(max(len(l) for l in text.splitlines()) < 4000 and "\u202e" not in text and "\x07" not in text, "and no text is long or holds what cannot be seen")
+    log = open(p.log, encoding="utf-8").read() + open(os.path.join(p.data, "log.txt"), encoding="utf-8").read()
+    check("BAD" not in log and "A good one" not in log and "history" not in log and "evil" not in log, "nothing of it is in the log")
+    for name, content in (("recents_binary", bytes(range(256)) * 9000), ("recents_empty", b""), ("recents_other", b"F5Low history 99\n" + good.encode() + b"\n")):
+        p = hostile(name, content)
+        p.wait(1)
+        p.ctrl("2")
+        p.keys(ENTER, then=0.5)
+        check(p.process.poll() is None and not p.count("^open at|^resolve"), "a file that is none of ours: an empty list, " + name)
+        p.close()
+
+
+def browse(work):
+    """YouTube's Browse on Home: nobody is asked for anything before the user acts, and a channel costs one request"""
+    CHANNEL = "UCaaaaaaaaaaaaaaaaaaaaaa"
+    p = Run(work, "browse", installed=True)
+    p.close()
+    with open(os.path.join(p.data, "history.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("F5Low history 1\n")
+        for film, name, channel in (("aaaaaaaaaa1", "HIDDENCHANNEL", CHANNEL), ("aaaaaaaaaa2", "HIDDENCHANNEL", CHANNEL), ("aaaaaaaaaa3", "No list", "UCnolistaaaaaaaaaaaaaaaa")):
+            f.write("%s%s\t10\t600\t\t\tHIDDENTITLE\t%s\t%s\n" % (WATCH, film, name, channel))
+    p = Run(work, "browse", clear=False, installed=True)
+    p.wait(1.5)
+    nothing = lambda: not lines(p, "lists.txt") and not lines(p, "pictures.txt") and not p.calls() and not lines(p, "twitch.txt") and not lines(p, "browser.txt")
+    p.ctrl("2")
+    p.wait(0.5)
+    p.other_tab()  # Browse
+    p.wait(1.5)
+    check(nothing(), "YouTube's Recents and Browse ask nobody")
+    p.ctrl("3")
+    p.wait(0.5)
+    p.ctrl("2")
+    p.keys(ord("Y"), then=0.3)
+    p.type("words")
+    p.wait(1)
+    check(nothing(), "nor do Twitch's side and typing")
+    p.ctrl("A")
+    p.keys(BACK, DOWN, ENTER)  # the first channel
+    p.until("^listed 8$")
+    p.wait(0.5)
+    check(lines(p, "lists.txt") == ["c" + CHANNEL], "a channel costs one request, and two videos make one channel: %s" % lines(p, "lists.txt"))
+    asked = lines(p, "pictures.txt")
+    check(len(asked) == 8 and len(set(asked)) == 8 and all(a.startswith(WATCH) for a in asked), "and its rows' pictures, once each: %d" % len(asked))
+    p.keys(ESC, then=0.5)
+    p.keys(ENTER, then=1.5)  # the same channel has the focus again
+    check(lines(p, "lists.txt") == ["c" + CHANNEL] and len(lines(p, "pictures.txt")) == 8, "opened again: from memory: %s" % lines(p, "lists.txt"))
+    p.keys(ESC, then=0.5)
+    p.keys(RIGHT, ENTER)
+    p.until("^listed 0: YouTube did not answer")
+    p.wait(2)
+    check(len(lines(p, "lists.txt")) == 2, "a failed list is not asked for again by itself")
+    p.keys(TAB, ENTER)  # Try again
+    p.until("^listed 0: YouTube did not answer", 2)
+    check(len(lines(p, "lists.txt")) == 3, "Try again asks once: %s" % lines(p, "lists.txt"))
+    p.keys(ord("Y"), then=0.5)  # out of the list, to the field
+    p.type("cats")
+    p.keys(ENTER)
+    p.until("^listed 8$", 2)  # the list from memory is not in the log
+    p.drawn()
+    p.keys(DOWN, ENTER)
+    p.until(r"^open at .*rowaaaaaaa1 ")
+    check(lines(p, "lists.txt")[3:] == ["scats"], "a search is one request and its first card plays: %s" % lines(p, "lists.txt")[3:])
+    p.close()
+    log = open(p.log, encoding="utf-8").read() + open(os.path.join(p.data, "log.txt"), encoding="utf-8").read()
+    check("HIDDEN" not in log and "cats" not in log and CHANNEL not in log, "neither names, words nor channels are in the log")
+
+    p = Run(work, "browse_link", installed=True)
+    p.wait(1.5)
+    p.ctrl("2")
+    p.type("youtu.be/abcdefghij1")
+    p.keys(ENTER)
+    p.until(r"^open at .*abcdefghij1 ")
+    check(not lines(p, "lists.txt"), "a link in the field plays, it is not searched for")
+    p.close()
+
+
 def secrets(work):
     """the stand-in's stream addresses hold "googlevideo" and SECRET: neither may be in anything the player wrote"""
     files, found = 0, []
@@ -770,7 +943,7 @@ def secrets(work):
             if b"googlevideo" in data or b"SECRET" in data or "googlevideo".encode("utf-16-le") in data:
                 found.append(os.path.join(folder, name))
     logs = [f for f in os.listdir(work) if f.endswith(".log")]
-    check(len(logs) >= 8 and os.path.exists(os.path.join(work, "data_lost", "recent.txt")), "the runs before this one are there (%d logs)" % len(logs))
+    check(len(logs) >= 8 and os.path.exists(os.path.join(work, "data_lost", "history.txt")), "the runs before this one are there (%d logs)" % len(logs))
     check(not found, "no stream address in %d files: %s" % (files, found))
 
 

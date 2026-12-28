@@ -2,6 +2,7 @@
 // with files beside the add-on folder, that is in the test's data folder:
 //   fail-install   the next download fails (the file is taken away)      slow-install   a download takes a minute
 //   lists.txt, browser.txt   written: the lists asked for, the addresses opened in the browser      picture.jpg  the rows' picture
+//   pictures.txt   written: the pictures asked for (a video's link, or the address a source named)
 //   twitch-no      the sign-in is refused on Twitch's page               twitch.txt     written: what Twitch was asked
 //   clipboard.txt  what Ctrl+V pastes                                    calls.txt      written: one line a resolve
 // The video's id says the rest: short.. is 3 s long, shortnolist.. has a channel without a list; slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
@@ -138,8 +139,9 @@ std::vector<youtube::Found> List(const fs::path& folder, const std::string& key,
     return found;
 }
 
-std::string Picture(const std::string&, const std::atomic<bool>&)
+std::string Picture(const std::string& link, const std::atomic<bool>&)
 {
+    std::ofstream(data / L"pictures.txt", std::ios::app) << link << '\n';
     std::ifstream in(data / L"picture.jpg", std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
@@ -180,8 +182,8 @@ twitch::Answer Twitch(const twitch::Request& r, const char*, const std::atomic<b
     if (what.starts_with("channels"))
         return { 200, R"({"data":[{"id":"501","broadcaster_login":"hidden_one","display_name":"Hidden One","is_live":true,"title":"HIDDENTITLE"},{"id":"502","broadcaster_login":"hidden_two","display_name":"Hidden Two","is_live":false,"title":""}]})" };
     if (what.starts_with("videos"))
-        return { 200, R"({"data":[{"id":"9001","title":"HIDDENTITLE one","user_name":"Hidden Two","created_at":"2026-12-20T10:00:00Z","duration":"1h2m3s"},{"id":"9002","title":"HIDDENTITLE two","user_name":"Hidden Two","created_at":"2026-12-19T10:00:00Z","duration":"3m1s"}]})" };
-    return { 200, R"({"data":[{"user_login":"liverow1","user_name":"Live Row One","title":"building a boat"},{"user_login":"liverow2","user_name":"<b>Two</b>","title":"{{x}}"}]})" };
+        return { 200, R"({"data":[{"id":"9001","title":"HIDDENTITLE one","user_name":"Hidden Two","created_at":"2026-12-20T10:00:00Z","duration":"1h2m3s","thumbnail_url":"https://static-cdn.jtvnw.net/cf_vods/v1-%{width}x%{height}.jpg"},{"id":"9002","title":"HIDDENTITLE two","user_name":"Hidden Two","created_at":"2026-12-19T10:00:00Z","duration":"3m1s"}]})" };
+    return { 200, R"({"data":[{"user_login":"liverow1","user_name":"Live Row One","title":"building a boat","thumbnail_url":"https://static-cdn.jtvnw.net/previews-ttv/live1-{width}x{height}.jpg"},{"user_login":"liverow2","user_name":"<b>Two</b>","title":"{{x}}","thumbnail_url":"https://evil.example/live2-{width}x{height}.jpg"}]})" };
 }
 } // namespace
 

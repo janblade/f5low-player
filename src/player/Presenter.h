@@ -186,6 +186,7 @@ class Presenter
     int _tab = player::TabRecents;     // Home's; the settings hold what the user picked last
     std::vector<std::string> _folders; // videos were opened from
     std::string _folder;               // the open one
+    player::LinkBackend _backend;
     player::Folders _look;
     bool _foldersShow = false;
     std::string _fill;                 // for the link box
@@ -220,7 +221,6 @@ class Presenter
     double _screenHz = 60;
     uint32_t _screenWidth = 0, _screenHeight = 0;
 
-    player::LinkBackend _backend;
     std::filesystem::path _addOnFolder;
     std::unique_ptr<player::Links> _links;
     youtube::Decodes _decodes;

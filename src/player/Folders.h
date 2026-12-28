@@ -1,5 +1,7 @@
 #pragma once
 // The videos in a folder: file names only, read away from the presenter's thread, as a drive may be slow or gone.
+#include "Source.h"
+
 #include <map>
 #include <memory>
 #include <string>
@@ -23,11 +25,11 @@ struct FolderVideos
 // files of any kind are looked at.
 FolderVideos VideosIn(const std::wstring& folder, size_t limit = 20000);
 
-// For one thread. Each folder is read by a thread of its own, left behind if the player ends first.
+// Local's pages for the window. For one thread. Each folder is read by a thread of its own, left behind if the player ends first.
 class Folders
 {
   public:
-    Folders();
+    explicit Folders(Source local);
     void Look(const std::wstring& folder); // again; what was found before stays until the answer
     bool Take();                           // true: something new since the last time
     const FolderVideos* Found(const std::wstring& folder) const; // null: not known yet

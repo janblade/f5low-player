@@ -4,6 +4,7 @@
 #include "made_up_source.h"
 #include "player/Account.h"
 #include "player/Links.h"
+#include "player/Sources.h"
 
 namespace
 {
@@ -33,6 +34,54 @@ void Claims()
     CHECK(player::ClaimedBy(sources, Site + "film")->id == made_up::Id && player::ClaimedBy(sources, "D:\\made-up.example\\film.mkv")->id == player::SourceLocal);
     CHECK(player::ClaimedBy(sources, "https://made-up.example.evil.org/x")->id == player::SourceLocal);
     CHECK(player::ById(sources, made_up::Id)->name == "Made-up" && !player::ById(sources, player::SourceCrunchyroll));
+}
+
+// The three the player comes with: what is whose, and what each needs before it is asked
+void Shipped()
+{
+    using player::Readiness;
+    static bool installed;
+    installed = false;
+    const player::AddOnCalls addOn { [](const std::filesystem::path&) { return youtube::AddOn { .installed = installed }; },
+                                     [](const std::filesystem::path&, const std::string& link, const youtube::Decodes&, const std::atomic<bool>&) {
+                                         youtube::Video v;
+                                         v.link = link;
+                                         return v;
+                                     },
+                                     [](const std::filesystem::path&, const std::string& key, const std::atomic<bool>&) {
+                                         return std::vector<youtube::Found> { { youtube::WatchLink("abcdefghij1"), key, "c", 5, false } };
+                                     } };
+    const std::vector<player::Source> sources { player::LocalSource(addOn), player::YouTubeSource(addOn), player::TwitchSource(addOn, { nullptr, "us" }) };
+    const player::Source &local = sources[0], &you = sources[1], &twitch = sources[2];
+    const std::string file = "D:\\Videos\\youtube.com.mkv", other = "https://example.org/v/1", direct = "https://example.org/v.mp4";
+    const std::string video = "https://www.youtube.com/watch?v=abcdefghij1", channel = "https://www.twitch.tv/some_name";
+    for (const auto& [link, id] : { std::pair(file, player::SourceLocal), { other, player::SourceLocal }, { video, player::SourceYouTube }, { channel, player::SourceTwitch }, { "https://clips.twitch.tv/abcd", player::SourceTwitch } })
+        CHECK(player::ClaimedBy(sources, link)->id == id);
+    CHECK(local.ready("x", file).state == Readiness::Ready && local.ready("x", direct).state == Readiness::Ready && local.ready("x", other).state == Readiness::NeedsAddOn);
+    CHECK(you.ready("x", video).state == Readiness::NeedsAddOn && you.ready("x", "scats").state == Readiness::NeedsAddOn);
+    CHECK(twitch.ready("x", channel).state == Readiness::NeedsAddOn && twitch.ready("x", "").state == Readiness::NeedsSignIn);
+    installed = true;
+    CHECK(local.ready("x", other).state == Readiness::Ready && you.ready("x", video).state == Readiness::Ready && twitch.ready("x", channel).state == Readiness::Ready);
+    const Readiness none = player::TwitchSource(addOn, { nullptr, "" }).ready("x", "");
+    CHECK(none.state == Readiness::CannotWork && !none.why.empty());
+    CHECK(!local.signIn.begin && !you.signIn.begin && twitch.signIn.begin);
+
+    const std::atomic<bool> go { false };
+    const player::Resolved played = local.resolve("x", file, {}, go);
+    CHECK(played.video.qualities.size() == 1 && played.video.qualities[0].source.video == file && !played.video.qualities[0].source.network);
+    CHECK(local.resolve("x", other, {}, go).video.link == other);
+    const std::vector<player::Row> found = you.open("x", "scats", {}, go);
+    CHECK(found.size() == 1 && found[0].id == video && found[0].picture == video && found[0].title == "scats" && found[0].detail == "c" && !found[0].opens);
+    bool wants = false;
+    try
+    {
+        twitch.open("x", "", {}, go);
+    }
+    catch (const player::NeedsSignIn&)
+    {
+        wants = true;
+    }
+    CHECK(wants);
 }
 
 void Texts()
@@ -162,6 +211,7 @@ void Signing()
 int main()
 {
     Claims();
+    Shipped();
     Texts();
     Pages();
     Playing();

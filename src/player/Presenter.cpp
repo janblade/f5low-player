@@ -118,7 +118,7 @@ std::string FileName(const std::string& file)
 
 Presenter::Presenter(HWND window, const Options& options, const player::Settings& settings)
     : _window(window), _options(options), _settings(settings), _wake(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
-      _backend(player::Backend())
+      _backend(player::Backend()), _look(*player::ById(_backend.sources, player::SourceLocal))
 {
     _thread = std::thread([this] { Run(); });
 }
@@ -305,7 +305,8 @@ void Presenter::OpenFile(const std::string& file)
             at = player::ResumeAt(r.position, r.duration);
     Event("open at " + std::to_string(at) + " " + FileName(file)); // no folders: the log may be shown to others
     _subs = std::make_unique<SubtitleFeed>(file);
-    Start({ file }, at);
+    const std::atomic<bool> never { false };
+    Start(player::ById(_backend.sources, player::SourceLocal)->resolve({}, file, _decodes, never).video.qualities.front().source, at);
     PostMessageW(_window, WM_PLAYER_TITLE, 0, reinterpret_cast<LPARAM>(new std::wstring(Wide(FileName(file)))));
 }
 

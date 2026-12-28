@@ -3,6 +3,7 @@
 #include "player/Drop.h"
 #include "player/Folders.h"
 #include "player/Links.h"
+#include "player/Sources.h"
 #include "player/Logic.h"
 
 #include <shlobj.h>
@@ -345,7 +346,7 @@ void FolderFiles()
     CHECK(PlainName("\xC4\x85 \xE2\x80\x93 <b>.mkv") == "\xC4\x85 \xE2\x80\x93 <b>.mkv" && PlainName("\xE2").size() == 1);
 
     // the worker gives the same answer
-    Folders worker;
+    Folders worker(LocalSource({}));
     const std::wstring path = folder.wstring();
     worker.Look(path);
     bool news = false;

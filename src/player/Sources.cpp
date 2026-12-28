@@ -1,5 +1,8 @@
 #include "Sources.h"
+#include "Folders.h"
 #include "ui/Text.h"
+
+#include <winrt/base.h>
 
 namespace player
 {
@@ -47,6 +50,35 @@ Row Of(const twitch::Entry& e, bool ofGame) // ofGame: from the list of a game's
     return { .id = e.link, .title = e.name, .detail = detail };
 }
 } // namespace
+
+Source LocalSource(const AddOnCalls& addOn)
+{
+    Source s;
+    s.id = SourceLocal;
+    s.name = text::SourceNames[s.id];
+    s.claims = [](const std::string&) { return true; };
+    ByAddOn(s, addOn);
+    const auto isLink = [](const std::string& id) { return id.find("://") != std::string::npos; };
+    s.ready = [isLink, link = s.ready](const std::filesystem::path& folder, const std::string& id) { return isLink(id) ? link(folder, id) : Readiness {}; };
+    s.resolve = [isLink, link = s.resolve](const std::filesystem::path& folder, const std::string& id, const youtube::Decodes& gpu, const std::atomic<bool>& cancel) {
+        if (isLink(id))
+            return link(folder, id, gpu, cancel);
+        Resolved file;
+        file.video.link = id;
+        file.video.qualities.push_back({ .source = { id } });
+        return file;
+    };
+    s.open = [](const std::filesystem::path&, const std::string& id, const Key&, const std::atomic<bool>&) {
+        const FolderVideos found = VideosIn(std::wstring(winrt::to_hstring(id)));
+        if (!found.read)
+            throw std::runtime_error(text::FolderGone);
+        std::vector<Row> rows;
+        for (const std::wstring& name : found.names)
+            rows.push_back({ .id = id + (id.ends_with('\\') ? "" : "\\") + winrt::to_string(name), .title = winrt::to_string(name) });
+        return rows;
+    };
+    return s;
+}
 
 Source YouTubeSource(const AddOnCalls& addOn)
 {

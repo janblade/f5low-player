@@ -63,6 +63,6 @@ LinkBackend Backend()
 {
     const AddOnCalls addOn { youtube::State, youtube::Resolve, List };
     return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, List, youtube::FetchPicture, Browser, CopyCount, Clipboard, Copy,
-             { YouTubeSource(addOn), TwitchSource(addOn, { twitch::Http, twitch::ClientId }) } };
+             { LocalSource(addOn), YouTubeSource(addOn), TwitchSource(addOn, { twitch::Http, twitch::ClientId }) } };
 }
 } // namespace player

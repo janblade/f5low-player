@@ -1,6 +1,7 @@
 #include "Folders.h"
 
 #include <windows.h>
+#include <winrt/base.h>
 
 #include <algorithm>
 #include <mutex>
@@ -74,12 +75,13 @@ FolderVideos VideosIn(const std::wstring& folder, size_t limit)
 
 struct Folders::Shared
 {
+    Source local;
     std::mutex m;
     std::set<std::wstring> reading;
     std::map<std::wstring, FolderVideos> done;
 };
 
-Folders::Folders() : _s(std::make_shared<Shared>()) {}
+Folders::Folders(Source local) : _s(std::make_shared<Shared>(std::move(local))) {}
 
 void Folders::Look(const std::wstring& folder)
 {
@@ -89,7 +91,17 @@ void Folders::Look(const std::wstring& folder)
             return;
     }
     std::thread([s = _s, folder] {
-        FolderVideos found = VideosIn(folder);
+        FolderVideos found;
+        try
+        {
+            const std::atomic<bool> never { false };
+            for (const Row& r : s->local.open({}, winrt::to_string(folder), {}, never))
+                found.names.emplace_back(winrt::to_hstring(r.title)); // the window shows it by PlainName
+            found.read = true;
+        }
+        catch (const std::exception&)
+        {
+        }
         std::lock_guard lock(s->m);
         s->reading.erase(folder);
         s->done[folder] = std::move(found);

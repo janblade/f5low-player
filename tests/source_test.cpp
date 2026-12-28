@@ -36,7 +36,7 @@ void Claims()
     CHECK(player::ById(sources, made_up::Id)->name == "Made-up" && !player::ById(sources, player::SourceCrunchyroll));
 }
 
-// The three the player comes with: what is whose, and what each needs before it is asked
+// The four the player comes with: what is whose, and what each needs before it is asked
 void Shipped()
 {
     using player::Readiness;
@@ -51,11 +51,11 @@ void Shipped()
                                      [](const std::filesystem::path&, const std::string& key, const std::atomic<bool>&) {
                                          return std::vector<youtube::Found> { { youtube::WatchLink("abcdefghij1"), key, "c", 5, false } };
                                      } };
-    const std::vector<player::Source> sources { player::LocalSource(addOn), player::YouTubeSource(addOn), player::TwitchSource(addOn, { nullptr, "us" }) };
+    const std::vector<player::Source> sources { player::LocalSource(addOn), player::YouTubeSource(addOn), player::TwitchSource(addOn, { nullptr, "us" }), player::CrunchyrollSource({}, nullptr) };
     const player::Source &local = sources[0], &you = sources[1], &twitch = sources[2];
     const std::string file = "D:\\Videos\\youtube.com.mkv", other = "https://example.org/v/1", direct = "https://example.org/v.mp4";
     const std::string video = "https://www.youtube.com/watch?v=abcdefghij1", channel = "https://www.twitch.tv/some_name";
-    for (const auto& [link, id] : { std::pair(file, player::SourceLocal), { other, player::SourceLocal }, { video, player::SourceYouTube }, { channel, player::SourceTwitch }, { "https://clips.twitch.tv/abcd", player::SourceTwitch } })
+    for (const auto& [link, id] : { std::pair(file, player::SourceLocal), { other, player::SourceLocal }, { video, player::SourceYouTube }, { channel, player::SourceTwitch }, { "https://clips.twitch.tv/abcd", player::SourceTwitch }, { "https://www.crunchyroll.com/watch/GEP1", player::SourceCrunchyroll }, { "https://www.crunchyroll.com.evil.org/watch/GEP1", player::SourceLocal } })
         CHECK(player::ClaimedBy(sources, link)->id == id);
     CHECK(local.ready("x", file).state == Readiness::Ready && local.ready("x", direct).state == Readiness::Ready && local.ready("x", other).state == Readiness::NeedsAddOn);
     CHECK(you.ready("x", video).state == Readiness::NeedsAddOn && you.ready("x", "scats").state == Readiness::NeedsAddOn);
@@ -66,6 +66,8 @@ void Shipped()
     CHECK(none.state == Readiness::CannotWork && !none.why.empty());
     // what the window says then: Twitch links still play. As any link, with nobody signed in
     CHECK(player::TwitchSource(addOn, { nullptr, "" }).ready("x", channel).state == Readiness::Ready);
+    const Readiness file4 = sources[3].ready("x", ""); // no registration in no folder
+    CHECK(file4.state == Readiness::CannotWork && !file4.why.empty());
     CHECK(!local.signIn.begin && !you.signIn.begin && twitch.signIn.begin);
 
     const std::atomic<bool> go { false };
@@ -94,6 +96,24 @@ void Texts()
 {
     CHECK(player::CleanTitle(made_up::Hostile) == Shown && player::CleanTitle(Shown) == Shown);
     CHECK(player::CleanTitle(std::string(100000, 'x')).size() == 200 && player::CleanTitle("\xC3").size() < 4);
+}
+
+// What only a page about one show has, and how far a video was watched
+void About()
+{
+    const player::Source source = made_up::Source();
+    const auto page = [&](const std::string& picture) {
+        return player::Checked(source, player::Page { .line = made_up::Hostile + std::string(100000, 'x'), .text = made_up::Hostile + std::string(100000, 'x'), .picture = picture,
+                                                      .sections = { { .as = player::AsTallGrid }, { .as = player::AsTallGrid + 1 } } });
+    };
+    const player::Page good = page("https://pictures.made-up.example/a.jpg");
+    CHECK(good.About() && good.line.starts_with(Shown) && good.line.size() <= 300 && good.text.starts_with(Shown) && good.text.size() > 300 && good.text.size() <= 600);
+    CHECK(good.picture == "https://pictures.made-up.example/a.jpg" && page("https://evil.example/a.jpg").picture.empty() && page("file:///C:/a.jpg").picture.empty());
+    CHECK(good.sections[0].as == player::AsTallGrid && good.sections[1].as == player::AsList);
+    CHECK(!player::Page {}.About());
+    const double inf = std::numeric_limits<double>::infinity(), nan = std::numeric_limits<double>::quiet_NaN();
+    for (const auto& [said, kept] : { std::pair(0.25, 0.25), { 0.0, 0.0 }, { 7.0, 1.0 }, { inf, 1.0 }, { -3.0, -1.0 }, { -inf, -1.0 }, { nan, -1.0 } })
+        CHECK(player::Checked(source, std::vector<player::Row> { { .id = Site + "film", .watched = said } })[0].watched == kept);
 }
 
 void Pages()
@@ -234,6 +254,7 @@ int main()
     Claims();
     Shipped();
     Texts();
+    About();
     Pages();
     Playing();
     Signing();

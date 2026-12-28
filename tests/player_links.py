@@ -1,7 +1,7 @@
 # YouTube links in the window, driven as tests/player_run.py drives it: f5player_fake with its stand-in add-on and resolver
 # (tests/fake_youtube.cpp), posted messages to the test window only. No internet, no clipboard: paste reads clipboard.txt.
 #   python tests/player_links.py <work folder> <case> | shots <picture folder> [size..]
-# The cases: home flow sites source failure lost live cancel end search browser playlist twitch recents browse secrets.
+# The cases: home flow sites source failure lost live cancel end search browser playlist twitch crunchyroll recents browse secrets.
 # "secrets" looks through everything the runs before it wrote in that work folder.
 import os, re, shutil, sys, time
 
@@ -781,6 +781,151 @@ def twitch(work):
     p.keys(ESC, then=0.5)
     p.keys(ord("Y"), then=0.3)
     check(not os.path.exists(os.path.join(p.data, "twitch.key")) and p.process.poll() is None, "a No on Twitch connects nothing")
+    p.close()
+
+
+def crunchyroll(work):
+    """the sign-in, the account's own list, the front page, a show, the search, and an episode: the card, and nobody is asked"""
+    asked = lambda: lines(p, "crunchyroll.txt")
+    def registered(name, *marks, clear=True):
+        if clear:
+            q = Run(work, name, installed=True)  # makes the folder; its file comes with the next start
+            q.close()
+            with open(os.path.join(q.data, "crunchyroll.client"), "w", newline="\n") as f:
+                f.write("made-up-id\nmade-up-secret\n")
+        return Run(work, name, clear=False, installed=True, marks=marks)
+    def written(name):  # everything this run wrote, but the test's own file and the stand-in's notes
+        text = open(p.log, encoding="utf-8").read()
+        for folder, _, names in os.walk(p.data):
+            for n in names:
+                if n not in ("crunchyroll.client", "crunchyroll.txt", "browser.txt", "copied.txt", "pictures.txt"):
+                    text += open(os.path.join(folder, n), "rb").read().decode("latin-1").replace("\0", "")
+        return text
+    def silent(what):
+        found = [w for w in ("hidden_mail", "example.org", "hidden_name", "HIDDENTITLE", "SECRET", "CRUNCH", "made-up-", "acct-hidden", "GEP", "GSHOW", "poster.jpg", "evil.example", "lantern") if w in written(what)]
+        check(not found, "no key, name, e-mail, code, word, id or address in what the player wrote: %s %s" % (what, found))
+
+    p = Run(work, "crunchyroll_none", installed=True)
+    p.wait(1.5)
+    p.ctrl("4")
+    p.keys(ENTER, TAB, ENTER, then=1)
+    p.ctrl("1")
+    check(not asked() and not lines(p, "browser.txt") and p.process.poll() is None, "without a registration there is nothing to press")
+    p.close()
+
+    p = registered("crunchyroll")
+    p.wait(1.5)
+    p.ctrl("4")
+    p.wait(1)
+    check(not asked(), "nobody asks Crunchyroll before the user signs in")
+    p.keys(ENTER, then=1.5)
+    check(asked() == ["code"] and not lines(p, "browser.txt"), "a code, and no page opens by itself: %s" % asked())
+    p.keys(TAB, ENTER, TAB, ENTER, then=0.5)
+    pages = lines(p, "browser.txt")
+    check(len(pages) == 1 and pages[0].startswith("https://www.crunchyroll.com/activate") and "evil" not in pages[0] and lines(p, "copied.txt") == ["CRUNCH"],
+          "Crunchyroll's own page in the browser whatever the answer names, the code copied: %s" % pages)
+    p.until("^crunchyroll: 3 listed$", timeout=15)
+    p.drawn()
+    check(asked() == ["code", "token", "me", "profile", "history", "home_feed", "watchlist"] and p.count("^crunchyroll: 2 found$") == 1, "connected, its lists once each: %s" % asked())
+    unasked = lambda n: len(asked()) == n and len(lines(p, "browser.txt")) == 1 and not p.calls() and not p.count("^open at")
+    p.keys(DOWN, DOWN, ENTER)  # Browse: the field, the first show
+    p.until("^crunchyroll: 2 found$", times=2)
+    p.drawn()
+    check(asked()[7:] == ["GSHOW1", "episodes"], "a show and its season: %s" % asked()[7:])
+    p.keys(DOWN, ENTER)  # its second episode
+    p.until("^cannot play: Playing Crunchyroll episodes is not set up yet")
+    p.wait(0.5)
+    check(unasked(9), "an episode: the card, and nobody is asked: %s" % asked()[9:])
+    p.keys(ESC, then=0.5)
+    p.keys(ESC, then=0.5)
+    p.other_tab()  # Recents
+    p.keys(DOWN, ENTER)
+    p.until("^cannot play: Playing Crunchyroll", times=2)
+    p.wait(0.5)
+    check(unasked(9), "nor does one of Recents: %s" % asked()[9:])
+    p.keys(ESC, then=0.5)
+    p.keys(DELETE, then=0.3)
+    p.other_tab()
+    p.keys(DOWN, then=0.3)
+    p.type("lantern")
+    p.keys(ENTER)
+    p.until("^crunchyroll: 1 found$")
+    p.drawn()
+    check(asked()[9:] == ["search"], "one search is one request: %s" % asked()[9:])
+    p.close()
+    check(not lines(p, "history.txt")[1:], "nothing of it is in the player's own Recents")
+    key = open(os.path.join(p.data, "crunchyroll.key"), "rb").read()
+    check(b"SECRET" not in key and b"hidden" not in key and "SECRET".encode("utf-16-le") not in key and len(key) < 16384, "the key is kept encrypted, %d bytes" % len(key))
+    pictures = lines(p, "pictures.txt")
+    check(pictures and all(a.startswith("https://static.crunchyroll.com/") for a in pictures) and len(pictures) == len(set(pictures)), "pictures from its own server only, each once: %d" % len(pictures))
+    silent("crunchyroll")
+
+    p = registered("crunchyroll", clear=False)
+    p.wait(1.5)
+    before = len(asked())
+    check(asked()[-1] == "search", "the next start asks nothing")
+    p.close()
+
+    p = registered("crunchyroll", "crunchyroll-old", clear=False)  # the kept key ran out
+    p.wait(1.5)
+    p.ctrl("4")
+    p.until("^crunchyroll: 3 listed$")
+    check(asked()[before:before + 3] == ["me", "token", "me"] and asked()[before:].count("token") == 1, "a key that ran out is renewed once: %s" % asked()[before:])
+    p.close()
+
+    os.remove(os.path.join(p.data, "crunchyroll-old"))
+    silent("crunchyroll renewed")
+
+    open(os.path.join(p.data, "crunchyroll-old"), "w").close()
+    p = registered("crunchyroll", "crunchyroll-ended", clear=False)
+    before = len(asked())
+    p.wait(1.5)
+    p.ctrl("4")
+    p.until("^crunchyroll: 3 listed$")  # the renewed key is good: no new one is needed
+    check("token" not in asked()[before:], "the new key was kept: %s" % asked()[before:])
+    p.until("^crunchyroll: 2 found$")
+    p.close()
+
+    p = registered("crunchyroll_ended")
+    p.wait(1.5)
+    p.ctrl("4")
+    p.keys(ENTER)
+    p.until("^crunchyroll: 3 listed$", timeout=15)
+    p.close()
+    p = registered("crunchyroll_ended", "crunchyroll-old", "crunchyroll-ended", clear=False)
+    p.wait(1.5)
+    p.ctrl("4")
+    p.until("^crunchyroll: Crunchyroll ended the connection")
+    p.until("^crunchyroll: not connected$")
+    check(not os.path.exists(os.path.join(p.data, "crunchyroll.key")) and asked()[-2:] == ["me", "token"], "a refused renewal: signed out, no key kept, nothing more asked: %s" % asked()[-2:])
+    p.close()
+
+    # two players on one folder
+    p = registered("crunchyroll_two")
+    p.wait(1.5)
+    p.ctrl("4")
+    p.keys(ENTER)
+    p.until("^crunchyroll: 3 listed$", timeout=15)
+    p.close()
+    p = registered("crunchyroll_two", "crunchyroll-old", clear=False)
+    second = Run(work, "crunchyroll_other", clear=False, installed=True, data="crunchyroll_two")
+    p.wait(1.5)
+    before = len(asked())
+    p.ctrl("4")
+    second.ctrl("4")
+    p.until("^crunchyroll: 3 listed$", timeout=15)
+    second.until("^crunchyroll: 3 listed$", timeout=15)
+    check(asked()[before:].count("token") == 1, "two players renew a key once: %s" % asked()[before:])
+    p.close()
+    second.close()
+
+    p = registered("crunchyroll_no", "crunchyroll-no")
+    p.wait(1.5)
+    p.ctrl("4")
+    p.keys(ENTER)
+    p.until("^crunchyroll: Crunchyroll says no", timeout=15)
+    p.keys(ESC, then=0.5)
+    check(not os.path.exists(os.path.join(p.data, "crunchyroll.key")) and p.process.poll() is None, "a No on Crunchyroll connects nothing")
     p.close()
 
 

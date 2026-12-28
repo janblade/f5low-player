@@ -326,6 +326,7 @@ struct Account::Shared
                 throw std::runtime_error("Twitch ended the connection. Connect again.");
             }
             key = own = fresh;
+            checked = -1e9; // until it is looked at, below or before the next use
             Keep();
             lock.unlock();
             if (!service.Validate(own, mine)) // the new one too, before its first use
@@ -507,7 +508,7 @@ void Account::Stop()
 void Account::Open(const twitch::Entry& of)
 {
     std::lock_guard lock(_s->m);
-    if (_s->key.access.empty() || (of.kind != twitch::Entry::Channel && of.kind != twitch::Entry::Game))
+    if (_s->key.access.empty() || _s->view.found.loading || (of.kind != twitch::Entry::Channel && of.kind != twitch::Entry::Game))
         return;
     _s->view.opened = true, _s->view.of = of, _s->view.videos = { .loading = true };
     _s->Give(Shared::Videos);

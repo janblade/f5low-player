@@ -166,8 +166,8 @@ inline constexpr const char* LiveNone = "None of them is live right now.";
 // Its search. Twitch has none in the titles of videos: nothing here may promise one
 inline constexpr const char* TwitchHint = "A channel or a game";
 inline constexpr const char* TwitchStart = "Type the name of a channel or a game and press Enter. Twitch cannot search by a video's title.";
-inline constexpr const char* TwitchPick = "Channels and games that begin with your words.";
-inline constexpr const char* TwitchNone = "No channel or game begins with these words. Try the start of a channel's name.";
+inline constexpr const char* TwitchPick = "What Twitch found for your words: games and channels.";
+inline constexpr const char* TwitchNone = "Twitch found no channel or game for these words. Try the start of a channel's name.";
 inline constexpr const char* TwitchPast = "Past videos";
 inline constexpr const char* TwitchGame = "Game: most watched videos this week";
 inline constexpr const char* BackToResults = "Back to the results";
@@ -185,8 +185,8 @@ inline constexpr const char* CopyCode = "Copy code";
 inline constexpr const char* Copied = "Copied";
 inline constexpr const char* SignStep3 = "Twitch shows what the player asks for. Say yes there.";
 inline constexpr const char* SignFact1 = "No password here. You type it only on twitch.tv. The player never sees it.";
-inline constexpr const char* SignFact2 = "Twitch tells the player your account's name and the channels you follow, and sees what you search for here. The player cannot chat, post, buy or change anything.";
-inline constexpr const char* SignFact3 = "Sign out any time in Search. That deletes the player's key from this PC.";
+inline constexpr const char* SignFact2 = "Twitch tells the player your account's name and the channels you follow, and sees what you search for and open here. The player cannot chat, post, buy or change anything.";
+inline constexpr const char* SignFact3 = "Sign out any time in Search, under Twitch. That deletes the player's key from this PC.";
 inline constexpr const char* SignWaiting = "Waiting for Twitch... The code works for {n} more min.";
 inline constexpr const char* SignNewCode = "Get a new code";
 

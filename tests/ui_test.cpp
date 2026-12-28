@@ -1117,6 +1117,14 @@ void Inputs(Gpu& gpu)
         One(in.Click("findcancel"), UiCommand::OpenInside, 0, "a failed list: once more");
         in.state.inside = {}, in.state.inside.loading = true;
         in.Click("findclose");
+        const UiState search = in.state;
+        in.state = AtEnd(true);
+        in.state.accountOffered = true, in.state.accountName = "me", in.state.opened = true, in.state.twitch = search.twitch;
+        in.Step();
+        in.Key(VK_RIGHT), in.Key(VK_LEFT);
+        Expect(in.ui->Focused() == "again" && in.Key(VK_LEFT).empty(), "Left on the end card leaves the opened list alone: " + in.ui->Focused());
+        in.state = search;
+        in.Step();
         in.Click("findbtn");
         Expect(in.ui->Find("findback", x, y) && in.ui->Focused() == "findback", "opened again while the list is on its way: " + in.ui->Focused());
         in.state.accountName.clear(), in.state.opened = false, in.state.twitch = in.state.inside = {};

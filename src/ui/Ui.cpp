@@ -1287,7 +1287,7 @@ struct Ui::Impl : Rml::EventListener
                 GoRight();
             else if (key == VK_LEFT && std::string(column) == "endright")
                 El("again")->Focus(true);
-            else if (key == VK_LEFT && Inside())
+            else if (key == VK_LEFT && std::string(column) == "found" && Inside())
                 Emit(UiCommand::LeaveInside);
             else if (const size_t row = std::atoi(id.c_str() + 5); key == VK_RIGHT && std::string(column) == "found" && row < Found().rows.size() && Found().rows[row].opens)
                 OpenRow(row);

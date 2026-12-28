@@ -17,6 +17,8 @@ makes the pictures in between**, on your graphics card, while you watch.
 - **Plays your files.** The usual formats, with subtitles and sound tracks. Drop a file on the window.
 - **Plays links.** YouTube and Twitch, live too, and many other sites; also plain links to a video file or a stream
   (`.mp4`, `.m3u8`). Paste the link.
+- **Searches YouTube and Twitch.** Press <kbd>Y</kbd> and stay in the player. Twitch asks you to connect first, on its own
+  page in your browser. It finds channels and games, their live streams and past videos, not words in a video's title.
 - **Picks up where you left off.** Recent videos wait on the home screen with their place kept.
 - **Steps back when it is too much.** If your card cannot keep up, the player lowers the multiplier or tries another
   generator, and says so.
@@ -87,7 +89,7 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
   card harder, in a small window too, and turns itself off when a video is too much.
 - **Twitch** often begins with its own advertisement card for about half a minute. The stream follows by itself.
 - **HDR** videos are shown in normal brightness range.
-- **Private by design.** No account and no statistics. Settings, recent videos and a log of the last two runs
+- **Private by design.** No statistics and no account of ours. Connecting Twitch is up to you, and Sign out deletes its key. Settings, recent videos and a log of the last two runs
   stay in `%LOCALAPPDATA%\F5LowPlayer`. When something fails, `log.txt` there says what happened, and `log-before.txt` the
   same for the run before. They hold the names of the videos and links you opened.
 

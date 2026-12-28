@@ -578,7 +578,7 @@ def twitch(work):
     check(lines(p, "twitch.txt") == ["device", "token", "validate", "followed"], "connected, one list: %s" % lines(p, "twitch.txt"))
     p.keys(ESC, then=0.3)  # closes it
     p.keys(ord("Y"), then=0.3)  # Twitch's side is still chosen
-    p.type("hidden")
+    p.type("hidden g")
     p.keys(ENTER)
     p.until("^twitch: 4 found$")
     check(lines(p, "twitch.txt")[4:] == ["categories", "channels"], "one search: %s" % lines(p, "twitch.txt")[4:])
@@ -598,13 +598,13 @@ def twitch(work):
     p.until(r"^open at .*twitch\.tv/hidden_one ")
     p.wait(0.5)
     p.keys(ord("Y"), then=0.3)
-    p.keys(BACK, BACK, BACK, BACK, BACK, BACK, DOWN, DOWN, ENTER)  # no words: the followed channels
+    p.keys(*[BACK] * 8, DOWN, DOWN, ENTER)  # no words: the followed channels
     p.until(r"^open at .*twitch\.tv/liverow2 ")
     p.wait(0.5)
     check(p.title() == "Fake film liverow2", "a live channel plays: " + p.title())
     p.close()
     log = open(p.log, encoding="utf-8").read() + open(os.path.join(p.data, "log.txt"), encoding="utf-8").read()
-    check("hidden_name" not in log and "ABCDEFGH" not in log and "Live Row" not in log and "HIDDENTITLE" not in log and "Hidden" not in log, "neither name, code, list, words nor what was found is in the log")
+    check("hidden_name" not in log and "ABCDEFGH" not in log and "Live Row" not in log and "HIDDENTITLE" not in log and "Hidden" not in log and "hidden g" not in log.lower(), "neither name, code, list, words nor what was found is in the log")
 
     p = Run(work, "twitch_again", clear=False, data="twitch")
     p.wait(1.5)

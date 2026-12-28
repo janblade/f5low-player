@@ -63,8 +63,8 @@ struct Service
     bool Validate(Key& key, const std::atomic<bool>& cancel) const;
     bool Renew(Key& key, const std::atomic<bool>& cancel) const; // works once for a key: keep the new one at once. False: refused
     bool Live(const Key& key, std::vector<youtube::Found>& live, const std::atomic<bool>& cancel) const; // the first 20. False: as Validate
-    // Games whose name begins with the words, then channels whose name does; one that is live comes twice, Live first. Twitch
-    // has no search in the titles of videos. At most kListed. False: as Validate
+    // Games whose name begins with the words, then the channels Twitch finds by their name; one that is live comes twice, Live
+    // first. Twitch has no search in the titles of videos. At most kListed. False: as Validate
     bool Search(const Key& key, const std::string& words, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
     // A channel's newest videos, or a game's most watched ones of this week. At most kListed. False: as Validate
     bool Videos(const Key& key, bool ofGame, const std::string& id, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;

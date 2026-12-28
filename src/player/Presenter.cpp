@@ -863,16 +863,27 @@ void Presenter::Remember(bool withThumbnail)
     entry.detail = std::to_string(_status.height) + "p, " + std::to_string(std::lround(_status.sourceFps)) + " fps";
     entry.thumbnail = std::to_string(std::hash<std::string> {}(_file)) + ".thumb";
     entry.title = _linkTitle;
+    entry.channel = _resolved.channel;
+    entry.channelId = _resolved.channelId;
+    const int source = SourceOf(_file);
     if (withThumbnail)
     {
         const Image image = _video->Thumbnail(*_current, ThumbWidth, ThumbHeight);
         WriteFile(fs::path(_options.data) / entry.thumbnail, std::string(image.pixels.begin(), image.pixels.end()));
         _thumbnails.erase(entry.thumbnail);
     }
-    for (const player::Recent& old : player::Remember(_recent, std::move(entry)))
+    for (const player::Recent& old : player::Remember(_recent, std::move(entry), [this, source](const player::Recent& r) { return SourceOf(r.path) == source; }))
         if (!old.thumbnail.empty())
             DeleteFileW((fs::path(_options.data) / old.thumbnail).c_str());
-    WriteFile(fs::path(_options.data) / L"recent.txt", player::WriteRecent(_recent));
+    SaveRecent(source == player::SourceLocal, source != player::SourceLocal);
+}
+
+void Presenter::SaveRecent(bool local, bool others)
+{
+    if (local)
+        WriteFile(fs::path(_options.data) / L"recent.txt", player::WriteLocal(_backend.sources, _recent));
+    if (others)
+        WriteFile(fs::path(_options.data) / L"history.txt", player::WriteHistory(_backend.sources, _recent));
 }
 
 void Presenter::Forget(const std::function<bool(const player::Recent&)>& which)
@@ -883,7 +894,7 @@ void Presenter::Forget(const std::function<bool(const player::Recent&)>& which)
             _thumbnails.erase(old.thumbnail);
             DeleteFileW((fs::path(_options.data) / old.thumbnail).c_str());
         }
-    WriteFile(fs::path(_options.data) / L"recent.txt", player::WriteRecent(_recent));
+    SaveRecent(true, true);
     _dirty = true;
 }
 
@@ -1916,15 +1927,25 @@ void Presenter::Run()
         if ((_history = _wfsopen(path.c_str(), L"wb", _SH_DENYWR)))
             fprintf(_history, "F5Low Player, what it did (seconds since its start). It stays on this computer.\n");
     }
+    const auto remembered = [&] {
+        return player::ReadRemembered(_backend.sources, ReadFile(fs::path(_options.data) / L"recent.txt"), ReadFile(fs::path(_options.data) / L"history.txt"));
+    };
     if (_options.clearRecent)
     {
-        for (const player::Recent& r : player::ReadRecent(ReadFile(fs::path(_options.data) / L"recent.txt")))
+        for (const player::Recent& r : remembered())
             if (!r.thumbnail.empty())
                 DeleteFileW((fs::path(_options.data) / r.thumbnail).c_str());
         DeleteFileW((fs::path(_options.data) / L"recent.txt").c_str());
+        DeleteFileW((fs::path(_options.data) / L"history.txt").c_str());
         DeleteFileW((fs::path(_options.data) / L"folders.txt").c_str());
     }
-    _recent = player::ReadRecent(ReadFile(fs::path(_options.data) / L"recent.txt"));
+    _recent = remembered();
+    for (const player::Recent& r : player::ReadRecent(ReadFile(fs::path(_options.data) / L"recent.txt")))
+        if (SourceOf(r.path) != player::SourceLocal) // written before there was a history.txt
+        {
+            SaveRecent(true, true);
+            break;
+        }
     _folders = player::ReadFolders(ReadFile(fs::path(_options.data) / L"folders.txt"));
     _tab = player::OpensOn(_settings.tabs[_settings.source], !HasRecent(_settings.source));
     const fs::path trouble = fs::path(_options.data) / L"trouble.txt";

@@ -26,6 +26,7 @@ struct NeedsAddOn : std::runtime_error // Resolve: this link cannot be played wi
 
 // The 11-character id in a pasted youtube.com / youtu.be link; nothing: not a link to one video.
 std::optional<std::string> VideoId(const std::string& text);
+bool ChannelId(const std::string& id);
 std::string WatchLink(const std::string& id); // https://www.youtube.com/watch?v=<id>
 // The page a pasted link leads to, as the player keeps and shows it: made anew from the checked name or number in it, never
 // the pasted text. A YouTube video, a playlist or a channel's live stream (.../@name/live); a Twitch channel, recording or clip.

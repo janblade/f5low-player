@@ -239,7 +239,6 @@ float Unit(std::string_view s, float otherwise)
 }
 
 constexpr const char* SettingsHead = "F5Low settings 1";
-constexpr const char* RecentHead = "F5Low recent 1";
 constexpr const char* FoldersHead = "F5Low folders 1";
 
 // True: exactly four numbers, each in the range
@@ -351,33 +350,35 @@ Settings ReadSettings(std::string_view text)
     return s;
 }
 
-std::string WriteRecent(const std::vector<Recent>& recent)
+std::string WriteRecent(const std::vector<Recent>& recent, const char* head)
 {
-    std::string out = std::string(RecentHead) + "\n"; // no Windows path or URL holds a tab or a line break
+    const auto text = [](std::string s) { // comes from a web page
+        std::replace_if(s.begin(), s.end(), [](char c) { return c == '\t' || c == '\r' || c == '\n'; }, ' ');
+        return "\t" + s;
+    };
+    std::string out = std::string(head) + "\n"; // no Windows path or URL holds a tab or a line break
     for (const Recent& r : recent)
     {
         out += r.path + "\t" + Str(r.position) + "\t" + Str(r.duration) + "\t" + r.detail + "\t" + r.thumbnail;
-        if (!r.title.empty())
-        {
-            std::string title = r.title; // comes from a web page
-            std::replace_if(title.begin(), title.end(), [](char c) { return c == '\t' || c == '\r' || c == '\n'; }, ' ');
-            out += "\t" + title;
-        }
+        if (!r.title.empty() || !r.channel.empty() || !r.channelId.empty())
+            out += text(r.title);
+        if (!r.channel.empty() || !r.channelId.empty())
+            out += text(r.channel) + text(r.channelId);
         out += "\n";
     }
     return out;
 }
 
-std::vector<Recent> ReadRecent(std::string_view text)
+std::vector<Recent> ReadRecent(std::string_view text, size_t most, const char* head)
 {
     std::vector<Recent> recent;
-    if (Line(text) != RecentHead)
+    if (Line(text) != head)
         return recent;
-    while (!text.empty() && recent.size() < MaxRecent)
+    while (!text.empty() && recent.size() < most)
     {
-        std::string_view line = Line(text), field[6];
+        std::string_view line = Line(text), field[8];
         size_t fields = 0;
-        while (fields < 6)
+        while (fields < std::size(field))
         {
             const size_t tab = line.find('\t');
             field[fields++] = line.substr(0, tab);
@@ -395,21 +396,24 @@ std::vector<Recent> ReadRecent(std::string_view text)
         if (field[4].ends_with(".thumb") && field[4].find_first_of("\\/:") == std::string_view::npos)
             r.thumbnail = field[4];
         r.title = field[5].substr(0, 1000);
+        r.channel = field[6].substr(0, 1000);
+        r.channelId = field[7].substr(0, 100);
         recent.push_back(std::move(r));
     }
     return recent;
 }
 
-std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry)
+std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry, const std::function<bool(const Recent&)>& counts)
 {
     std::erase_if(recent, [&](const Recent& r) { return r.path == entry.path; });
     recent.insert(recent.begin(), std::move(entry));
     std::vector<Recent> dropped;
-    while (recent.size() > MaxRecent)
-    {
-        dropped.push_back(std::move(recent.back()));
-        recent.pop_back();
-    }
+    size_t kept = 0;
+    for (auto r = recent.begin(); r != recent.end();)
+        if ((!counts || counts(*r)) && ++kept > MaxRecent)
+            dropped.push_back(std::move(*r)), r = recent.erase(r);
+        else
+            ++r;
     return dropped;
 }
 

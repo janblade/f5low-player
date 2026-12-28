@@ -3,6 +3,7 @@
 // threads (the Player, the Ui). The window thread talks to it through Post.
 #include "Account.h"
 #include "Folders.h"
+#include "History.h"
 #include "Links.h"
 #include "Pictures.h"
 #include "Logic.h"
@@ -169,6 +170,7 @@ class Presenter
     PlayerStatus PlayerNow() const;
     bool Take(double media);
     void Remember(bool withThumbnail);
+    void SaveRecent(bool local, bool others);
     void Forget(const std::function<bool(const player::Recent&)>& which); // on the disk too, with their pictures
     void PickSource(int source); // Home's, with the tab it opens on
     void PickTab(int tab);

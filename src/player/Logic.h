@@ -223,16 +223,19 @@ struct Recent
     std::string path, detail, thumbnail; // thumbnail: a file name in the data folder
     double position = 0, duration = 0;
     std::string title {}; // of a link, whose path says nothing; empty for a file
+    std::string channel {}, channelId {}; // of a YouTube video, where known
 };
-constexpr size_t MaxRecent = 12;
+constexpr size_t MaxRecent = 12; // of each source
 
 // Text files that a user or a crash can break: what cannot be read is left at its default.
 std::string WriteSettings(const Settings& settings);
 Settings ReadSettings(std::string_view text);
-std::string WriteRecent(const std::vector<Recent>& recent);
-std::vector<Recent> ReadRecent(std::string_view text);
-// To the front; the oldest beyond MaxRecent are dropped and returned.
-std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry);
+// The list of what was opened; head: the file's first line. Two files hold one each (History.h).
+constexpr const char* RecentHead = "F5Low recent 1";
+std::string WriteRecent(const std::vector<Recent>& recent, const char* head = RecentHead);
+std::vector<Recent> ReadRecent(std::string_view text, size_t most = MaxRecent, const char* head = RecentHead);
+// To the front; the oldest beyond MaxRecent are dropped and returned. counts: which are of its kind; empty: all.
+std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry, const std::function<bool(const Recent&)>& counts = {});
 // Takes those out for which `which` is true, and returns them.
 std::vector<Recent> Forget(std::vector<Recent>& recent, const std::function<bool(const Recent&)>& which);
 

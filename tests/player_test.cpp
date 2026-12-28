@@ -1,7 +1,9 @@
 // The window's decisions without a window: src/player/Logic.
 #include "check.h"
+#include "made_up_source.h"
 #include "player/Drop.h"
 #include "player/Folders.h"
+#include "player/History.h"
 #include "player/Links.h"
 #include "player/Sources.h"
 #include "player/Logic.h"
@@ -431,6 +433,58 @@ void LinkRecent()
     CHECK(Classify(back[1].path).kind == Given::Link);
 }
 
+// What was played of YouTube, Twitch and the others is kept beside the recent files (src/player/History.h)
+void OtherHistory()
+{
+    const std::vector<Source> sources { LocalSource({}), YouTubeSource({}), TwitchSource({}, {}), made_up::Source() };
+    const std::string film = std::string(made_up::Site) + "film", first = youtube::WatchLink("abcdefghij1"), channel = "UCabcdefghijklmnopqrstuv";
+    std::vector<Recent> list;
+    const auto play = [&](Recent r) { return Remember(list, r, [&, id = ClaimedBy(sources, r.path)->id](const Recent& o) { return ClaimedBy(sources, o.path)->id == id; }); };
+    play({ "C:\\a.mp4", "d", "1.thumb", 40, 100 });
+    play({ "https://example.com/v/1", "", "", 50, 100, "Elsewhere" });
+    play({ film, "", "2.thumb", 0, 60, "A film" });
+    play({ "https://www.twitch.tv/some_name", "", "3.thumb", 0, 0, "some_name" });
+    play({ first, "1080p, 30 fps", "4.thumb", 90, 600, "A \"title\"\twith\ntabs <b>&{{x}}", "A channel\twith tabs", channel });
+    CHECK(ReadRecent(WriteLocal(sources, list)).size() == 2 && WriteLocal(sources, list).find("youtube") == std::string::npos);
+    const std::string kept = WriteHistory(sources, list);
+    CHECK(kept.find("a.mp4") == std::string::npos && kept.find("example.com") == std::string::npos);
+    const std::vector<Recent> back = ReadHistory(sources, kept);
+    CHECK(back.size() == 3 && back[0].path == first && back[0].position == 90 && back[0].duration == 600 && back[0].title == "A \"title\" with tabs <b>&{{x}}" &&
+          back[0].channel == "A channel with tabs" && back[0].channelId == channel && back[0].thumbnail == "4.thumb");
+    CHECK(back.size() == 3 && back[1].path == "https://www.twitch.tv/some_name" && back[1].duration == 0 && back[2].path == film);
+    CHECK(ReadRemembered(sources, WriteLocal(sources, list), kept).size() == 5);
+
+    // as many of each: one source's do not push out another's
+    for (int k = 0; k < 30; ++k)
+        play({ film + std::to_string(k), "", std::to_string(k) + ".thumb", 1, 60, "x" });
+    CHECK(list.size() == 4 + MaxRecent && ReadHistory(sources, WriteHistory(sources, list)).size() == 2 + MaxRecent);
+    CHECK(play({ film + "x", "", "", 1, 60, "x" }).size() == 1);
+
+    // before there was this file all were in the recent list
+    const std::string old = WriteRecent({ { "C:\\a.mp4", "d", "1.thumb", 40, 100 }, { first, "", "4.thumb", 90, 600, "T" }, { "https://www.twitch.tv/some_name", "", "", 0, 0, "N" } });
+    CHECK(ReadRemembered(sources, old, "").size() == 3);
+    const auto both = ReadRemembered(sources, old, kept);
+    CHECK(both.size() == 4 && std::count_if(both.begin(), both.end(), [&](const Recent& r) { return r.path == first; }) == 1);
+
+    // a broken or hostile one: what is not a source's own link in its one form is left out, and nothing of it is raw
+    const std::string head = "F5Low history 1\n", tail = "\t5\t100\td\t1.thumb\tT\n";
+    for (const std::string& odd : { std::string(), std::string("junk"), std::string("F5Low history 2\n") + first + tail, head, head + "\t\t\t\t\t\t\t\t\t\n", head + std::string("\0\0\0", 3), head + first,
+                                    head + first + "\tinf\t1\t\t\n", head + first + "\t1\t-1\t\t\n", head + "C:\\Windows\\win.ini" + tail, head + "\\\\server\\x.mp4" + tail, head + "file:///C:/x.mp4" + tail,
+                                    head + "https://example.com/v/1" + tail, head + "http://www.youtube.com/watch?v=abcdefghij1" + tail, head + "https://youtu.be/abcdefghij1" + tail,
+                                    head + first + "&list=PLx" + tail, head + first + "x" + tail, head + "https://www.youtube.com@evil.example/watch?v=abcdefghij1" + tail, head + "javascript:x" + tail,
+                                    head + film + "?token=abcdefghijklmnopqrstuvwxyz0123456789" + tail })
+        CHECK(ReadHistory(sources, odd).empty());
+    const auto texts = ReadHistory(sources, head + first + "\t99999\t100\t" + made_up::Hostile + "\n" + // cut in the middle by its own line break
+                                                first + "\t5\t100\t<b>\t..\\..\\x.thumb\t<b>\x01\xE2\x80\xAE" + std::string(100000, 'x') + "\tC\x02\t../../evil\n" + first + tail);
+    CHECK(texts.size() == 1 && texts[0].thumbnail.empty() && texts[0].title.starts_with("<b>x") && texts[0].title.size() <= 210 && texts[0].channel == "C" && texts[0].channelId.empty());
+    CHECK(ReadHistory(sources, head + first + "\t5\t100\t\tsettings.thumb\tT\n").front().thumbnail.empty()); // not a name the player makes
+    CHECK(ReadHistory(sources, head + first + "\t500\t100\t\t\tT\n").front().position == 100);
+    std::string many = head;
+    for (int k = 0; k < 100000; ++k)
+        many += film + std::to_string(k) + tail;
+    CHECK(ReadHistory(sources, many).size() == MaxRecent);
+}
+
 // A worker whose calls the test lets go one at a time.
 std::atomic<int> started { 0 }, finish { 0 };
 Resolved SlowResolve(const std::filesystem::path&, const std::string& id, const youtube::Decodes&, const std::atomic<bool>& cancel)
@@ -551,6 +605,7 @@ int main()
     Qualities();
     Lost();
     LinkRecent();
+    OtherHistory();
     Worker();
     Drops();
     return Report("player_test");

@@ -17,7 +17,6 @@ Video ParseVideo(const std::string& json, const std::string& pageLink, const Dec
 void WaitUntil(double availableAt, const std::atomic<bool>& cancel);
 std::string ErrorSentence(const std::string& stderrText, const std::string& service = "YouTube"); // what yt-dlp's complaint means, in our words
 
-bool ChannelId(const std::string& id);
 std::vector<Found> ParseList(const std::string& json, size_t most = kListed);   // not trusted either; throws a sentence
 
 // --- child processes

@@ -850,7 +850,7 @@ def crunchyroll(work):
     p.keys(ESC, then=0.5)
     p.other_tab()  # Recents
     p.keys(DOWN, ENTER)
-    p.until("^cannot play: Playing Crunchyroll", times=2)
+    p.until("^cannot play yet: Playing Crunchyroll", times=2)
     p.wait(0.5)
     check(unasked(9), "nor does one of Recents: %s" % asked()[9:])
     p.keys(ESC, then=0.5)

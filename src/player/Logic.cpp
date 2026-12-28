@@ -1,5 +1,4 @@
 #include "Logic.h"
-#include "youtube/YouTube.h"
 
 #include <algorithm>
 #include <charconv>
@@ -421,12 +420,6 @@ std::vector<Recent> Forget(std::vector<Recent>& recent, const std::function<bool
         (which(r) ? gone : kept).push_back(std::move(r));
     recent = std::move(kept);
     return gone;
-}
-
-int SourceOf(const std::string& fileOrLink)
-{
-    const youtube::Site site = youtube::SiteOf(fileOrLink);
-    return site == youtube::Site::YouTube ? SourceYouTube : site == youtube::Site::Twitch ? SourceTwitch : SourceLocal;
 }
 
 void RememberFolder(std::vector<std::string>& folders, const std::string& folder)

@@ -359,15 +359,12 @@ void Presenter::Follow(const std::string& pageLink, const std::string& list)
 
 void Presenter::Begin()
 {
-    const player::Source* const source = player::ClaimedBy(_backend.sources, Asked());
-    const youtube::AddOn a = _backend.state(_addOnFolder);
-    const player::Readiness ready = source ? source->ready(_addOnFolder, Asked())
-                                           : player::Readiness { a.installed || youtube::DirectFile(Asked()) ? player::Readiness::Ready : player::Readiness::NeedsAddOn, {} };
+    const player::Readiness ready = player::ClaimedBy(_backend.sources, Asked())->ready(_addOnFolder, Asked());
     if (ready.state == player::Readiness::CannotWork)
         return Cannot(player::CleanSentence(ready.why));
     if (ready.state != player::Readiness::NeedsAddOn)
         return Resolve();
-    _addOnBytes = static_cast<double>(a.downloadBytes);
+    _addOnBytes = static_cast<double>(_backend.state(_addOnFolder).downloadBytes);
     _step = LinkStep::Ask;
     _dirty = true;
 }
@@ -789,7 +786,7 @@ void Presenter::CardAnswer(bool yes)
         _step = LinkStep::None;
         _dirty = true;
         if (yes)
-            Forget([this](const player::Recent& r) { return player::SourceOf(r.path) == _settings.source; });
+            Forget([this](const player::Recent& r) { return SourceOf(r.path) == _settings.source; });
         return;
     }
     if (!yes)
@@ -885,7 +882,7 @@ void Presenter::Forget(const std::function<bool(const player::Recent&)>& which)
 
 bool Presenter::HasRecent(int source) const
 {
-    return std::any_of(_recent.begin(), _recent.end(), [&](const player::Recent& r) { return player::SourceOf(r.path) == source; });
+    return std::any_of(_recent.begin(), _recent.end(), [&](const player::Recent& r) { return SourceOf(r.path) == source; });
 }
 
 std::string Presenter::InFolder(const std::string& name) const { return _folder + (_folder.ends_with('\\') ? "" : "\\") + name; }
@@ -1249,13 +1246,13 @@ UiState Presenter::State(const PlayerStatus& status)
         s.channel = _resolved.channel.empty() ? text::ThisChannel : _resolved.channel;
         s.more = Show(_channel);
     }
-    s.endSource = player::SourceOf(_file);
+    s.endSource = SourceOf(_file);
     if (_foldersShow)
         FolderState(s);
     if (!s.open || s.ended)
         for (const player::Recent& r : _recent)
         {
-            if (r.path == _file || player::SourceOf(r.path) != (s.open ? s.endSource : s.source))
+            if (r.path == _file || SourceOf(r.path) != (s.open ? s.endSource : s.source))
                 continue;
             auto [at, added] = _thumbnails.try_emplace(r.thumbnail);
             if (added && !r.thumbnail.empty())

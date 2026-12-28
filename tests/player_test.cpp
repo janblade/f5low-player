@@ -14,6 +14,12 @@
 
 using namespace player;
 
+static int SourceOf(const std::string& fileOrLink)
+{
+    static const std::vector<Source> all { LocalSource({}), YouTubeSource({}), TwitchSource({}, {}) };
+    return ClaimedBy(all, fileOrLink)->id;
+}
+
 namespace
 {
 bool Near(double a, double b, double within = 1e-6) { return std::abs(a - b) <= within; }
@@ -427,16 +433,16 @@ void LinkRecent()
 
 // A worker whose calls the test lets go one at a time.
 std::atomic<int> started { 0 }, finish { 0 };
-youtube::Video SlowResolve(const std::filesystem::path&, const std::string& id, const youtube::Decodes&, const std::atomic<bool>& cancel)
+Resolved SlowResolve(const std::filesystem::path&, const std::string& id, const youtube::Decodes&, const std::atomic<bool>& cancel)
 {
     ++started;
     while (finish == 0 && !cancel)
         Sleep(1);
     if (id == "throws")
         throw std::runtime_error("no https://rr1.googlevideo.com/x");
-    youtube::Video v;
-    v.link = id; // also when cancelled: a late result
-    return v;
+    Resolved r;
+    r.video.link = id; // also when cancelled: a late result
+    return r;
 }
 void Deaf(const std::filesystem::path&) // does not look at any cancel
 {
@@ -454,7 +460,11 @@ std::optional<Links::News> Wait(Links& links)
 
 void Worker()
 {
-    const LinkBackend backend { nullptr, nullptr, Deaf, SlowResolve, nullptr, nullptr, nullptr, nullptr, nullptr };
+    LinkBackend backend {};
+    backend.remove = Deaf;
+    backend.sources.emplace_back();
+    backend.sources[0].claims = [](const std::string&) { return true; };
+    backend.sources[0].resolve = SlowResolve;
     {
         Links links(backend, L"x");
         links.Start(Links::Job::Resolve, "first");

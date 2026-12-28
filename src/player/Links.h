@@ -1,6 +1,6 @@
 #pragma once
-// Links to videos on the internet for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the add-on's
-// blocking calls (src/youtube). No GPU, no window.
+// Links to videos on the internet for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the sources'
+// and the add-on's blocking calls. No GPU, no window.
 #include "Source.h"
 
 #include <memory>
@@ -16,10 +16,6 @@ struct LinkBackend
     void (*install)(const std::filesystem::path& folder, const std::function<void(const char* what, double share)>& progress,
                     const std::atomic<bool>& cancel);
     void (*remove)(const std::filesystem::path& folder);
-    youtube::Video (*resolve)(const std::filesystem::path& folder, const std::string& pageLink, const youtube::Decodes& gpu,
-                              const std::atomic<bool>& cancel);
-    // key: 'c' and a channel's id, 'p' and a playlist's, or 's' and words to search for
-    std::vector<youtube::Found> (*list)(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel);
     std::string (*picture)(const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
     void (*browser)(const std::string& address); // opens it in the computer's own browser
     unsigned (*copies)(); // changes with every copy, without a look at what it is
@@ -90,9 +86,8 @@ class Links
         std::string what;  // Install: what is being fetched
         double share = 0;
         youtube::Video video; // Resolve
-        std::vector<youtube::Found> found; // List
-        std::string refused;               // Resolve: Resolved::refused
-        std::vector<Row> rows;             // List; Resolve: Resolved::list
+        std::string refused; // Resolve: Resolved::refused
+        std::vector<Row> rows; // List; Resolve: Resolved::list
     };
 
     Links(const LinkBackend& backend, std::filesystem::path folder);

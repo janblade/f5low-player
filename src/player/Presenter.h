@@ -172,6 +172,7 @@ class Presenter
     void OpenFolder(const std::string& folder); // of the list; empty: back to the list
     void LookIntoFolders();
     std::string InFolder(const std::string& name) const; // a file's path in the open one
+    int SourceOf(const std::string& fileOrLink) const { return player::ClaimedBy(_backend.sources, fileOrLink)->id; } // where a recent one belongs
     bool HasRecent(int source) const;
     void FolderState(UiState& s) const;
     void SaveSettings();

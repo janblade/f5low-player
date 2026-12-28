@@ -142,8 +142,6 @@ enum Tab
 };
 // The tab a source shows when it is picked, or at the start: its last one, but never an empty Recents.
 constexpr int OpensOn(int last, bool recentsEmpty) { return recentsEmpty ? TabBrowse : last; }
-// Where an entry of the recent list belongs: links to other sites are played from Local.
-int SourceOf(const std::string& fileOrLink);
 
 // What a key does on Home. The bar and the tabs are one stop each; View is what the tab shows.
 enum class HomePlace

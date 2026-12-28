@@ -102,20 +102,19 @@ struct Links::Shared
             News end { r.job, true };
             try
             {
-                const Source* const source = r.job == Job::Resolve ? ClaimedBy(backend.sources, r.id) : r.job == Job::List ? ById(backend.sources, r.source) : nullptr;
-                if (source && r.job == Job::Resolve)
+                if (r.job == Job::Resolve || r.job == Job::List)
                 {
-                    Resolved got = Checked(*source, r.id, source->resolve(folder, r.id, r.gpu, *r.cancel));
-                    end.video = std::move(got.video), end.rows = std::move(got.list), end.refused = std::move(got.refused);
+                    const Source* const source = r.job == Job::Resolve ? ClaimedBy(backend.sources, r.id) : ById(backend.sources, r.source);
+                    if (!source)
+                        throw std::runtime_error("There is no such source of videos.");
+                    if (r.job == Job::List)
+                        end.rows = Checked(*source, source->open(folder, r.id, {}, *r.cancel));
+                    else
+                    {
+                        Resolved got = Checked(*source, r.id, source->resolve(folder, r.id, r.gpu, *r.cancel));
+                        end.video = std::move(got.video), end.rows = std::move(got.list), end.refused = std::move(got.refused);
+                    }
                 }
-                else if (source)
-                    end.rows = Checked(*source, source->open(folder, r.id, {}, *r.cancel));
-                else if (r.job == Job::Resolve)
-                    end.video = backend.resolve(folder, r.id, r.gpu, *r.cancel);
-                else if (r.job == Job::List && r.source != SourceLocal)
-                    throw std::runtime_error("There is no such source of videos.");
-                else if (r.job == Job::List)
-                    end.found = backend.list(folder, r.id, *r.cancel);
                 else if (r.job == Job::Remove)
                     backend.remove(folder);
                 else

@@ -285,11 +285,16 @@ void Service::Revoke(const Key& key, const std::atomic<bool>& cancel) const
         throw std::runtime_error(kOdd);
 }
 
-Answer Http(const Request& request, const char* clientId, const std::atomic<bool>& cancel)
+bool GetsKey(const std::string& url)
 {
     std::string host, rest;
-    if (!SplitHttps(request.url, host, rest) || (host != "id.twitch.tv" && host != "api.twitch.tv")) // the key goes nowhere else
-        throw std::runtime_error("Twitch did not answer. Check the internet connection.");
+    return SplitHttps(url, host, rest) && (host == "id.twitch.tv" || host == "api.twitch.tv");
+}
+
+Answer Http(const Request& request, const char* clientId, const std::atomic<bool>& cancel)
+{
+    if (!GetsKey(request.url))
+        throw std::invalid_argument("Twitch did not answer. Check the internet connection.");
     std::string headers = std::string("Client-Id: ") + clientId;
     if (!request.key.empty())
         headers += (request.url.ends_with("/oauth2/validate") ? "\r\nAuthorization: OAuth " : "\r\nAuthorization: Bearer ") + request.key;

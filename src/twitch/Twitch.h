@@ -22,6 +22,7 @@ struct Answer
 };
 // Throws a sentence without a connection. No redirect is followed.
 using Call = Answer (*)(const Request& request, const char* clientId, const std::atomic<bool>& cancel);
+bool GetsKey(const std::string& url); // the key goes to Twitch's two servers and nowhere else: Http throws std::invalid_argument for any other
 Answer Http(const Request& request, const char* clientId, const std::atomic<bool>& cancel);
 
 using player::Code; // its page: https://www.twitch.tv/activate...

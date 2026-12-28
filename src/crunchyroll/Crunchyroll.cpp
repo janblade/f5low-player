@@ -458,11 +458,16 @@ bool Service::About(const Key& key, const std::string& series, const std::string
     return true;
 }
 
-Answer Http(const Request& request, const Registration& registration, const std::atomic<bool>& cancel)
+bool GetsKey(const std::string& url)
 {
     std::string host, rest;
-    if (!SplitHttps(request.url, host, rest) || host != kHost) // the key and the registration go nowhere else
-        throw std::runtime_error(kSilent);
+    return SplitHttps(url, host, rest) && host == kHost;
+}
+
+Answer Http(const Request& request, const Registration& registration, const std::atomic<bool>& cancel)
+{
+    if (!GetsKey(request.url))
+        throw std::invalid_argument(kSilent);
     std::string headers = "Accept: application/json\r\nAuthorization: ";
     if (!request.key.empty())
         headers += "Bearer " + request.key;

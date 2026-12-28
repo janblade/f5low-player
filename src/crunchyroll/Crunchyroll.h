@@ -29,6 +29,7 @@ struct Answer
 };
 // Throws a sentence without a connection. No redirect is followed.
 using Call = Answer (*)(const Request& request, const Registration& registration, const std::atomic<bool>& cancel);
+bool GetsKey(const std::string& url); // the key and the registration go to Crunchyroll's server and nowhere else: Http throws std::invalid_argument for any other
 Answer Http(const Request& request, const Registration& registration, const std::atomic<bool>& cancel);
 
 using player::Code; // its page is made here, whatever Crunchyroll names: https://www.crunchyroll.com/activate?code=...

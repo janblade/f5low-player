@@ -497,6 +497,27 @@ void Two(const fs::path& file)
     onAskFree = nullptr;
     CHECK(!fs::exists(file));
 }
+
+// A key goes to its own servers only. nobody.invalid: a name no server ever has, so nothing gets a request even without the check
+void OwnHost()
+{
+    CHECK(GetsKey("https://beta-api.crunchyroll.com/auth/v1/token") && GetsKey("https://BETA-API.crunchyroll.com:443/x"));
+    for (const char* url : { "http://beta-api.crunchyroll.com/x", "https://beta-api.crunchyroll.com", "https://beta-api.crunchyroll.com.example.org/x", "https://example.org/beta-api.crunchyroll.com/", "https://beta-api.crunchyroll.com@example.org/x", "https://example.org\\@beta-api.crunchyroll.com/x", "https://notbeta-api.crunchyroll.com/x", "https://www.crunchyroll.com/x", "https://nobody.invalid/", "" })
+        CHECK(!GetsKey(url));
+    bool refused = false;
+    try
+    {
+        Http({ "https://nobody.invalid/", "notakey" }, { "made-up-id", "made-up-secret" }, go);
+    }
+    catch (const std::invalid_argument&)
+    {
+        refused = true;
+    }
+    catch (const std::exception&) // it was asked
+    {
+    }
+    CHECK(refused);
+}
 } // namespace
 
 int main()
@@ -514,7 +535,7 @@ int main()
     Files(folder / L"key");
     SignIn(folder / L"crunchyroll.key");
     Two(folder / L"crunchyroll.key");
-    CHECK(!Why([] { Http({ "https://example.org/", "notakey" }, { "made-up-id", "made-up-secret" }, go); }).empty()); // a key goes to Crunchyroll only
+    OwnHost();
     std::error_code none;
     fs::remove(folder / L"crunchyroll.client", none);
     fs::remove(folder / L"crunchyroll.key", none);

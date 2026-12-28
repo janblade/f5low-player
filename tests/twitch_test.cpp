@@ -609,6 +609,27 @@ void Races(const fs::path& file)
     }
     CHECK(!fs::exists(file));
 }
+
+// A key goes to its own servers only. nobody.invalid: a name no server ever has, so nothing gets a request even without the check
+void OwnHost()
+{
+    CHECK(GetsKey("https://id.twitch.tv/oauth2/token") && GetsKey("https://api.twitch.tv/helix/videos?id=1") && GetsKey("https://API.twitch.tv:443/x"));
+    for (const char* url : { "http://api.twitch.tv/x", "https://api.twitch.tv", "https://api.twitch.tv.example.org/x", "https://example.org/api.twitch.tv/", "https://api.twitch.tv@example.org/x", "https://example.org\\@api.twitch.tv/x", "https://notapi.twitch.tv/x", "https://www.twitch.tv/x", "https://nobody.invalid/", "" })
+        CHECK(!GetsKey(url));
+    bool refused = false;
+    try
+    {
+        Http({ "https://nobody.invalid/", "notakey", "" }, "x", go);
+    }
+    catch (const std::invalid_argument&)
+    {
+        refused = true;
+    }
+    catch (const std::exception&) // it was asked
+    {
+    }
+    CHECK(refused);
+}
 } // namespace
 
 // twitch_test net: that the requests reach Twitch and its answers come back, with a registration that does not exist
@@ -623,7 +644,6 @@ int Net()
     printf("followed: %d %s\n", live.status, live.body.c_str());
     CHECK(code.status == 400 && valid.status == 401 && live.status == 401);
     printf("Begin: %s\n", Why([&] { real.Begin(go); }).c_str());
-    CHECK(!Why([] { Http({ "https://example.org/", "notakey", "" }, "x", go); }).empty()); // a key goes to Twitch only
     return Report("twitch_test net");
 }
 
@@ -633,6 +653,7 @@ int main(int argc, char** argv)
         return Net();
     const fs::path folder = fs::temp_directory_path() / (L"f5low_twitch_test_" + std::to_wstring(GetCurrentProcessId()));
     fs::create_directories(folder);
+    OwnHost();
     Begin();
     Asking();
     Checking();

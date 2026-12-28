@@ -199,7 +199,8 @@ Video ReadOther(const JsonObject& top, const std::string& link, const Decodes& g
     return video;
 }
 
-Video Read(const JsonObject& root, const std::string& link, const Decodes& gpu, double& availableAt)
+// playlists: also take those of a YouTube recording. All that the embedded player gets, at most 1080p, H.264
+Video Read(const JsonObject& root, const std::string& link, const Decodes& gpu, double& availableAt, bool playlists)
 {
     if (SiteOf(link) == Site::Other)
         return ReadOther(root, link, gpu, availableAt);
@@ -246,7 +247,7 @@ Video Read(const JsonObject& root, const std::string& link, const Decodes& gpu, 
         // live streams and Twitch's recordings come as playlists with picture and sound in one, Twitch's clips as such files
         const std::wstring protocol = Text(f, L"protocol");
         const bool playlist = protocol == L"m3u8_native" || protocol == L"m3u8";
-        const bool whole = video.live || twitch;
+        const bool whole = video.live || twitch || playlists;
         if (!(playlist ? whole : protocol == L"https" && !video.live) || !StreamUrl(url, SiteOf(link)) || (drm && drm.GetBoolean()))
             continue;
         availableAt = std::max(availableAt, Number(f, L"available_at"));
@@ -320,13 +321,16 @@ Video Read(const JsonObject& root, const std::string& link, const Decodes& gpu, 
         if (better)
             at->second = s;
     }
-    if (heights.empty() || (sound.empty() && !video.live && !twitch))
+    const bool whole = video.live || twitch || playlists;
+    if (!whole && (heights.empty() || sound.empty()))
+        return Read(root, link, gpu, availableAt, true);
+    if (heights.empty())
         throw std::runtime_error("This video has no streams the player can play.");
 
     for (auto it = heights.rbegin(); it != heights.rend(); ++it)
     {
         Quality q = it->second.q;
-        if (!video.live && !twitch)
+        if (!whole)
             q.source.sound = sound;
         if (q.source.userAgent.empty())
             q.source.userAgent = soundAgent;
@@ -367,7 +371,7 @@ Video ParseVideo(const std::string& json, const std::string& pageLink, const Dec
         if (!JsonObject::TryParse(winrt::to_hstring(json), root))
             throw std::runtime_error(bad);
         double at = 0;
-        Video video = Read(root, pageLink, gpu, at);
+        Video video = Read(root, pageLink, gpu, at, false);
         if (availableAt)
             *availableAt = at;
         return video;
@@ -509,6 +513,11 @@ RunResult Ask(const std::filesystem::path& folder, const std::vector<std::wstrin
     }
 }
 
+bool BotCheck(const RunResult& r)
+{
+    return r.code != 0 && r.err.find("not a bot") != std::string::npos;
+}
+
 Video Resolve(const std::filesystem::path& folder, const std::string& pageLink, const Decodes& gpu, const std::atomic<bool>& cancel)
 {
     if (PageLink(pageLink) != pageLink)
@@ -553,7 +562,14 @@ Video Resolve(const std::filesystem::path& folder, const std::string& pageLink, 
     std::vector<std::wstring> own { L"--no-playlist" };
     if (SiteOf(pageLink) == Site::Other) // of a page with many videos the first
         own.insert(own.end(), { L"--playlist-items", L"1" });
-    const RunResult r = Ask(folder, own, pageLink, cancel);
+    RunResult r = Ask(folder, own, pageLink, cancel);
+    if (SiteOf(pageLink) == Site::YouTube && BotCheck(r))
+    {
+        // it turns the kinds of app yt-dlp asks as away one by one: once more as the player that other sites embed
+        own.insert(own.end(), { L"--extractor-args", L"youtube:player_client=web_embedded" });
+        if (RunResult again = Ask(folder, own, pageLink, cancel); again.code == 0)
+            r = std::move(again);
+    }
     if (r.code != 0)
         throw std::runtime_error(ErrorSentence(r.err, Service(pageLink)));
     double availableAt = 0;

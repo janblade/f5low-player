@@ -245,8 +245,22 @@ void Live()
                    "https://clips.twitch.tv/AggressiveResourcefulGoblin", {});
     CHECK(v.qualities.size() == 1 && v.qualities[0].width == 1280 && !v.qualities[0].source.playlist && v.duration == 42);
 
-    // an ordinary YouTube video still has no use for playlists
-    CHECK(Has(Thrown([&] { ParseVideo(over + f("96", "m3u8_native", both, hd, google) + "]}", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", {}); }), "no streams"));
+    // an ordinary YouTube video takes playlists only where there is nothing else: what the embedded player gets
+    const char* const watch = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    const std::string list = f("96", "m3u8_native", both, hd, google);
+    v = ParseVideo(over + list + "," + f("18", "https", both, "\"width\":640,\"height\":360,\"fps\":30.0", "rr1.googlevideo.com") + "]}", watch, {});
+    CHECK(!v.live && v.duration == 7556 && v.qualities.size() == 2 && v.qualities[0].height == 1080 && v.qualities[0].source.playlist && !v.qualities[0].source.live &&
+          v.qualities[0].source.sound.empty() && v.qualities[0].source.duration == 7556 && !v.qualities[1].source.playlist && v.qualities[1].height == 360);
+    v = ParseVideo(over + list + "," + f("136", "https", silent, p720, "rr1.googlevideo.com") + "," + f("140", "https", "\"vcodec\":\"none\",\"acodec\":\"mp4a.40.2\"", "\"height\":null", "rr1.googlevideo.com") + "]}", watch, {});
+    CHECK(v.qualities.size() == 1 && v.qualities[0].height == 720 && !v.qualities[0].source.playlist && !v.qualities[0].source.sound.empty());
+    CHECK(Has(Thrown([&] { ParseVideo(over + f("96", "m3u8_native", both, hd, "evil.org") + "]}", watch, {}); }), "no streams"));
+    RunResult r;
+    r.err = "ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot. Use --cookies";
+    CHECK(!BotCheck(r));
+    r.code = 1;
+    CHECK(BotCheck(r));
+    r.err = "ERROR: [youtube] x: Private video. Sign in if you've been granted access";
+    CHECK(!BotCheck(r));
     CHECK(ErrorSentence("ERROR: [twitch:stream] monstercat: The channel is not currently live", "Twitch") == "This channel is not live right now.");
     CHECK(ErrorSentence("ERROR: [twitch:vod] 1: Video 1 does not exist", "Twitch") == "This video is not available. It may have been removed.");
     CHECK(Has(ErrorSentence("ERROR: x: timed out", "Twitch"), "No connection to Twitch"));
@@ -853,7 +867,7 @@ int ResolveOne(const fs::path& folder, const std::string& id)
         {
             const Quality& q = v.qualities[i];
             printf("  %s %dx%d %.0f %s%s\n", i == chosen ? "*" : " ", q.width, q.height, q.fps, q.codec.c_str(),
-                   StreamUrl(q.source.video, SiteOf(v.link)) && (SiteOf(v.link) == Site::YouTube ? StreamUrl(q.source.sound) && !q.source.userAgent.empty() : q.source.sound.empty() || StreamUrl(q.source.sound, SiteOf(v.link))) ? "" : "  BAD SOURCE");
+                   StreamUrl(q.source.video, SiteOf(v.link)) && (SiteOf(v.link) == Site::YouTube && !q.source.playlist ? StreamUrl(q.source.sound) && !q.source.userAgent.empty() : q.source.sound.empty() || StreamUrl(q.source.sound, SiteOf(v.link))) ? "" : "  BAD SOURCE");
         }
         // and both streams of the one to start with really answer
         int failed = 0;

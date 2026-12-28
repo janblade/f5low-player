@@ -47,6 +47,8 @@ RunResult Run(const std::filesystem::path& exe, const std::vector<std::wstring>&
 // yt-dlp with our fixed options, `own` behind them, and what it is asked for last, where it cannot be an option
 RunResult Ask(const std::filesystem::path& folder, const std::vector<std::wstring>& own, const std::string& what, const std::atomic<bool>& cancel);
 
+bool BotCheck(const RunResult& r); // YouTube wants to know whether a person asks
+
 // --- downloads
 
 using Sink = std::function<void(const char* data, size_t size)>;

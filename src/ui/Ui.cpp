@@ -336,7 +336,7 @@ struct Ui::Impl : Rml::EventListener
         std::set<std::shared_ptr<const Image>> now_;
         for (const UiRecent& r : s.recent)
             now_.insert(r.thumbnail);
-        for (const UiList* list : { &s.more, &s.found })
+        for (const UiList* list : { &s.more, &s.found, &s.onAir, &s.twitch, &s.inside })
             for (const UiRow& r : list->rows)
                 now_.insert(r.picture);
         now_.erase(nullptr);
@@ -364,24 +364,73 @@ struct Ui::Impl : Rml::EventListener
         float progress = -1;
         std::string link;
         bool opens = false, live = false;
+        std::string tag {}; // on the picture
     };
     std::map<std::string, std::vector<std::string>> links; // of the rows as they are drawn
-    // Pictures come in later one by one: they are set on their rows, which are not built anew under the user's hands
+    static std::string RowRml(const std::string& id, size_t k, const std::string& name, const Line& l)
+    {
+        const std::string n = std::to_string(k);
+        const std::string start = "<button class=\"" + name + "\" id=\"" + id + n + "\" data-cmd=\"" + l.cmd + "\" data-arg=\"" + n + "\">";
+        if (name == "chip")
+            return start + Escape(l.title) + "</button>";
+        if (name == "lrow")
+            return start + "<span class=\"name\">" + Escape(l.title) + "</span><span class=\"info\">" + Escape(l.live ? text::LiveRecent : !l.detail.empty() ? l.detail : l.length) + "</span>" +
+                   (l.opens ? "<img src=\"icon:chevron\" class=\"chevron\"/>" : "") + "</button>";
+        return start + "<span class=\"" + name + "pic\"><img id=\"" + id + "pic" + n + "\" class=\"none\" src=\"icon:play\"/>" +
+               (l.tag.empty() ? "" : "<span class=\"tag\">" + Escape(l.tag) + "</span>") + (l.length.empty() ? "" : "<span class=\"length\">" + Escape(l.length) + "</span>") +
+               (l.progress < 0 ? "" : "<span class=\"progress\"><div style=\"width: " + Number(std::clamp(l.progress, 0.0f, 1.0f) * 100) + "%;\"/></span>") +
+               "</span><span class=\"words\"><span class=\"name\">" + Escape(l.title) + "</span>" +
+               (l.detail.empty() ? "" : "<span class=\"info\">" + Escape(l.detail) + "</span>") + "</span>" + (l.opens ? "<img class=\"goes\" src=\"icon:arrow\"/>" : "") + "</button>";
+    }
+
+    // The first sentence stands out
+    static std::string Message(const std::string& words)
+    {
+        const size_t end = words.find(". ");
+        return "<div class=\"strong\">" + Escape(words.substr(0, end == words.npos ? end : end + 1)) + "</div>" + (end == words.npos ? "" : "<div>" + Escape(words.substr(end + 2)) + "</div>");
+    }
+
     void Rows(const char* id, const char* kind, const std::vector<Line>& lines)
     {
-        const std::string name = kind;
         std::string rml;
         for (size_t k = 0; k < lines.size(); ++k)
+            rml += RowRml(id, k, kind, lines[k]);
+        Draw(id, id, rml, lines);
+    }
+
+    // A source's page on Home: its sections, each in its own way. The rows are numbered through
+    void Sections(const char* box, const char* id, const char* cmd, const UiList& list)
+    {
+        static constexpr const char *kinds[] = { "lrow", "tile", "tile", "row", "chip" }, *groups[] = { "list", "grid", "posters", "list", "chips" }; // by player::RowsAs
+        std::vector<Line> lines = Lines(list, cmd);
+        for (Line& l : lines)
+            if (l.live)
+                l.tag = std::exchange(l.length, {});
+        std::vector<UiSection> all = list.sections;
+        if (all.empty())
+            all.push_back({ .rows = lines.size() });
+        std::string rml;
+        size_t k = 0;
+        for (const UiSection& part : all)
         {
-            const Line& l = lines[k];
-            const std::string n = std::to_string(k);
-            rml += "<button class=\"" + name + "\" id=\"" + id + n + "\" data-cmd=\"" + l.cmd + "\" data-arg=\"" + n + "\"><span class=\"" + name + "pic\"><img id=\"" + id + "pic" + n +
-                   "\" class=\"none\" src=\"icon:play\"/>" + (l.length.empty() ? "" : "<span class=\"length\">" + Escape(l.length) + "</span>") +
-                   (l.progress < 0 ? "" : "<span class=\"progress\"><div style=\"width: " + Number(std::clamp(l.progress, 0.0f, 1.0f) * 100) + "%;\"/></span>") +
-                   "</span><span class=\"words\"><span class=\"name\">" + Escape(l.title) + "</span>" +
-                   (l.detail.empty() ? "" : "<span class=\"info\">" + Escape(l.detail) + "</span>") + "</span>" + (l.opens ? "<img class=\"goes\" src=\"icon:arrow\"/>" : "") + "</button>";
+            const int as = std::clamp(part.as, 0, static_cast<int>(std::size(kinds)) - 1);
+            if (!part.head.empty())
+                rml += "<div class=\"parthead\"><h2>" + Escape(part.head) + "</h2><span>" + Escape(part.hint) + "</span></div>";
+            if (part.rows == 0 && !part.none.empty() && list.error.empty())
+                rml += "<div class=\"message\">" + Message(part.none) + "</div>";
+            rml += std::string("<div class=\"") + groups[as] + "\">";
+            for (const size_t end = (std::min)(k + part.rows, lines.size()); k < end; ++k)
+                rml += RowRml(id, k, kinds[as], lines[k]);
+            rml += "</div>";
         }
-        const auto at = cache.find(id);
+        lines.resize(k);
+        Draw(box, id, rml, lines);
+    }
+
+    // Pictures come in later one by one: they are set on their rows, which are not built anew under the user's hands
+    void Draw(const char* box, const char* id, const std::string& rml, const std::vector<Line>& lines)
+    {
+        const auto at = cache.find(box);
         const bool rebuilt = at == cache.end() || at->second != rml;
         if (rebuilt)
         {
@@ -393,10 +442,10 @@ struct Ui::Impl : Rml::EventListener
             const Rml::Element* focus = context->GetFocusElement();
             while (focus && focus->GetId().empty()) // a click gives it to the words inside the row, which have no name
                 focus = focus->GetParentNode();
-            const std::string had = Within(focus, id) && focus->GetId().starts_with(id) ? focus->GetId().substr(strlen(id)) : "";
+            const std::string had = Within(focus, box) && focus->GetId().starts_with(id) ? focus->GetId().substr(strlen(id)) : "";
             const size_t row = had.empty() || had.find_first_not_of("0123456789") != std::string::npos ? before.size() : std::stoul(had);
             const bool keys = keyboard;
-            Content(id, rml);
+            Content(box, rml);
             if (row < before.size() && !before[row].empty() && (row >= now_.size() || now_[row] != before[row]))
             {
                 const auto place = std::find(now_.begin(), now_.end(), before[row]);
@@ -411,7 +460,7 @@ struct Ui::Impl : Rml::EventListener
             const std::string picture = id + std::string("pic") + std::to_string(k);
             if (rebuilt)
                 cache.erase(picture + " src");
-            if (lines[k].picture)
+            if (lines[k].picture && El(picture))
             {
                 Attribute(picture.c_str(), "src", "thumb:" + pictures[lines[k].picture]);
                 El(picture)->SetClass("none", false);
@@ -454,14 +503,14 @@ struct Ui::Impl : Rml::EventListener
         Words("endopen", text::ChooseFile);
         std::vector<Line> recent;
         for (const UiRecent& r : s.recent)
-            recent.push_back({ "recent", r.title, r.detail, "", r.thumbnail, r.progress });
+            recent.push_back({ "recent", r.title, r.detail, "", r.thumbnail, r.progress, r.path });
         std::vector<Line> few(recent.begin(), recent.begin() + (std::min<size_t>)(recent.size(), document->IsClassSet("short") ? 0 : document->IsClassSet("compact") ? 2 : 3));
         Show("minihead", channel && !few.empty());
         const std::string recents = With(text::EndRecents, "{source}", std::string(text::SourceNames[std::clamp(s.endSource, 0, 3)]));
         Words("minihead", recents);
         Rows("minis", "mini", channel ? few : std::vector<Line>());
         Words("morehead", s.next ? text::NextInList : channel ? With(text::MoreFrom, "{channel}", s.channel) : recents);
-        const std::string note = !channel ? (recent.empty() ? text::NoRecent : "")
+        const std::string note = !channel ? (!recent.empty() ? "" : s.endSource == player::SourceLocal ? text::NoRecent : text::NoRecentOf[std::clamp(s.endSource, 0, player::Sources - 1)])
                                  : s.more.loading           ? text::Loading
                                  : !s.more.error.empty()    ? std::string(text::ListFailed) + " " + s.more.error
                                  : s.more.rows.empty()      ? text::ListNone
@@ -476,8 +525,8 @@ struct Ui::Impl : Rml::EventListener
     std::string Sought() const { return static_cast<Rml::ElementFormControl*>(El("findfield"))->GetValue(); }
 
     bool Twitch() const { return twitch && s.accountOffered; }
-    bool Inside() const { return Twitch() && s.opened && !s.accountName.empty(); }
-    const UiList& Found() const { return !Twitch() ? s.found : Inside() ? s.inside : s.twitch; } // what #found shows
+    bool Inside() const { return s.opened && (Twitch() ? !s.accountName.empty() : !s.open); } // of YouTube on Home only
+    const UiList& Found() const { return Inside() ? s.inside : Twitch() ? s.twitch : s.found; } // what #found shows
 
     // Into a list opened from a row, and out of it: the focus goes along
     void FollowInside(bool keys)
@@ -497,8 +546,9 @@ struct Ui::Impl : Rml::EventListener
         else
         {
             insideWaits = false;
-            for (size_t k = 0; k < Found().rows.size() && Twitch(); ++k)
-                if (Rml::Element* row = Found().rows[k].link == insideOf ? El("found" + std::to_string(k)) : nullptr; row && row->IsVisible(true))
+            const std::vector<UiRow>& from = Twitch() ? Found().rows : s.channels;
+            for (size_t k = 0; k < from.size(); ++k)
+                if (Rml::Element* row = from[k].link == insideOf ? El((Twitch() ? "found" : "chip") + std::to_string(k)) : nullptr; row && row->IsVisible(true))
                 {
                     if (keys)
                         row->Focus(keyboard = true);
@@ -520,7 +570,7 @@ struct Ui::Impl : Rml::EventListener
     void FocusFind() // where the search begins
     {
         context->Update();
-        for (const char* id : { "findfield", "connect", "found0", "findback" })
+        for (const char* id : { "findfield", "connect", "addonget", "found0", "findback" })
             if (Rml::Element* e = El(id); e && e->IsVisible(true))
             {
                 e->Focus(keyboard);
@@ -564,9 +614,17 @@ struct Ui::Impl : Rml::EventListener
         Words("findtw", text::TabTwitch);
         El("findyt")->SetClass("on", !side);
         El("findtw")->SetClass("on", side);
-        Show("findbox", !within && (!side || in), "flex");
-        Show("findback", within, "flex");
-        Words("findbackwords", text::BackToResults);
+        const bool lacks = home && !side && !s.addOnWhy.empty();
+        Show("addonpane", lacks);
+        Words("addonneed", With(text::AddOnNeedHead, "{source}", std::string(text::SourceNames[player::SourceYouTube])));
+        Words("addonwhy", s.addOnWhy);
+        Words("addonget", text::AddOnGet);
+        Words("addonnone", s.addOn.empty() ? text::AddOnNone : s.addOn);
+        Show("findbox", !lacks && !within && (!side || in), "flex");
+        Show("findback", !lacks && within, "flex");
+        Words("findbackwords", side ? text::BackToResults : text::BackToChannels);
+        Show("insidehead", home && !lacks && within);
+        Words("insidehead", s.insideHead);
         Attribute("findfield", "placeholder", side ? text::TwitchHint : home ? text::YouTubeHint : text::FindHint);
         Attribute("findfield", "maxlength", home && !side ? "20000" : "100"); // a link may be longer than words
         Words("findgo", text::FindGo);
@@ -574,31 +632,61 @@ struct Ui::Impl : Rml::EventListener
         // where the results are not in the way: before a search, and when its words are gone
         const bool words = Sought().find_first_not_of(' ') != std::string::npos;
         const bool account = side && !within && !list.loading && (!in || !words || !list.done);
-        Show("findnote", !side || in);
-        Words("findnote", list.loading          ? std::string(side ? text::LiveWait : text::FindWait)
-                          : account             ? std::string(text::TwitchStart)
-                          : !list.error.empty() ? std::string(within ? text::ListFailed : text::FindFailed) + " " + list.error
-                          : home && !side && !s.linkProblem.empty() ? s.linkProblem
-                          : !list.done          ? std::string(home ? text::YouTubeStart : text::FindStart)
-                          : within              ? (list.rows.empty() ? s.insideNone : s.insideHead)
-                          : list.rows.empty()   ? std::string(side ? text::TwitchNone : text::FindNone)
-                          : side                ? std::string(text::TwitchPick)
-                                                : With(text::FindCount, "{n}", static_cast<int>(list.rows.size())));
-        Show("found", !account, home && !side ? "flex" : "block"); // cards or rows
+        const bool start = home && !side && !within && !list.loading && (!words || !list.done); // the same for YouTube: the channels watched here
+        const std::string none = !list.sections.empty() && !list.sections[0].none.empty() ? list.sections[0].none : side ? text::TwitchNone : text::FindNone;
+        const bool failed = !list.error.empty() && !account && !start;
+        const std::string note = list.loading                             ? std::string(within && !side ? text::Loading : side ? text::LiveWait : text::FindWait)
+                                 : account                                ? std::string(text::TwitchStart)
+                                 : failed                                 ? std::string(within ? text::ListFailed : text::FindFailed) + " " + list.error
+                                 : home && !side && !s.linkProblem.empty() ? s.linkProblem
+                                 : start                                  ? std::string(text::YouTubeStart)
+                                 : !list.done                             ? std::string(text::FindStart)
+                                 : home && (within || list.rows.empty())  ? std::string() // the page says it
+                                 : list.rows.empty()                      ? none
+                                 : within                                 ? s.insideHead
+                                 : side                                   ? std::string(text::TwitchPick)
+                                                                          : With(text::FindCount, "{n}", static_cast<int>(list.rows.size()));
+        Show("findnote", !lacks && (!side || in) && !note.empty());
+        El("findnote")->SetClass("message", home && failed);
+        Content("findnote", home && failed ? Message(note) : Escape(note));
+        Show("found", !lacks && !account);
         FillAccount(account);
-        Show("findcancel", list.loading ? !within : !list.error.empty() && !account && (words || within)); // from inside, Back is the way out
+        Show("findcancel", !lacks && (list.loading ? !within : failed && (words || within))); // from inside, Back is the way out
         Words("findcancel", list.loading ? text::Cancel : text::TryAgain);
-        const bool start = home && !side && !list.loading && list.rows.empty();
-        Show("openyt", start, "flex");
+        Show("watched", start && !s.channels.empty());
+        Words("watchedhead", text::ChannelsHead);
+        Words("watchednote", text::ChannelsNote);
+        std::vector<Line> chips;
+        for (const UiRow& r : home ? s.channels : std::vector<UiRow>())
+            chips.push_back({ .cmd = "chip", .title = r.title, .link = r.link });
+        Rows("chip", "chip", chips);
+        const bool site = home && !side && !within && !lacks && !list.loading;
+        Show("openyt", site, "flex");
         Words("openytwords", text::OpenYouTube);
         Attribute("openyt", "data-tip", With(text::SiteTip, "{address}", text::Sites[0].shown));
-        Show("openytnote", start && !s.siteNote.empty());
+        Show("openytnote", site && !s.siteNote.empty());
         Words("openytnote", s.siteNote);
-        std::vector<Line> lines = Lines(list, "found");
-        for (Line& l : lines)
-            if (side && !l.length.empty()) // these rows have no picture to stand on
-                l.detail = l.live ? l.length + (l.detail.empty() ? "" : " \xC2\xB7 " + l.detail) : (l.detail.empty() ? "" : l.detail + " \xC2\xB7 ") + l.length;
-        Rows("found", side ? "onair" : home ? "tile" : "row", lines);
+        if (home)
+            Sections("foundrows", "found", "found", start ? UiList() : list);
+        else
+            Beside("foundrows", "found", list, side);
+    }
+
+    // The same beside a video: one row each. Twitch's have no picture there, so what stands on it goes into the words
+    void Beside(const char* box, const char* id, const UiList& list, bool plain)
+    {
+        std::vector<Line> lines = Lines(list, id);
+        std::string rml;
+        for (size_t k = 0; k < lines.size(); ++k)
+        {
+            Line& l = lines[k];
+            if (plain)
+                l.picture = nullptr;
+            if (plain && !l.length.empty())
+                l.detail = l.live ? l.length + (l.detail.empty() ? "" : " \xC2\xB7 " + l.detail) : (l.detail.empty() ? "" : l.detail + " \xC2\xB7 ") + l.length, l.length.clear();
+            rml += RowRml(id, k, plain ? "onair" : "row", l);
+        }
+        Draw(box, id, rml, lines);
     }
 
     void FillAccount(bool shown)
@@ -609,8 +697,9 @@ struct Ui::Impl : Rml::EventListener
         const bool in = !s.accountName.empty(), home = !s.open;
         El("acct")->SetClass("pane", home && !in);
         Show("accthead", in || home);
+        const bool drawn = home && in && !s.onAir.sections.empty(); // with its own head
+        Show("acctop", !drawn, home ? "flex" : "block");
         Words("accthead", !home ? text::AcctHead : in ? text::LiveHead : text::SignHead);
-        Words("accthint", home && in ? With(text::LiveHint, "{n}", 20) : "");
         Show("acctline", in && !home, "flex"); // on Home beside the tabs
         Words("pane1", text::SignFact1);
         Words("pane2", text::SignFact2);
@@ -621,7 +710,7 @@ struct Ui::Impl : Rml::EventListener
         const std::string note = !s.onAir.error.empty() ? s.onAir.error + (in ? "" : std::string(" ") + offer)
                                  : !in                  ? offer
                                  : !s.onAir.done         ? text::LiveWait
-                                 : s.onAir.rows.empty()  ? text::LiveNone
+                                 : s.onAir.rows.empty()  ? drawn ? "" : text::LiveNone
                                  : !home && s.onAir.rows.size() >= 20 ? With(text::LiveFirst, "{n}", static_cast<int>(s.onAir.rows.size()))
                                                         : "";
         Show("acctnote", !note.empty());
@@ -629,12 +718,15 @@ struct Ui::Impl : Rml::EventListener
         Show("connect", !in);
         Words("connect", text::ConnectTwitch);
         Show("onair", in);
-        Rows("onair", "onair", in ? Lines(s.onAir, "onair") : std::vector<Line>());
+        if (home)
+            Sections("onair", "onair", "onair", in ? s.onAir : UiList());
+        else
+            Beside("onair", "onair", in ? s.onAir : UiList(), true);
     }
 
     void OpenFind(bool on)
     {
-        if (!s.open)
+        if (!s.open) // the field is not there while a list is open: Arrive sees to it
             return Go(s.source == player::SourceTwitch && !Blocked() ? player::SourceTwitch : player::SourceYouTube, player::TabBrowse, To::Field);
         if (find == on)
             return;
@@ -734,7 +826,7 @@ struct Ui::Impl : Rml::EventListener
             Words("norecent", text::NoRecentOf[s.source]);
             std::vector<Line> cards;
             for (const UiRecent& r : s.recent)
-                cards.push_back({ "recent", r.title, r.detail, "", r.thumbnail, r.progress, r.path });
+                cards.push_back({ .cmd = "recent", .title = r.title, .detail = r.detail, .picture = r.thumbnail, .progress = r.progress, .link = r.path, .tag = r.live ? text::Live : "" });
             Rows("rec", "tile", cards);
             Show("clearlist", !s.recent.empty(), "inline-block");
             Words("clearlist", text::ClearList);
@@ -842,6 +934,8 @@ struct Ui::Impl : Rml::EventListener
         }
         if (!going.on || Card() || s.open || s.source != going.source || (going.tab >= 0 && s.tab != going.tab && !Blocked()))
             return;
+        if (going.to == To::Field && find && Inside())
+            return Emit(UiCommand::LeaveInside);
         going.on = false;
         if (going.to == To::Field && find)
             return FocusFind();
@@ -930,8 +1024,6 @@ struct Ui::Impl : Rml::EventListener
                 Reach(El(id == "homeout" || key == VK_RIGHT ? "tab1" : "tab0"));
             else if (Rml::Element* to = view ? Near(focus, key) : nullptr)
                 Reach(to);
-            else if (key == VK_LEFT && Inside())
-                Emit(UiCommand::LeaveInside);
             else if (key == VK_RIGHT && row < Found().rows.size() && Found().rows[row].opens)
                 OpenRow(row);
             return true;
@@ -954,7 +1046,7 @@ struct Ui::Impl : Rml::EventListener
             break;
         case player::HomeGo::Move:
             if (Rml::Element* to = Near(focus, key))
-                Reach(to);
+                Reach(key == VK_UP && to == El("findgo") ? El("findfield") : to); // the field and its button are one thing
             break;
         case player::HomeGo::Back: Emit(folder ? UiCommand::LeaveFolder : UiCommand::LeaveInside); break;
         case player::HomeGo::Stay:
@@ -1211,6 +1303,8 @@ struct Ui::Impl : Rml::EventListener
                  now - lastActivity > HideAfter;
         document->SetClass("hidden", hidden);
         context->Update();
+        for (const char* id : { "found", "onair" }) // the bar takes its room from the margin, not from the cards
+            El(id)->SetClass("scrolls", El(id)->GetScrollHeight() > El(id)->GetClientHeight() + 1);
         // Space and Enter would press what is not there any more. RmlUi itself gives the focus of what was hidden to its parent.
         if (const Rml::Element* e = context->GetFocusElement();
             !hidden && e && e != document && (!e->IsVisible(true) || (keyboard && e->GetComputedValues().tab_index() == Rml::Style::TabIndex::None)))
@@ -1396,6 +1490,10 @@ struct Ui::Impl : Rml::EventListener
             Emit(UiCommand::OpenSignIn);
         else if (cmd == "signcopy")
             copied = s.signCode, Emit(UiCommand::CopyCode);
+        else if (cmd == "chip" && k < static_cast<int>(s.channels.size()))
+            insideOf = s.channels[k].link, Emit(UiCommand::OpenInside, 0, insideOf);
+        else if (cmd == "getaddon")
+            Emit(UiCommand::GetAddOn);
         else if (cmd == "onair" && k < static_cast<int>(s.onAir.rows.size()))
             Emit(UiCommand::PlayLive, k, s.onAir.rows[k].link);
         else if (cmd == "more")
@@ -1817,13 +1915,18 @@ void Ui::Update(const UiState& state, double seconds)
     i.Fonts(state.channel);
     i.Fonts(state.insideHead);
     i.Fonts(state.folder);
-    for (const UiRow& r : state.folders)
-        i.Fonts(r.title);
+    for (const std::vector<UiRow>* rows : { &state.folders, &state.channels })
+        for (const UiRow& r : *rows)
+            i.Fonts(r.title);
     for (const UiRow& r : state.files.rows)
         i.Fonts(r.title);
     for (const UiList* list : { &state.more, &state.found, &state.onAir, &state.twitch, &state.inside })
+    {
         for (const UiRow& r : list->rows)
             i.Fonts(r.title), i.Fonts(r.detail);
+        for (const UiSection& part : list->sections)
+            i.Fonts(part.head), i.Fonts(part.hint);
+    }
     for (const auto* list : { &state.audioTracks, &state.subtitleTracks })
         for (const std::string& text : *list)
             i.Fonts(text);

@@ -146,7 +146,7 @@ UiList Videos(int count, bool channels)
     UiList list;
     list.done = true;
     for (int k = 0; k < count; ++k)
-        list.rows.push_back({ names[k % 6], channels ? "Kiln & Compass" : "", k == 4 ? "LIVE" : "18:4" + std::to_string(k % 10), k % 5 == 3 ? nullptr : Thumbnail(k) });
+        list.rows.push_back({ names[k % 6], channels ? "Kiln & Compass" : "", k == 4 ? "LIVE" : "18:4" + std::to_string(k % 10), k % 5 == 3 ? nullptr : Thumbnail(k), "", false, k == 4 });
     return list;
 }
 
@@ -332,6 +332,13 @@ void SavePng(const fs::path& path, Image image)
     Check(encoder->Commit(), "Commit");
 }
 
+UiList As(UiList list, int as, const char* head = "", const char* hint = "", const char* none = "")
+{
+    list.done = true;
+    list.sections = { { as, head, hint, none, list.rows.size() } };
+    return list;
+}
+
 void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
 {
     struct State
@@ -393,7 +400,21 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     clearing.cardHead = "Clear this list?", clearing.cardText = "The files stay where they are.", clearing.cardYes = "Clear", clearing.cardNo = "Cancel";
     UiState youtube = On(player::SourceYouTube, player::TabBrowse);
     UiState youtubeResults = youtube;
-    youtubeResults.found = Videos(20, true);
+    youtubeResults.found = As(Videos(20, true), player::AsGrid);
+    for (const char* name : { "Kiln & Compass", "Old Iron Workshop", "Quiet Clay", "Far Road Films" })
+        youtube.channels.push_back({ name, "", "", nullptr, name, true });
+    UiState youtubeMany = youtube;
+    for (const char* name : { "A channel with a very long name that has to be cut somewhere, and it goes on", "\xE5\xB0\x8F\xE3\x81\x95\xE3\x81\xAA\xE5\xB7\xA5\xE6\x88\xBF", "K", "Mudlark Studio" })
+        youtubeMany.channels.push_back({ name, "", "", nullptr, name, true });
+    UiState youtubeInside = youtube;
+    youtubeInside.opened = true, youtubeInside.insideHead = "Old Iron Workshop", youtubeInside.inside = youtubeResults.found;
+    UiState youtubeWaiting = youtube;
+    youtubeWaiting.found.loading = true;
+    UiState youtubeNone = youtube;
+    youtubeNone.found = As({}, player::AsGrid, "", "", "No videos found. Try other words.");
+    UiState youtubeAddOn = youtube;
+    youtubeAddOn.addOnWhy = "Playing a link needs two free programs: yt-dlp (finds the video on its page) and Deno (runs YouTube's page code for it). They are downloaded from their official GitHub pages "
+                            "into the player's own folder, about 66 MB.";
     UiState refused = AtEnd(true);
     refused.cardHead = "YouTube did not play this video";
     refused.cardText = "YouTube asked to confirm that you are not a bot. This often passes after a while. The browser may still play it.";
@@ -418,17 +439,22 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState connected = connect;
     connected.accountName = "moonjar_fan";
     connected.onAir.done = true;
-    for (const char* name : { "Kiln & Compass", "PaperMountains", "A channel with a very long name that has to be cut somewhere" })
-        connected.onAir.rows.push_back({ name, "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", nullptr });
+    for (const char* name : { "Kiln & Compass", "PaperMountains", "A channel with a very long name that has to be cut somewhere", "tin_lantern", "ridge_runner", "quietclay", "farroadfilms" })
+        connected.onAir.rows.push_back({ name, "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", connected.onAir.rows.size() == 1 ? nullptr : Thumbnail(static_cast<int>(connected.onAir.rows.size())), name, false, true });
+    connected.onAir = As(connected.onAir, player::AsPosters, "Live now", "Channels you follow. The first 20 that are live.", "None of them is live right now.");
+    UiState nobody = connected;
+    nobody.onAir.rows.clear(), nobody.onAir.sections[0].rows = 0;
     UiState twitchFound = connected;
     twitchFound.twitch.done = true;
     twitchFound.twitch.rows = { { "Kiln Simulator 2026", "Game: most watched videos this week", "", nullptr, "game 1", true },
-                                { "KilnAndCompass", "LIVE \xC2\xB7 A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "", nullptr, "l1" },
+                                { "KilnAndCompass", "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", nullptr, "l1", false, true },
                                 { "KilnAndCompass", "Past videos", "", nullptr, "channel 1", true }, { "kiln_of_the_north", "Past videos", "", nullptr, "channel 2", true } };
+    twitchFound.twitch = As(twitchFound.twitch, player::AsList);
     UiState inside = twitchFound;
     inside.opened = true, inside.insideHead = "Past videos of KilnAndCompass", inside.inside.done = true;
     for (int k = 0; k < 20; ++k)
-        inside.inside.rows.push_back({ "Building a kiln from scratch, part " + std::to_string(20 - k), "3:08:33 \xC2\xB7 2026-12-" + std::to_string(28 - k), "", nullptr, "v" + std::to_string(k) });
+        inside.inside.rows.push_back({ "Building a kiln from scratch, part " + std::to_string(20 - k), "2026-12-" + std::to_string(28 - k), "3:08:33", k % 5 ? Thumbnail(k) : nullptr, "v" + std::to_string(k) });
+    inside.inside = As(inside.inside, player::AsGrid);
     UiState insideFailed = inside;
     insideFailed.inside = {}, insideFailed.inside.done = true, insideFailed.inside.error = "Twitch did not answer. Check the internet connection.";
     UiState sign = connect;
@@ -444,7 +470,16 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
         return search;
     };
     UiState failedSearch = youtube;
+    failedSearch.found.done = true;
     failedSearch.found.error = "YouTube did not answer. Check the internet connection.";
+    UiState shelves = connected; // a page of several sections, as a service's front page has them
+    shelves.onAir.rows.insert(shelves.onAir.rows.end(), inside.inside.rows.begin(), inside.inside.rows.begin() + 9);
+    shelves.onAir.sections.push_back({ player::AsPictureList, "Go on with", "", "", 2 });
+    shelves.onAir.sections.push_back({ player::AsPosters, "Nothing here", "A row that is empty", "Nothing new. Come back later.", 0 });
+    shelves.onAir.sections.push_back({ player::AsPosters, "New this week", "", "", 7 });
+    UiState twitchRecents = On(player::SourceTwitch, player::TabRecents, true);
+    twitchRecents.accountOffered = true, twitchRecents.accountName = "moonjar_fan";
+    twitchRecents.recent = { { "a", "tin_lantern", "Live", -1, Thumbnail(1), true }, { "b", "ridge_runner", "Channel", -1, Thumbnail(2) }, { "c", "Day 40: the whole port in one sitting", "1 h 12 min left", 0.6f, Thumbnail(3) } };
     std::vector<State> states = {
         { "end", AtEnd(true), {} },              { "end-local", AtEnd(false), {} },
         { "end-nolist", noList, {} },            { "refused", refused, {} },
@@ -472,11 +507,15 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
         { "focus-tab", Home(true), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_RIGHT } },
         { "focus-card", Home(true), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_DOWN, VK_RIGHT } },
         { "youtube-recents", On(player::SourceYouTube, player::TabRecents, true), {} },
-        { "youtube-browse", youtube, {} }, { "focus-field", youtube, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB } },  { "youtube-results", youtubeResults, { 'Y', VK_DOWN, VK_RIGHT } },
-        { "youtube-failed", failedSearch, {} },
+        { "youtube-browse", youtube, {} }, { "focus-field", youtube, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB } },  { "youtube-results", youtubeResults, { 'Y', VK_LEFT, -2, VK_DOWN, VK_RIGHT } },
+        { "youtube-end", youtubeResults, { 'Y', VK_LEFT, -2, VK_TAB, VK_TAB, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN } },
+        { "youtube-failed", failedSearch, { 'Y', VK_LEFT, -2 } }, { "youtube-waiting", youtubeWaiting, { 'Y', VK_LEFT, -2 } }, { "youtube-none", youtubeNone, { 'Y', VK_LEFT, -2 } },
+        { "youtube-channels", youtubeMany, { 'Y', VK_DOWN } }, { "youtube-opened", youtubeInside, {} }, { "youtube-addon", youtubeAddOn, {} },
+        { "twitch-recents", twitchRecents, {} }, { "twitch-nobody", nobody, {} }, { "shelves", shelves, {} },
+        { "twitch-scrolled", connected, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_RIGHT } },
         { "twitch-connect", connect, {} },       { "twitch-browse", connected, {} },
-        { "twitch-results", twitchFound, { 'Y', VK_LEFT, -2, VK_DOWN } }, { "twitch-opened", inside, { 'Y' } },
-        { "twitch-opened-failed", insideFailed, { 'Y' } },
+        { "twitch-results", twitchFound, { 'Y', VK_LEFT, -2, VK_DOWN } }, { "twitch-opened", inside, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_DOWN } },
+        { "twitch-opened-failed", insideFailed, {} },
         { "twitch-blocked", On(player::SourceTwitch, player::TabBrowse), {} },
         { "crunchyroll-blocked", On(player::SourceCrunchyroll, player::TabBrowse), {} },
         // the cheetah starts at 0.6 s: sprint, gathering, the boom, easing off, leaving under the window buttons' edge
@@ -1199,6 +1238,116 @@ void Inputs(Gpu& gpu)
         Expect(in.ui->Find("blockedtext", x, y) && !in.ui->Find("tab0", x, y) && !in.ui->Find("findfield", x, y), "a build without Twitch says so");
     }
     {
+        // YouTube's Browse on Home: the channels, a search, an opened channel
+        const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}}";
+        int x = 0, y = 0;
+        UiState s = On(player::SourceYouTube, player::TabBrowse);
+        s.channels = { { "One", "", "", nullptr, "cone", true }, { hostile, "", "", nullptr, "ctwo", true } };
+        Input in(gpu, s);
+        Expect(in.ui->TakeCommands().empty(), "showing it asks for nothing");
+        Expect(!in.ui->Find("evil", x, y), "a channel's name is text");
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src1", "tab1", "findfield", "findgo", "chip0", "chip1", "openyt" }, "YouTube before a search");
+        in.Click("findfield");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "chip0", "Down from the field: " + in.ui->Focused());
+        in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "chip1", "Right to the next channel: " + in.ui->Focused());
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "ctwo", "Enter opens a channel");
+        in.state.opened = true, in.state.insideHead = hostile, in.state.inside.loading = true;
+        in.Step();
+        Expect(in.ui->Focused() == "findback" && !in.ui->Find("findfield", x, y) && !in.ui->Find("chip0", x, y) && !in.ui->Find("openyt", x, y) && !in.ui->Find("evil", x, y), "inside, waiting: " + in.ui->Focused());
+        in.state.inside = {}, in.state.inside.error = hostile;
+        in.Step();
+        Expect(!in.ui->Find("evil", x, y), "what went wrong is text");
+        c = in.Click("findcancel");
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text.empty(), "a failed list: once more");
+        in.state.inside = As({}, player::AsGrid);
+        for (int k = 0; k < 6; ++k)
+            in.state.inside.rows.push_back({ "v", "", "1:00", nullptr, "link-" + std::to_string(k) });
+        in.state.inside.sections[0].rows = 6;
+        in.Key(VK_TAB);
+        in.Step();
+        in.Click("findback");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "found0", "Down from Back: " + in.ui->Focused());
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "found4", "four beside each other: " + in.ui->Focused());
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFound && c[0].text == "link-4", "a video plays");
+        Expect(in.Key(VK_LEFT).empty(), "Left at the first card does not leave the list");
+        One(in.Key(VK_ESCAPE), UiCommand::LeaveInside, 0, "Escape goes back");
+        One(in.Key(VK_BACK), UiCommand::LeaveInside, 0, "Backspace too");
+        One(in.Click("findback"), UiCommand::LeaveInside, 0, "and the button");
+        in.Key(VK_TAB);
+        in.state.opened = false, in.state.inside = {};
+        in.Step();
+        Expect(in.ui->Focused() == "chip1", "the channel it came from has the focus: " + in.ui->Focused());
+        // Y brings the field, out of an opened list too
+        in.state.opened = true, in.state.inside.loading = true;
+        in.Step();
+        in.Key('Y');
+        One(in.Take(), UiCommand::LeaveInside, 0, "Y leaves the list first");
+        in.state.opened = false, in.state.inside = {};
+        in.Step(), in.Take(); // it was said again while the list was still there
+        Expect(in.ui->Focused() == "findfield", "and the field is ready: " + in.ui->Focused());
+        // the results take the channels' place, and give it back when the words are gone
+        in.ui->Key('K', false, false), in.ui->Text('k');
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::Search && c[0].text == "k", "a search");
+        in.state.found = As({ .rows = { { hostile, hostile, "1:00", nullptr, "link-a" }, { "b", "b", "LIVE", nullptr, "link-b", false, true } } }, player::AsGrid);
+        in.Step();
+        Expect(in.ui->Find("found1", x, y) && !in.ui->Find("chip0", x, y) && in.ui->Find("openyt", x, y) && !in.ui->Find("evil", x, y), "the results");
+        in.Key(VK_DOWN);
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "findfield", "Up from the first card: " + in.ui->Focused());
+        in.Key(VK_BACK);
+        in.Step();
+        Expect(in.ui->Find("chip0", x, y) && !in.ui->Find("found0", x, y), "no words: the channels again");
+    }
+    {
+        // YouTube without its add-on: one pane, one button
+        int x = 0, y = 0;
+        UiState s = On(player::SourceYouTube, player::TabBrowse);
+        s.channels = { { "One", "", "", nullptr, "cone", true } };
+        s.addOnWhy = "It is needed.";
+        Input in(gpu, s);
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src1", "tab1", "addonget" }, "no add-on");
+        in.Key('Y');
+        Expect(in.ui->Focused() == "addonget", "Y goes to its button: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::GetAddOn, 0, "Download the add-on");
+        in.state.addOnWhy.clear();
+        in.Step();
+        Expect(in.ui->Find("findfield", x, y) && in.ui->Find("chip0", x, y) && !in.ui->Find("addonget", x, y), "then the field");
+    }
+    {
+        // a page of several sections, as a source may give it: heads are text, the rows are numbered through, a live one wears its tag
+        const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}}";
+        int x = 0, y = 0;
+        UiState s = On(player::SourceTwitch, player::TabBrowse);
+        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        for (int k = 0; k < 10; ++k)
+            s.onAir.rows.push_back({ hostile, hostile, "LIVE", nullptr, "l" + std::to_string(k), false, true });
+        s.onAir.sections = { { player::AsPosters, hostile, hostile, "", 7 }, { player::AsList, hostile, "", hostile, 0 }, { player::AsPosters, "Two", "", "", 3 } };
+        Input in(gpu, s);
+        in.ui->TakeCommands();
+        Expect(!in.ui->Find("evil", x, y), "heads, hints and what an empty one says are text");
+        in.Click("findfield");
+        in.Key(VK_DOWN);
+        for (int k = 0; k < 6; ++k)
+            in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "onair6", "Right goes to the row's end: " + in.ui->Focused());
+        in.Key(VK_DOWN);
+        const std::string below = in.ui->Focused();
+        Expect(below == "onair7" || below == "onair8" || below == "onair9", "Down goes to the next section: " + below);
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayLive && c[0].text == "l" + below.substr(5), "and its own row plays");
+        // the counts do not fit the rows: what is there is drawn, nothing more
+        in.state.onAir.sections = { { player::AsGrid, "", "", "", 4 }, { 99, "", "", "", 50 } };
+        in.Step();
+        Expect(in.ui->Find("onair0", x, y) && !in.ui->Find("onair10", x, y), "counts and kinds that are wrong");
+    }
+    {
         // what is hidden is not pressed by Space or Enter
         UiState s = playing;
         s.found.done = true;
@@ -1401,7 +1550,7 @@ void Inputs(Gpu& gpu)
         in.Key(VK_DOWN);
         c = in.Key(VK_RIGHT);
         Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "channel 1", "Right opens a list");
-        in.state.opened = true, in.state.inside.loading = true, in.state.insideHead = hostile, in.state.insideNone = "none";
+        in.state.opened = true, in.state.inside.loading = true, in.state.insideHead = hostile;
         in.Step();
         Expect(in.ui->Focused() == "findback" && !in.ui->Find("findfield", x, y) && !in.ui->Find("findtw", x, y) && !in.ui->Find("found0", x, y), "inside, waiting: " + in.ui->Focused());
         in.state.inside = {}, in.state.inside.done = true;

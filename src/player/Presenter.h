@@ -149,8 +149,11 @@ class Presenter
     void OpenSite(int site);
     void LeaveSite();
     void OfferCopied();
-    UiList Show(const Lookup& lookup) const;
-    UiList Show(const player::Account::Results& r) const;
+    UiList Show(const player::Page& page, bool loading, bool done, const std::string& error) const;
+    UiList Show(const Lookup& l) const { return Show(l.page, l.loading, !l.key.empty() && !l.loading, l.error); }
+    UiList Show(const player::Account::Results& r) const { return Show(r.page, r.loading, r.done, r.problem); }
+    bool OnYouTube() const { return _file.empty() && _settings.source == player::SourceYouTube; } // Home's
+    std::vector<player::Row> Channels() const; // of the YouTube videos played here, the newest first
     std::vector<UiRow> Rows(const std::vector<player::Row>& rows) const;
     bool AtEnd() const { return !_file.empty() && !Live() && _status.state == PlayerStatus::Ended; }
     std::string LinkName() const;
@@ -242,6 +245,8 @@ class Presenter
     std::string _next; // Follow's link until it plays; empty: none
     bool _forSearch = false; // the add-on is wanted for a search
     Lookup _channel, _search, _playlist;
+    Lookup _inside; // a channel opened under YouTube on Home
+    std::string _insideHead;
     std::string _askedList;    // the playlist of the link being opened; it counts once that plays
     double _nextAt = 0;        // when the next one of the playlist starts; 0: it does not
     bool _nextOff = false;     // the user does not want it, or it was tried
@@ -250,7 +255,7 @@ class Presenter
     std::unique_ptr<player::Account> _account; // Twitch
     player::Account::View _twitch; // its last news
     int _codeMinutes = 0;
-    std::string _link, _linkError, _linkProblem, _addOn, _what;
+    std::string _link, _linkError, _linkProblem, _addOn, _addOnWhy, _what;
     bool _over = false; // Failed: a live stream has ended
     double _pausedAt = 0; // a live stream; 0: not paused
     double _share = 0, _addOnBytes = 0;

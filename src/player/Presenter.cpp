@@ -325,6 +325,7 @@ void Presenter::ReadAddOn()
 {
     const youtube::AddOn a = _addOnFolder.empty() ? youtube::AddOn {} : _backend.state(_addOnFolder);
     _addOn.clear();
+    _addOnWhy = a.installed || _addOnFolder.empty() ? std::string() : Replace(text::AskText, "{n}", std::llround(static_cast<double>(a.downloadBytes) / 1e6));
     if (a.ytdlp.empty() && a.deno.empty())
         return;
     _addOn = text::AddOnLine;
@@ -497,12 +498,12 @@ void Presenter::Lists()
     const double now = Clock::Qpc();
     _endedAt = !AtEnd() ? 0 : _endedAt > 0 ? _endedAt : now;
     Look(_channel, AtEnd() && now - _endedAt > 0.5 && !_resolved.channelId.empty() && !Neighbour(1) && !_playlist.loading ? "c" + _resolved.channelId : std::string());
-    const bool changed = LookupNews(_channel) | LookupNews(_search) | LookupNews(_playlist);
+    const bool changed = LookupNews(_channel) | LookupNews(_search) | LookupNews(_playlist) | LookupNews(_inside);
     if (changed || _pictures->News())
         _dirty = true;
     std::vector<std::string> links;
-    for (const Lookup* l : { &_search, &_channel })
-        for (const player::Row& f : l->page.Rows())
+    for (const player::Page* page : { &_inside.page, &_search.page, &_channel.page, &_twitch.videos.page, &_twitch.live, &_twitch.found.page })
+        for (const player::Row& f : page->Rows())
             if (!f.picture.empty())
                 links.push_back(f.picture);
     if (AtEnd() && Neighbour(1))
@@ -593,17 +594,23 @@ std::vector<player::Row> Presenter::Following() const
     return { from, from + (std::min<ptrdiff_t>)(Playlist().end() - from, youtube::kListed) };
 }
 
-UiList Presenter::Show(const Lookup& l) const
+UiList Presenter::Show(const player::Page& page, bool loading, bool done, const std::string& error) const
 {
-    UiList out;
-    out.loading = l.loading;
-    out.done = !l.key.empty() && !l.loading;
-    out.error = l.error;
-    out.rows = Rows(l.page.Rows());
+    UiList out { Rows(page.Rows()), loading, done, error };
+    for (const player::Section& s : page.sections)
+        out.sections.push_back({ s.as, s.head, s.hint, s.none, s.rows.size() });
     return out;
 }
 
-UiList Presenter::Show(const player::Account::Results& r) const { return { Rows(r.page.Rows()), r.loading, r.done, r.problem }; }
+std::vector<player::Row> Presenter::Channels() const
+{
+    std::vector<player::Row> out;
+    for (const player::Recent& r : _recent)
+        if (!r.channelId.empty() && !r.channel.empty() && out.size() < 8 && SourceOf(r.path) == player::SourceYouTube &&
+            std::none_of(out.begin(), out.end(), [&](const player::Row& o) { return o.id == "c" + r.channelId; }))
+            out.push_back({ .id = "c" + r.channelId, .title = r.channel, .opens = true, .head = r.channel });
+    return out;
+}
 
 std::vector<UiRow> Presenter::Rows(const std::vector<player::Row>& rows) const
 {
@@ -1243,12 +1250,19 @@ UiState Presenter::State(const PlayerStatus& status)
     s.found = Show(_search);
     s.accountOffered = _twitch.offered;
     s.accountName = _twitch.name;
-    s.onAir = { Rows(_twitch.live.Rows()), _twitch.loading, _twitch.listed, _twitch.signing ? std::string() : _twitch.problem };
+    s.onAir = Show(_twitch.live, _twitch.loading, _twitch.listed, _twitch.signing ? std::string() : _twitch.problem);
     s.twitch = Show(_twitch.found);
     s.opened = _twitch.opened;
     s.inside = Show(_twitch.videos);
     s.insideHead = _twitch.of.head;
-    s.insideNone = _twitch.videos.page.sections.empty() ? std::string() : _twitch.videos.page.sections.front().none;
+    if (OnYouTube())
+    {
+        s.channels = Rows(Channels());
+        s.addOnWhy = _addOnWhy;
+        s.opened = !_inside.key.empty();
+        s.inside = Show(_inside);
+        s.insideHead = _insideHead;
+    }
     s.previous = Neighbour(-1), s.next = Neighbour(1);
     s.inList = s.previous || s.next;
     if (_nextAt > 0 && s.next)
@@ -1276,12 +1290,15 @@ UiState Presenter::State(const PlayerStatus& status)
             if (added && !r.thumbnail.empty())
                 at->second = LoadThumbnail(fs::path(_options.data) / r.thumbnail);
             const long long left = std::llround((std::max)(r.duration - r.position, 0.0) / 60);
+            const std::vector<player::Row> onAir = r.duration <= 0 ? _twitch.live.Rows() : std::vector<player::Row> {};
+            const bool live = std::any_of(onAir.begin(), onAir.end(), [&](const player::Row& l) { return l.id == r.path; });
             s.recent.push_back({ r.path, r.title.empty() ? FileName(r.path) : r.title,
-                                 r.duration <= 0                ? std::string(text::LiveRecent)
+                                 // nobody is asked for this: a channel may be live without the player knowing
+                                 r.duration <= 0                ? std::string(live || SourceOf(r.path) != player::SourceTwitch ? text::LiveRecent : text::ChannelWord)
                                  : r.position > 0.95 * r.duration ? std::string(text::Watched)
                                  : left < 60                    ? Replace(text::MinutesLeft, "{n}", (std::max)(left, 1LL))
                                                                 : Replace(Replace(text::HoursLeft, "{h}", left / 60), "{m}", left % 60),
-                                 r.duration > 0 ? float(r.position / r.duration) : 0.0f, at->second });
+                                 r.duration > 0 ? float(r.position / r.duration) : -1.0f, at->second, live });
         }
     return s;
 }
@@ -1353,8 +1370,16 @@ void Presenter::Commands()
         case UiCommand::LookLive: _account->Look(); break;
         case UiCommand::SearchTwitch: _account->Find(youtube::SearchWords(c.text)); break; // the words are not logged
         case UiCommand::StopTwitch: _account->Stop(); break;
-        case UiCommand::LeaveInside: _account->Back(); break;
+        case UiCommand::LeaveInside: OnYouTube() ? Look(_inside, {}) : _account->Back(); break;
         case UiCommand::OpenInside:
+            if (OnYouTube())
+            {
+                const std::string page = c.text.empty() ? std::exchange(_inside.key, {}) : c.text;
+                for (const player::Row& r : Channels())
+                    if (r.id == page)
+                        _insideHead = r.head, Look(_inside, page);
+                break;
+            }
             if (c.text.empty())
                 _account->Open(_twitch.of);
             for (const player::Row& e : _twitch.found.page.Rows())
@@ -1403,7 +1428,7 @@ void Presenter::Commands()
             if (!_file.empty() || _addOnFolder.empty())
                 break;
             DropLink();
-            for (Lookup* l : { &_search, &_channel, &_playlist }) // what still runs yt-dlp
+            for (Lookup* l : { &_search, &_channel, &_playlist, &_inside }) // what still runs yt-dlp
                 Look(*l, {});
             if (_addOn.empty() && c.type == UiCommand::UpdateAddOn) // none yet: what it is, and how large
             {
@@ -1417,6 +1442,13 @@ void Presenter::Commands()
             {
                 Event("add-on remove");
                 _links->Start(player::Links::Job::Remove);
+            }
+            break;
+        case UiCommand::GetAddOn:
+            if (OnYouTube() && _step == LinkStep::None && !_addOnWhy.empty())
+            {
+                DropLink();
+                Install();
             }
             break;
         case UiCommand::Play:
@@ -1796,7 +1828,7 @@ void Presenter::Loop()
     const fs::path data(_options.data);
     _addOnFolder = data.is_absolute() ? data / L"youtube" : fs::path();
     _links = std::make_unique<player::Links>(_backend, _addOnFolder);
-    for (Lookup* l : { &_channel, &_search, &_playlist })
+    for (Lookup* l : { &_channel, &_search, &_playlist, &_inside })
         l->links = std::make_unique<player::Links>(_backend, _addOnFolder);
     _pictures = std::make_unique<player::Pictures>(_backend);
     _account = std::make_unique<player::Account>(*player::ById(_backend.sources, player::SourceTwitch), data.is_absolute() ? data / L"twitch.key" : fs::path());

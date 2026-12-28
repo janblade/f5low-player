@@ -164,13 +164,23 @@
         <div id="findtabs"><button id="findyt" data-cmd="side" data-arg="0"/><button id="findtw" data-cmd="side" data-arg="1"/></div>
         <div id="findbox"><input type="text" id="findfield" maxlength="100"/><button id="findgo" data-cmd="search"/></div>
         <button id="findback" class="line" data-cmd="leave"><img src="icon:back" class="i16"/><span id="findbackwords"/></button>
+        <h2 id="insidehead"/>
         <div id="findnote" class="note"/>
-        <button id="openyt" class="line" data-cmd="site" data-arg="0"><img src="icon:out" class="i16"/><span id="openytwords"/></button>
-        <div id="openytnote" class="note"/>
         <button id="findcancel" class="line" data-cmd="cancelsearch"/>
-        <div id="found"/>
+        <div id="addonpane" class="pane">
+            <h2 id="addonneed"/>
+            <div id="addonwhy"/>
+            <button id="addonget" data-cmd="getaddon"/>
+            <div id="addonnone"/>
+        </div>
+        <div id="found">
+            <div id="watched"><h2 id="watchedhead"/><div id="chip" class="chips"/><div id="watchednote"/></div>
+            <div id="foundrows"/>
+            <button id="openyt" class="line" data-cmd="site" data-arg="0"><img src="icon:out" class="i16"/><span id="openytwords"/></button>
+            <div id="openytnote" class="note"/>
+        </div>
         <div id="acct">
-            <div id="acctop"><div id="accthead"/><span id="accthint"/></div>
+            <div id="acctop"><div id="accthead"/></div>
             <div id="acctline"><span id="acctname"/><button id="signout" class="line" data-cmd="signout"/></div>
             <div id="acctnote" class="note"/>
             <button id="connect" class="line" data-cmd="connect"/>

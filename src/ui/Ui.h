@@ -11,8 +11,9 @@
 struct UiRecent
 {
     std::string path, title, detail;
-    float progress = 0;                     // watched part, 0..1
+    float progress = 0;                     // watched part, 0..1; below 0: it has none
     std::shared_ptr<const Image> thumbnail; // R8G8B8A8, or none
+    bool live = false;                      // a channel known to be live now
 };
 
 struct UiRow // a video in a list
@@ -24,11 +25,19 @@ struct UiRow // a video in a list
     bool live = false;                    // length says so
 };
 
+struct UiSection // of a list, drawn on Home from top to bottom; elsewhere only the rows show
+{
+    int as = 0; // player::RowsAs
+    std::string head, hint, none; // none: what it says without rows
+    size_t rows = 0;              // how many of the list's, after those of the sections before
+};
+
 struct UiList
 {
     std::vector<UiRow> rows;
     bool loading = false, done = false; // done: it was asked for, rows or none
     std::string error;
+    std::vector<UiSection> sections; // none: one list
 };
 
 struct UiGenerator
@@ -94,9 +103,11 @@ struct UiState // all texts UTF-8
     std::string accountName; // connected as; empty: not
     UiList onAir;             // followed channels that are live. Its error shows without a name too
     UiList twitch;            // what its search found
-    bool opened = false;      // one of these rows, and
+    bool opened = false;      // one of these rows (on Home, under YouTube: one of `channels`), and
     UiList inside;            // the videos in it
-    std::string insideHead, insideNone; // what they are, and what to say if there are none
+    std::string insideHead;   // what they are
+    std::vector<UiRow> channels; // YouTube's that were watched here, as buttons before a search
+    std::string addOnWhy;     // YouTube needs the link add-on first: what that is. Empty: it is here
     bool signing = false;    // the message is the sign-in's
     std::string signCode;    // empty: not here yet, or over
     int signMinutes = 0;     // it is good for
@@ -159,7 +170,7 @@ struct UiCommand
         LookLive,  // the search's Twitch side shows while connected
         SearchTwitch, // text: the words
         StopTwitch,   // that search
-        OpenInside,   // text: the row's link; empty: the list failed, once more
+        OpenInside,   // text: the row's link, of Twitch's or of `channels`; empty: the list failed, once more
         LeaveInside,
         PlayLive,  // text: the row's link
         NextVideo,
@@ -171,7 +182,8 @@ struct UiCommand
         ClearRecent,  // the source's; asks first
         OpenFolder,   // text: the row's link
         LeaveFolder,
-        PlayFile // text: the row's link
+        PlayFile, // text: the row's link
+        GetAddOn  // it is not here yet, and what it is was shown
     };
     Type type;
     double number = 0;

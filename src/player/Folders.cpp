@@ -21,6 +21,15 @@ bool IsVideo(std::wstring_view name)
     return std::any_of(std::begin(kEnds), std::end(kEnds), [&](const wchar_t* e) { return CompareStringOrdinal(end.data(), static_cast<int>(end.size()), e, -1, TRUE) == CSTR_EQUAL; });
 }
 
+bool OnThisPc(const std::wstring& folder, const std::function<unsigned(const wchar_t*)>& driveType)
+{
+    if (folder.size() < 3 || folder[1] != L':')
+        return false;
+    const std::wstring root = folder.substr(0, 2) + L"\\";
+    const unsigned type = driveType ? driveType(root.c_str()) : GetDriveTypeW(root.c_str());
+    return type == DRIVE_FIXED || type == DRIVE_REMOVABLE || type == DRIVE_CDROM || type == DRIVE_RAMDISK; // else a share, maybe one that is not connected
+}
+
 std::string PlainName(std::string_view name)
 {
     std::string out;

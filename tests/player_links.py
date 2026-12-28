@@ -1,7 +1,7 @@
 # YouTube links in the window, driven as tests/player_run.py drives it: f5player_fake with its stand-in add-on and resolver
 # (tests/fake_youtube.cpp), posted messages to the test window only. No internet, no clipboard: paste reads clipboard.txt.
 #   python tests/player_links.py <work folder> <case> | shots <picture folder> [size..]
-# The cases: home flow sites source failure lost live cancel end search browser playlist twitch crunchyroll pictures recents browse secrets.
+# The cases: home flow sites source failure lost live cancel end search browser playlist twitch crunchyroll pictures recents apart browse secrets.
 # "secrets" looks through everything the runs before it wrote in that work folder.
 import os, re, shutil, sys, time
 
@@ -1048,6 +1048,100 @@ def recents(work):
         p.keys(ENTER, then=0.5)
         check(p.process.poll() is None and not p.count("^open at|^resolve"), "a file that is none of ours: an empty list, " + name)
         p.close()
+
+
+def apart(work):
+    """one source's list, folder and sentence is not another's; and a folder that is not on this PC is left alone"""
+    films = os.path.join(work, "apart_films")
+    os.makedirs(films, exist_ok=True)
+    for name in ("one.mkv", "two.mkv", "broken.mkv"):
+        open(os.path.join(films, name), "w").close()
+    path = lambda name: os.path.join(films, name)
+    local = lambda: [r.split("\t")[0] for r in lines(p, "recent.txt")[1:]]
+    others = lambda: [r.split("\t")[0] for r in lines(p, "history.txt")[1:]]
+    folders = lambda: lines(p, "folders.txt")[1:]
+
+    p = Run(work, "apart", installed=True)
+    p.wait(1.5)
+    drop(p, path("broken.mkv"))
+    p.wait(0.5)
+    check(p.count("^open at .*broken") == 1 and not folders(), "a file that did not open leaves no folder behind: %s" % folders())
+    drop(p, path("one.mkv"))
+    p.wait(1)
+    check(folders() == [films], "one that shows a picture does: %s" % folders())
+    drop(p, "https://youtu.be/abcdefghij1")
+    p.until(r"^open at .*abcdefghij1")
+    p.wait(1)
+    p.keys(BACK, then=0.8)
+    check(local() == [path("one.mkv")] and others() == [WATCH + "abcdefghij1"], "one of each: %s %s" % (local(), others()))
+
+    p.ctrl("2")
+    p.keys(DOWN, ENTER, then=0.4)  # YouTube: Clear this list
+    p.clipboard("https://youtu.be/bbbbbbbbbb2")
+    p.ctrl("V")
+    p.yes()
+    p.wait(0.5)
+    check(local() == [path("one.mkv")] and not others(), "a link pasted under the question changes nothing: YouTube's list is cleared: %s %s" % (local(), others()))
+
+    # another player on the same folder added to Local's list meanwhile
+    drop(p, "https://youtu.be/abcdefghij3")
+    p.until(r"^open at .*abcdefghij3")
+    p.wait(1)
+    p.keys(BACK, then=0.8)
+    with open(os.path.join(p.data, "recent.txt"), "a", encoding="utf-8", newline="\n") as f:
+        f.write(path("two.mkv") + "\t10\t600\t\t\n")
+    p.ctrl("2")
+    p.keys(DELETE, then=0.5)
+    check(not others() and local() == [path("one.mkv"), path("two.mkv")], "removing one of YouTube's writes YouTube's file only: %s %s" % (others(), local()))
+
+    # a sentence about a link stays where the link was typed
+    edits = lambda: p.count("^command 36 ")
+    p.ctrl("1")
+    p.other_tab()  # Browse
+    p.keys(DOWN, DOWN, RIGHT, then=0.2)
+    p.ctrl("V")  # into the box
+    p.wait(0.3)
+    p.ctrl("A")
+    p.type("ftp://example.org/x")
+    p.keys(ENTER, then=0.5)
+    said = p.count("^refused ")
+    p.ctrl("2")
+    p.other_tab()  # YouTube, Browse: the field
+    p.keys(ord("Y"), then=0.3)
+    before = edits()
+    p.type("a")
+    check(said == 1 and edits() == before, "it is gone on YouTube: refused %d, %d of the field's changes were about it" % (said, edits() - before))
+    p.close()
+
+    # the folder is open: away and back the focus stays on the tab
+    with open(os.path.join(p.data, "settings.txt"), "w", newline="\n") as f:
+        f.write("F5Low settings 1\nsource=0\ntabs=1 0 0 0\n")
+    p = Run(work, "apart_folder", clear=False, installed=True, data="apart")
+    p.wait(1.5)
+    p.keys(TAB, TAB, TAB, TAB, TAB, TAB, TAB, ENTER, then=0.8)
+    check(p.count("^command 54 ") == 1, "the folder opens")
+    for k in range(20):
+        p.post(TEST_KEY, TAB, 1, 0.1 + k * 0.001)  # at another point of the frame each time
+        p.post(TEST_KEY, TAB, 1, 0.12)
+        p.keys(ENTER, then=0.1)
+        if p.count("^command 56 "):
+            break
+    check(not p.count("^command 56 ") and not p.count("^open at"), "back on the tab nothing jumps to a file")
+    p.close()
+
+    # a folder on a share: by name, and nobody goes there before the user does. localhost: this computer's own
+    q = Run(work, "apart_share", installed=True)
+    q.close()
+    with open(os.path.join(q.data, "folders.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("F5Low folders 1\n\\\\localhost\\f5p-no-such-share\n" + films + "\n")
+    with open(os.path.join(q.data, "settings.txt"), "w", newline="\n") as f:
+        f.write("F5Low settings 1\nsource=0\ntabs=1 0 0 0\n")
+    p = Run(work, "apart_share", clear=False, installed=True)
+    p.wait(2)
+    check(p.count("^folders read by themselves: 1 of 2$") == 1 and not p.count("^folder read$"), "a share is not looked at by itself: %s" % [e for e in p.events() if "folder" in e])
+    p.keys(TAB, TAB, TAB, TAB, TAB, TAB, TAB, ENTER, then=1)  # the first folder
+    check(p.count("^folder read$") == 1, "it is when the user opens it")
+    p.close()
 
 
 def browse(work):

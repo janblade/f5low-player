@@ -323,6 +323,16 @@ void FolderNames()
     CHECK(ReadFolders("F5Low folders 1\nD:\\" + std::string(40000, 'a') + "\n").empty());
 }
 
+// Which folders are looked into by themselves: those on this computer's own drives
+void FolderPlaces()
+{
+    const auto as = [](unsigned type) { return [type](const wchar_t* root) { return std::wstring(root) == L"D:\\" ? type : 0u; }; };
+    CHECK(OnThisPc(L"D:\\films", as(DRIVE_FIXED)) && OnThisPc(L"D:\\", as(DRIVE_REMOVABLE)));
+    CHECK(!OnThisPc(L"D:\\films", as(DRIVE_REMOTE)) && !OnThisPc(L"D:\\films", as(DRIVE_NO_ROOT_DIR)) && !OnThisPc(L"D:\\films", as(DRIVE_UNKNOWN)));
+    const auto never = [](const wchar_t*) -> unsigned { CHECK(false); return DRIVE_FIXED; };
+    CHECK(!OnThisPc(L"\\\\server\\films", never) && !OnThisPc(L"\\\\?\\UNC\\server\\films", never) && !OnThisPc(L"\\", never) && !OnThisPc(L"", never));
+}
+
 // A made-up folder: only plain video files count, a name is whatever the disk holds, and a link is not followed
 void FolderFiles()
 {
@@ -600,6 +610,7 @@ int main()
     HomePlaces();
     Forgetting();
     FolderNames();
+    FolderPlaces();
     FolderFiles();
     LinkTexts();
     Qualities();

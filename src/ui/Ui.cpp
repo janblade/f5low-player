@@ -546,7 +546,7 @@ struct Ui::Impl : Rml::EventListener
     std::string Sought() const { return static_cast<Rml::ElementFormControl*>(El("findfield"))->GetValue(); }
 
     bool Twitch() const { return twitch && s.accountOffered; }
-    bool In() const { return s.connected || !s.accountName.empty(); }
+    bool In() const { return s.connected; }
     bool Crunchyroll() const { return !s.open && s.source == player::SourceCrunchyroll; }
     const text::Service& Said() const { return text::WordsOf(Crunchyroll() ? player::SourceCrunchyroll : player::SourceTwitch); }
     bool Inside() const { return s.opened && (Twitch() ? In() : !s.open); } // of YouTube on Home only
@@ -798,12 +798,15 @@ struct Ui::Impl : Rml::EventListener
         const char* offer = home ? said.pane : said.offer;
         const std::string note = !s.onAir.error.empty() ? s.onAir.error + (in ? "" : std::string(" ") + offer)
                                  : !in                  ? offer
-                                 : !s.onAir.done         ? said.wait
+                                 : s.onAir.loading && s.onAir.rows.empty() ? said.wait
+                                 : !s.onAir.done         ? "" // nobody was asked yet
                                  : s.onAir.rows.empty()  ? drawn ? "" : text::LiveNone
                                  : !home && s.onAir.rows.size() >= 20 ? With(text::LiveFirst, "{n}", static_cast<int>(s.onAir.rows.size()))
                                                         : "";
         Show("acctnote", !note.empty());
         Words("acctnote", note);
+        Show("acctagain", in && !s.onAir.error.empty() && !s.onAir.loading);
+        Words("acctagain", text::TryAgain);
         Show("connect", !in);
         Words("connect", said.connect);
         Show("onair", in);
@@ -911,7 +914,9 @@ struct Ui::Impl : Rml::EventListener
         Show("recents", recents);
         if (recents)
         {
-            Show("norecent", s.recent.empty());
+            Show("norecent", s.recent.empty() && s.recentKnown);
+            Show("recentagain", s.recentFailed);
+            Words("recentagain", text::TryAgain);
             const bool note = s.recentFixed && !s.recentNote.empty();
             Words("norecent", note ? s.recentNote : text::NoRecentOf[s.source]);
             Show("recentnote", note && !s.recent.empty());
@@ -1034,6 +1039,8 @@ struct Ui::Impl : Rml::EventListener
         context->Update();
         const std::vector<Rml::Element*> all = Controls();
         Rml::Element* to = going.to == To::Field ? El("linkfield") : going.to == To::View && !all.empty() ? all.front() : El((Blocked() ? "src" : "tab") + std::to_string(Blocked() ? s.source : s.tab));
+        if (const std::string id = to->GetId(); id.starts_with("tab") || id.starts_with("src")) // FillHome gave the one stop of its row to the one before
+            Style(id.c_str(), "tab-index", "auto");
         to->Focus(keyboard = true);
     }
 
@@ -1556,6 +1563,8 @@ struct Ui::Impl : Rml::EventListener
             else
                 SubmitSearch();
         }
+        else if (cmd == "lookagain")
+            Emit(UiCommand::LookLive, 1);
         else if (cmd == "listagain" && !s.more.error.empty())
             Emit(UiCommand::ListAgain);
         else if (cmd == "listed" && k < static_cast<int>(s.more.rows.size()))
@@ -1882,7 +1891,7 @@ struct Ui::Impl : Rml::EventListener
             context->ProcessKeyDown(KeyId(key), 0);
             return;
         }
-        if (ctrl && key == 'V' && paste)
+        if (ctrl && key == 'V' && paste && !Card())
             Emit(UiCommand::PasteLink, 0, paste());
         if (ctrl && key != 'O')
             return;

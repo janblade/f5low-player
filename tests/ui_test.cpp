@@ -484,7 +484,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState connect = On(player::SourceTwitch, player::TabBrowse);
     connect.accountOffered = true;
     UiState connected = connect;
-    connected.accountName = "moonjar_fan";
+    connected.connected = true, connected.accountName = "moonjar_fan";
     connected.onAir.done = true;
     for (const char* name : { "Kiln & Compass", "PaperMountains", "A channel with a very long name that has to be cut somewhere", "tin_lantern", "ridge_runner", "quietclay", "farroadfilms" })
         connected.onAir.rows.push_back({ name, "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", connected.onAir.rows.size() == 1 ? nullptr : Thumbnail(static_cast<int>(connected.onAir.rows.size())), name, false, true });
@@ -525,7 +525,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     shelves.onAir.sections.push_back({ player::AsPosters, "Nothing here", "A row that is empty", "Nothing new. Come back later.", 0 });
     shelves.onAir.sections.push_back({ player::AsPosters, "New this week", "", "", 7 });
     UiState twitchRecents = On(player::SourceTwitch, player::TabRecents, true);
-    twitchRecents.accountOffered = true, twitchRecents.accountName = "moonjar_fan";
+    twitchRecents.accountOffered = true, twitchRecents.connected = true, twitchRecents.accountName = "moonjar_fan";
     twitchRecents.recent = { { "a", "tin_lantern", "Live", -1, Thumbnail(1), true }, { "b", "ridge_runner", "Channel", -1, Thumbnail(2) }, { "c", "Day 40: the whole port in one sitting", "1 h 12 min left", 0.6f, Thumbnail(3) } };
     const UiState crunchyConnect = Crunchyroll(player::TabRecents, false), crunchyBrowse = Crunchyroll(player::TabBrowse, true), crunchyRecents = Crunchyroll(player::TabRecents, true);
     UiState crunchyNone = crunchyRecents, crunchyFound = crunchyBrowse, crunchyShow = crunchyBrowse, crunchyNoSeason, crunchyBlocked = On(player::SourceCrunchyroll, player::TabRecents);
@@ -1038,7 +1038,7 @@ void Inputs(Gpu& gpu)
         Expect(there.ui->Find("file0", x, y) && !there.ui->Find("evil", x, y), "and the names in a folder");
         const auto c = there.Click("file0");
         Expect(c.size() == 1 && c[0].type == UiCommand::PlayFile && c[0].text == hostile, "which open what they stand for");
-        there.state.source = player::SourceTwitch, there.state.accountOffered = true, there.state.accountName = hostile;
+        there.state.source = player::SourceTwitch, there.state.accountOffered = true, there.state.connected = true, there.state.accountName = hostile;
         there.Step();
         Expect(there.ui->Find("homename", x, y) && !there.ui->Find("evil", x, y), "and an account's name");
     }
@@ -1254,6 +1254,40 @@ void Inputs(Gpu& gpu)
         Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "tower", "and back on Home they are there");
     }
     {
+        // what a source shows by itself did not come: why, and a way to ask again; and "Asking" only while somebody is asked
+        int x = 0, y = 0;
+        UiState none = Crunchyroll(player::TabBrowse, true);
+        none.onAir = {}, none.recent.clear(), none.recentNote.clear();
+        for (const int source : { int(player::SourceCrunchyroll), int(player::SourceTwitch) })
+        {
+            none.source = source, none.recentFixed = source == player::SourceCrunchyroll;
+            Input in(gpu, none);
+            in.Key(VK_SHIFT), in.Take(); // used once: it is asked
+            Expect(!in.ui->Find("acctnote", x, y) && !in.ui->Find("acctagain", x, y), "nobody was asked: nothing is said");
+            in.state.onAir.loading = true, in.Step();
+            Expect(in.ui->Find("acctnote", x, y) && !in.ui->Find("acctagain", x, y), "while it is asked: said so");
+            in.state.onAir.loading = false, in.state.onAir.error = "It did not answer.", in.Step();
+            Expect(in.ui->Find("acctnote", x, y) && in.ui->Find("findfield", x, y), "a failure: why, and the field stays");
+            in.Take();
+            One(in.Click("acctagain"), UiCommand::LookLive, 1, "Try again");
+            const std::set<std::string> stops = Reach(in);
+            Expect(stops.count("acctagain") == 1, "also with the keys");
+        }
+        none.source = player::SourceCrunchyroll, none.tab = player::TabRecents, none.recentFixed = true;
+        none.recentKnown = false;
+        Input in(gpu, none);
+        in.Key(VK_SHIFT), in.Take();
+        Expect(!in.ui->Find("norecent", x, y) && !in.ui->Find("recentagain", x, y), "its Recents before it was asked: nothing is said");
+        in.state.recentKnown = in.state.recentFailed = true, in.state.recentNote = "The list did not load. It did not answer.", in.Step();
+        Expect(in.ui->Find("norecent", x, y), "a failure is said there");
+        in.Take();
+        One(in.Click("recentagain"), UiCommand::LookLive, 1, "with Try again");
+        // behind a message nothing is pasted
+        in.state.cardHead = "?", in.state.cardYes = "Yes", in.state.cardNo = "No", in.Step(), in.Take();
+        in.ui->Key('V', true, false);
+        Expect(in.Take().empty(), "Ctrl+V behind a message");
+    }
+    {
         // the sources and the two tabs, with the mouse and with the keys
         int x = 0, y = 0;
         Input in(gpu, Home(true));
@@ -1298,6 +1332,14 @@ void Inputs(Gpu& gpu)
         in.ui->Key(VK_TAB, true, false);
         One(in.Commands(), UiCommand::PickTab, player::TabBrowse, "Ctrl+Tab");
         lands(player::SourceLocal, player::TabBrowse, "tab1", "the focus is on the new tab");
+        for (const int back : { player::TabRecents, player::TabBrowse }) // from one tab to the other
+        {
+            in.ui->Key(VK_TAB, true, false);
+            One(in.Commands(), UiCommand::PickTab, back, "Ctrl+Tab again");
+            lands(player::SourceLocal, back, back == player::TabBrowse ? "tab1" : "tab0", "and it stays there");
+            in.Step();
+            Expect(!in.ui->Focused().empty(), "a frame later too");
+        }
         in.Click("linkfield");
         in.Key(VK_ESCAPE);
         Expect(in.ui->Focused() == "tab1" && in.Key(VK_ESCAPE).empty() && in.Key(VK_BACK).empty(), "Escape leaves a field for the tabs, and then does nothing: " + in.ui->Focused());
@@ -1378,7 +1420,7 @@ void Inputs(Gpu& gpu)
         Input in(gpu, s);
         Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src2", "tab1", "connect" }, "Twitch, not connected");
         One(in.Click("connect"), UiCommand::ConnectAccount, 0, "Connect");
-        in.state.accountName = "me", in.state.onAir.done = true;
+        in.state.connected = true, in.state.accountName = "me", in.state.onAir.done = true;
         in.state.onAir.rows = { { "a", "a", "LIVE", nullptr, "a" }, { "b", "b", "LIVE", nullptr, "b" } };
         in.Step();
         in.Commands(); // it asks who is live
@@ -1408,7 +1450,7 @@ void Inputs(Gpu& gpu)
         in.Commands(); // it asks who is live
         c = in.Key(VK_RETURN);
         Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "k", "Twitch's words are still there");
-        in.state.accountOffered = false, in.state.accountName.clear();
+        in.state.accountOffered = in.state.connected = false, in.state.accountName.clear();
         in.Step();
         Expect(in.ui->Find("blockedtext", x, y) && !in.ui->Find("tab0", x, y) && !in.ui->Find("findfield", x, y), "a build without Twitch says so");
     }
@@ -1505,7 +1547,7 @@ void Inputs(Gpu& gpu)
         const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}}";
         int x = 0, y = 0;
         UiState s = On(player::SourceTwitch, player::TabBrowse);
-        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        s.accountOffered = s.connected = true, s.accountName = "me", s.onAir.done = true;
         for (int k = 0; k < 10; ++k)
             s.onAir.rows.push_back({ hostile, hostile, "LIVE", nullptr, "l" + std::to_string(k), false, true });
         s.onAir.sections = { { player::AsPosters, hostile, hostile, "", 7 }, { player::AsList, hostile, "", hostile, 0 }, { player::AsPosters, "Two", "", "", 3 } };
@@ -1628,7 +1670,7 @@ void Inputs(Gpu& gpu)
         One(in.Click("signcopy"), UiCommand::CopyCode, 0, "copy the code");
         One(in.Key(VK_ESCAPE), UiCommand::CardNo, 0, "Escape cancels");
         in.state.signing = false, in.state.signCode = in.state.cardHead = in.state.cardText = in.state.cardNo = "";
-        in.state.accountName = "<button id=\"evil\">x</button>";
+        in.state.connected = true, in.state.accountName = "<button id=\"evil\">x</button>";
         in.state.onAir.done = true;
         in.state.onAir.rows = { { in.state.accountName, in.state.accountName, "LIVE", nullptr }, { "b", "b", "LIVE", nullptr } };
         in.Step();
@@ -1659,7 +1701,7 @@ void Inputs(Gpu& gpu)
         // the same with the mouse: a click puts the focus on what is inside the row, which has no name of its own
         int x = 0, y = 0;
         UiState s = playing;
-        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        s.accountOffered = s.connected = true, s.accountName = "me", s.onAir.done = true;
         Input in(gpu, s);
         in.Key('Y'), in.Click("findtw"), in.Click("findfield");
         in.ui->Key('K', false, false), in.ui->Text('k');
@@ -1705,7 +1747,7 @@ void Inputs(Gpu& gpu)
         // Twitch's search: rows that play, rows that open a list, and back
         int x = 0, y = 0;
         UiState s = playing;
-        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        s.accountOffered = s.connected = true, s.accountName = "me", s.onAir.done = true;
         Input in(gpu, s);
         in.Key('Y'), in.ui->Text('y');
         in.Key(VK_UP), in.Key(VK_RIGHT);
@@ -1756,7 +1798,7 @@ void Inputs(Gpu& gpu)
         in.Click("findclose");
         const UiState search = in.state;
         in.state = AtEnd(true);
-        in.state.accountOffered = true, in.state.accountName = "me", in.state.opened = true, in.state.twitch = search.twitch;
+        in.state.accountOffered = true, in.state.connected = true, in.state.accountName = "me", in.state.opened = true, in.state.twitch = search.twitch;
         in.Step();
         in.Key(VK_RIGHT), in.Key(VK_LEFT);
         Expect(in.ui->Focused() == "again" && in.Key(VK_LEFT).empty(), "Left on the end card leaves the opened list alone: " + in.ui->Focused());
@@ -1764,7 +1806,7 @@ void Inputs(Gpu& gpu)
         in.Step();
         in.Key('Y');
         Expect(in.ui->Find("findback", x, y) && in.ui->Focused() == "findback", "opened again while the list is on its way: " + in.ui->Focused());
-        in.state.accountName.clear(), in.state.opened = false, in.state.twitch = in.state.inside = {};
+        in.state.connected = false, in.state.accountName.clear(), in.state.opened = false, in.state.twitch = in.state.inside = {};
         in.Step();
         Expect(!in.ui->Find("found0", x, y) && in.ui->Find("connect", x, y), "signed out: nothing of it is left");
         in.Key(VK_ESCAPE);

@@ -13,6 +13,9 @@ namespace player
 // By the name's end, as in the Open dialog.
 bool IsVideo(std::wstring_view name);
 
+// On a drive of this computer that is there: looking into it asks no other one. driveType: GetDriveTypeW, or a test's own
+bool OnThisPc(const std::wstring& folder, const std::function<unsigned(const wchar_t* root)>& driveType = {});
+
 // A name from the disk (UTF-8) as the window shows it: without what cannot be seen and could pass it off as another.
 std::string PlainName(std::string_view name);
 

@@ -89,6 +89,8 @@ struct UiState // all texts UTF-8
     std::vector<UiRecent> recent; // on Home: the source's; on the end card: those of the source below
     bool recentFixed = false;     // Home's is the account's own list: nothing can be removed
     std::string recentNote;       // and what stands under it, or instead of it
+    bool recentKnown = true;      // false: not asked for yet
+    bool recentFailed = false;    // the note says why it did not come
     int endSource = 0;
     std::vector<UiRow> folders; // videos were opened from: title, how many are in it, its path as the link
     std::string folder;         // one of them is open: its path; empty: none
@@ -197,7 +199,7 @@ struct UiCommand
         SignOut,
         OpenSignIn, // the service's page, in the browser
         CopyCode,
-        LookLive,  // what the connected source has to show is on screen
+        LookLive,  // what the connected source has to show is on screen. number: 1: it failed, and the user wants it once more
         SearchTwitch, // Twitch's or Crunchyroll's, whichever shows. text: the words
         StopTwitch,   // that search
         OpenInside,   // text: the row's link, of `twitch`, `onAir` or `channels`; empty: the list failed, once more

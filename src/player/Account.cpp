@@ -143,6 +143,7 @@ struct Account::Shared
     bool unsaved = false;             // the file has not got the key yet
     double checked = -1e9, asked = -1e9; // when the key was looked at, and the list
     bool news = false, stop = false, done = false, renewing = false;
+    std::chrono::steady_clock::time_point left; // when it was told to end: several that end together share the wait
 
     // All of these under the lock
 
@@ -242,7 +243,7 @@ struct Account::Shared
             news = true;
             if (now == List)
             {
-                view.loading = false;
+                view.loading = view.recents.loading = false;
                 asked = Clock::Qpc() - (problem.empty() ? 0 : 50); // after a failure again in 10 s
             }
             else if (now == Search || now == Videos)
@@ -348,7 +349,7 @@ struct Account::Shared
             giveBack.push_back(fresh);
             throw;
         }
-        view = { .offered = true, .connected = true, .name = fresh.login, .loading = true };
+        view = { .offered = true, .connected = true, .name = fresh.login, .loading = true, .recents = { .loading = !source.recents.empty() } };
         checked = Clock::Qpc();
         order = List;
         news = true;
@@ -554,15 +555,22 @@ Account::Account(Source source, fs::path file) : _s(std::make_shared<Shared>())
     });
 }
 
+void Account::Leave()
+{
+    std::lock_guard lock(_s->m);
+    *_s->cancel = true;
+    if (!std::exchange(_s->stop, true))
+        _s->left = std::chrono::steady_clock::now();
+    _s->cv.notify_all();
+}
+
 Account::~Account()
 {
+    Leave();
     bool done = false;
     {
         std::unique_lock lock(_s->m);
-        *_s->cancel = true;
-        _s->stop = true;
-        _s->cv.notify_all();
-        _s->cv.wait_for(lock, std::chrono::seconds(8), [this] { return !_s->renewing; });
+        _s->cv.wait_until(lock, _s->left + std::chrono::seconds(8), [this] { return !_s->renewing; });
         done = _s->cv.wait_for(lock, std::chrono::seconds(1), [this] { return _s->done; });
         if (_s->unsaved && _s->Kept()) // not after a sign-out in another player
             try
@@ -614,12 +622,13 @@ void Account::SignOut()
     _s->Give(Shared::None);
 }
 
-void Account::Look()
+void Account::Look(bool again)
 {
     std::lock_guard lock(_s->m);
-    if (_s->key.access.empty() || _s->view.loading || Clock::Qpc() - _s->asked < 60)
+    if (_s->key.access.empty() || _s->view.loading || (!again && Clock::Qpc() - _s->asked < 60))
         return;
     _s->view.loading = true;
+    _s->view.recents.loading = !_s->source.recents.empty();
     _s->view.problem.clear();
     _s->news = true;
     if (_s->view.found.loading || _s->view.videos.loading)

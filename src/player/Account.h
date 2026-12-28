@@ -43,14 +43,16 @@ class Account
     };
 
     Account(Source source, std::filesystem::path file); // file: the key's
-    ~Account(); // cancels; at most 1 s, or 9 s while a key is renewed; after that the thread is left behind
+    void Leave(); // ends its work without waiting for it. For several at once: each first, or their destructors wait one after the other
+    ~Account();   // the same, and waits: at most 1 s, and up to 8 s from Leave while a key is renewed; after that the thread is left behind
     Account(const Account&) = delete;
     Account& operator=(const Account&) = delete;
 
     void Connect(); // also: a new code
     void Cancel();  // the sign-in
-    void SignOut(); // the key is deleted here first, then given back to the service
-    void Look();    // what the source shows by itself, and what the account watched, if the last answer is over a minute old
+    void SignOut(); // the key is deleted here first, then given back to the service if that has a call for it (SignIn::revoke)
+    // What the source shows by itself, and what the account watched, if the last answer is over a minute old. again: in any case
+    void Look(bool again = false);
     // These do nothing without a connection. A new one of them ends the one that runs; what Look asked for then comes after it
     void Find(const std::string& words);
     void Stop();                       // the search; what was found is dropped

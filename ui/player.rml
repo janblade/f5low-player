@@ -29,6 +29,7 @@
             <div id="blocked"><h2 id="blockedhead"/><p id="blockedtext"/></div>
             <div id="recents">
                 <div id="norecent" class="boxed"/>
+                <button id="recentagain" class="line" data-cmd="lookagain"/>
                 <div id="rec"/>
                 <div id="recentnote" class="note"/>
                 <button id="clearlist" class="line" data-cmd="clearlist"/>
@@ -184,6 +185,7 @@
             <div id="acctop"><div id="accthead"/></div>
             <div id="acctline"><span id="acctname"/><button id="signout" class="line" data-cmd="signout"/></div>
             <div id="acctnote" class="note"/>
+            <button id="acctagain" class="line" data-cmd="lookagain"/>
             <button id="connect" class="line" data-cmd="connect"/>
             <div id="panefacts"><div><img src="icon:check"/><span id="pane1"/></div><div><img src="icon:check"/><span id="pane2"/></div><div><img src="icon:check"/><span id="pane3"/></div></div>
             <div id="onair"/>

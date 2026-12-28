@@ -8,11 +8,11 @@ body.home { background-color: #141211; }
 button { display: flex; align-items: center; justify-content: center; box-sizing: border-box; cursor: pointer; tab-index: auto; }
 button.off { cursor: arrow; tab-index: none; }
 /* text directly in a button: RmlUi shows none in a flex box */
-.skip, #fpsbtn, #speedbtn, #qualbtn, #erroropen, #choose, #linkplay, #cardyes, #cardno, #cardmore, #endopen, #moreagain, #findgo, #findcancel { display: block; text-align: center; line-height: 44dp; }
+.skip, #fpsbtn, #speedbtn, #qualbtn, #erroropen, #choose, #linkplay, #cardyes, #cardno, #cardmore, #endopen, #moreagain, #findgo, #findcancel, #acctagain, #recentagain { display: block; text-align: center; line-height: 44dp; }
 #erroropen { line-height: 52dp; }
 #findgo { line-height: 48dp; }
 #signout, #connect { display: block; text-align: center; }
-#endopen, #moreagain, #findcancel, #signout, #connect { line-height: 40dp; }
+#endopen, #moreagain, #findcancel, #acctagain, #recentagain, #signout, #connect { line-height: 40dp; }
 h1, h2, #appname, #srcfps, #outfps, #unit, #title, .skip, #fpsbtn, #speedbtn, .mult { font-family: "Chakra Petch"; }
 h1, h2, p { margin: 0; }
 .back { width: 20dp; height: 20dp; image-color: #0d0c0c; }
@@ -227,7 +227,7 @@ body.counting #again img { image-color: #f6f1ed; }
 #endright { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; max-width: 760dp; }
 #morehead { flex: 0 0 auto; margin-bottom: 10dp; font-family: "Chakra Petch"; font-weight: 600; font-size: 20dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #more { flex: 0 1 auto; min-height: 0; overflow-y: auto; background-color: #0d0c0cc0; }
-#moreagain, #findcancel { display: none; width: 130dp; margin-top: 12dp; }
+#moreagain, #findcancel, #acctagain, #recentagain { display: none; width: 130dp; margin-top: 12dp; }
 
 /* search, at the right */
 #find { display: none; position: absolute; right: 0; top: 48dp; bottom: 0; width: 460dp; max-width: 100%; box-sizing: border-box; flex-direction: column; background-color: #0d0c0c; border-top: 3dp #ff6a13; z-index: 5; }
@@ -249,6 +249,7 @@ body.counting #again img { image-color: #f6f1ed; }
 #findgo.on { background-color: #25e0f0; color: #0d0c0c; }
 #findnote { flex: 0 0 auto; margin: 12dp 16dp 6dp 16dp; }
 #findcancel { flex: 0 0 auto; margin: 6dp 16dp 0 16dp; }
+#acctagain { flex: 0 0 auto; margin: 6dp 16dp 10dp 16dp; }
 #found { flex: 1 1 0; min-height: 0; overflow-y: auto; }
 /* the connection to Twitch, in the search */
 #acct { display: none; flex: 1 1 0; min-height: 0; overflow-y: auto; flex-direction: column; margin-top: 10dp; padding-top: 12dp; border-top: 2dp #2b2522; }
@@ -388,7 +389,7 @@ body.finding #findbox { margin: 0; }
 body.finding #findgo { padding: 0 22dp; }
 body.finding #findback { align-self: flex-start; margin: 0; }
 body.finding #findnote { margin: 8dp 0 10dp 0; }
-body.finding #findcancel { margin: 0 0 10dp 0; }
+body.finding #findcancel, body.finding #acctagain { margin: 0 0 10dp 0; }
 #openyt { display: none; width: 319dp; margin: 8dp 0 16dp 0; }
 #openyt span { display: block; margin-left: 8dp; }
 #openytnote { margin: -6dp 0 16dp 0; }

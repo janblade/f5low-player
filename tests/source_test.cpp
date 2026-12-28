@@ -247,6 +247,72 @@ void Signing()
     CHECK(player::Load(file).login == Shown);
     CHECK(player::Delete(file) && !fs::exists(file));
 }
+// The end with two connections: none begins to renew its key because the other one is waited for
+void Leaving()
+{
+    namespace fs = std::filesystem;
+    wchar_t temp[MAX_PATH] {};
+    GetTempPathW(MAX_PATH, temp);
+    static std::atomic<int> renewals;
+    static std::atomic<bool> renewing;
+    renewals = 0, renewing = false;
+    const auto connection = [&](const char* name, DWORD looks) {
+        player::Source s = made_up::Source();
+        s.name = name;
+        s.signIn.validate = [looks](player::Key&, const std::atomic<bool>&) { return Sleep(looks), false; };
+        s.signIn.renew = [](player::Key&, const std::atomic<bool>&) { return ++renewals, renewing = true, Sleep(1000), false; };
+        const fs::path file = fs::path(temp) / (L"f5p_leave_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(looks));
+        player::Save(file, { "accSECRET", "refSECRET", "somebody", "1" }, name);
+        return std::pair { std::make_unique<player::Account>(s, file), file };
+    };
+    auto [first, one] = connection("First", 1);
+    auto [second, other] = connection("Second", 600);
+    first->Look();
+    for (int k = 0; k < 200 && !renewing; ++k)
+        Sleep(5);
+    second->Look();
+    Sleep(50);
+    first->Leave(), second->Leave();
+    first.reset(), second.reset();
+    CHECK(renewals == 1);
+    std::error_code ignored;
+    fs::remove(one, ignored), fs::remove(other, ignored);
+}
+
+// A list that failed is asked for again at once if the user wants it, and else not
+void Again()
+{
+    namespace fs = std::filesystem;
+    static std::atomic<int> asked;
+    asked = 0;
+    wchar_t temp[MAX_PATH] {};
+    GetTempPathW(MAX_PATH, temp);
+    const fs::path file = fs::path(temp) / (L"f5p_again_" + std::to_wstring(GetCurrentProcessId()));
+    player::Save(file, { "accSECRET", "refSECRET", "somebody", "1" }, "Made-up");
+    player::Source s = made_up::Source();
+    s.recents = "watched";
+    s.open = [](const fs::path&, const std::string& id, const player::Key&, const std::atomic<bool>&) -> player::Page {
+        if (++asked <= 2)
+            throw std::runtime_error("It did not answer.");
+        return { .sections = { { .rows = { { .id = "shelf", .title = id, .opens = true } } } } };
+    };
+    {
+        player::Account a(s, file);
+        a.Look();
+        CHECK(a.Now().loading && a.Now().recents.loading);
+        CHECK(Until(a, [](const player::Account::View& v) { return !v.loading; }) && asked == 2 && a.Now().problem == "It did not answer." && a.Now().recents.problem == "It did not answer.");
+        CHECK(!a.Now().recents.loading);
+        a.Look();
+        CHECK(!a.Now().loading);
+        a.Look(true);
+        CHECK(a.Now().loading && a.Now().recents.loading);
+        CHECK(Until(a, [](const player::Account::View& v) { return !v.loading; }) && asked == 4 && a.Now().problem.empty() && a.Now().recents.problem.empty() && a.Now().live.Rows().size() == 1);
+        a.Look();
+        CHECK(!a.Now().loading);
+    }
+    player::Delete(file);
+}
+
 // Pictures are asked for near what is on screen only: those that show first
 void NearPictures()
 {
@@ -273,6 +339,8 @@ int main()
     Pages();
     Playing();
     Signing();
+    Leaving();
+    Again();
     NearPictures();
     return Report("source_test");
 }

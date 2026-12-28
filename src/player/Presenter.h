@@ -115,7 +115,7 @@ class Presenter
         Failed,
         Cannot,  // its source says it cannot be played here
         Offer, // the link copied in the browser
-        Clear  // may the source's recent list be cleared?
+        Clear  // may _clearing's recent list be cleared?
     };
     // list: the playlist it is in
     void OpenLink(const std::string& pageLink, const std::string& list = {});
@@ -190,7 +190,9 @@ class Presenter
     void PickSource(int source); // Home's, with the tab it opens on
     void PickTab(int tab);
     void OpenFolder(const std::string& folder); // of the list; empty: back to the list
+    bool OnFolders() const { return _file.empty() && _settings.source == player::SourceLocal && _tab == player::TabBrowse; }
     void LookIntoFolders();
+    void KeepFolder(); // the open file's: it is one videos play from
     std::string InFolder(const std::string& name) const; // a file's path in the open one
     int SourceOf(const std::string& fileOrLink) const { return player::ClaimedBy(_backend.sources, fileOrLink)->id; } // where a recent one belongs
     bool HasRecent(int source); // Crunchyroll's are the account's: not known until they were asked for
@@ -209,7 +211,7 @@ class Presenter
     std::string _folder;               // the open one
     player::LinkBackend _backend;
     player::Folders _look;
-    bool _foldersShow = false;
+    bool _foldersShow = false; // they did the last time: what is in them is read when they come up
     std::string _fill;                 // for the link box
     int _fills = 0;
     std::map<std::string, std::shared_ptr<const Image>> _thumbnails;
@@ -247,6 +249,7 @@ class Presenter
     youtube::Decodes _decodes;
     LinkStep _step = LinkStep::None;
     bool _installFailed = false; // what "Try again" does
+    int _clearing = 0;           // the source the question is about
     double _siteAt = 0, _endedAt = 0;
     std::string _ownCopy;        // what the player itself put into the clipboard
     int _site = -1;              // opened in the browser; until the window comes back to the front

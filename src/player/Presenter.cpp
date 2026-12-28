@@ -286,13 +286,6 @@ void Presenter::Start(const MediaSource& source, double at)
 
 void Presenter::OpenFile(const std::string& file)
 {
-    if (const size_t cut = file.find_last_of('\\'); cut != std::string::npos)
-    {
-        const std::vector<std::string> before = _folders;
-        player::RememberFolder(_folders, file.substr(0, cut == 2 ? 3 : cut)); // a drive keeps its last one
-        if (_folders != before)
-            WriteFile(fs::path(_options.data) / L"folders.txt", player::WriteFolders(_folders));
-    }
     CloseFile();
     DropLink();
     LeaveSite();
@@ -308,6 +301,17 @@ void Presenter::OpenFile(const std::string& file)
     const std::atomic<bool> never { false };
     Start(player::ById(_backend.sources, player::SourceLocal)->resolve({}, file, _decodes, never).video.qualities.front().source, at);
     PostMessageW(_window, WM_PLAYER_TITLE, 0, reinterpret_cast<LPARAM>(new std::wstring(Wide(FileName(file)))));
+}
+
+void Presenter::KeepFolder()
+{
+    const size_t cut = _file.find_last_of('\\');
+    if (!_linkTitle.empty() || cut == std::string::npos)
+        return;
+    const std::vector<std::string> before = _folders;
+    player::RememberFolder(_folders, _file.substr(0, cut == 2 ? 3 : cut)); // a drive keeps its last one
+    if (_folders != before)
+        WriteFile(fs::path(_options.data) / L"folders.txt", player::WriteFolders(_folders));
 }
 
 void Presenter::DropLink()
@@ -831,7 +835,7 @@ void Presenter::CardAnswer(bool yes)
         _step = LinkStep::None;
         _dirty = true;
         if (yes)
-            Forget([this](const player::Recent& r) { return SourceOf(r.path) == _settings.source; });
+            Forget([this](const player::Recent& r) { return SourceOf(r.path) == _clearing; });
         return;
     }
     if (!yes)
@@ -883,7 +887,8 @@ bool Presenter::Take(double media)
     if (!picked || picked == _current)
         return false;
     _current = std::move(picked);
-    _shown = true;
+    if (!std::exchange(_shown, true))
+        KeepFolder(); // not before: a name that was typed or dropped may lead anywhere
     return true;
 }
 
@@ -926,13 +931,17 @@ void Presenter::SaveRecent(bool local, bool others)
 
 void Presenter::Forget(const std::function<bool(const player::Recent&)>& which)
 {
+    bool local = false, others = false; // the file of the other sources may hold more by now: a second player's
     for (const player::Recent& old : player::Forget(_recent, which))
+    {
+        (SourceOf(old.path) == player::SourceLocal ? local : others) = true;
         if (!old.thumbnail.empty())
         {
             _thumbnails.erase(old.thumbnail);
             DeleteFileW((fs::path(_options.data) / old.thumbnail).c_str());
         }
-    SaveRecent(true, true);
+    }
+    SaveRecent(local, others);
     _dirty = true;
 }
 
@@ -952,6 +961,7 @@ void Presenter::PickSource(int source)
 {
     _settings.source = std::clamp(source, 0, player::Sources - 1);
     _tab = player::OpensOn(_settings.tabs[_settings.source], !HasRecent(_settings.source));
+    _linkProblem.clear(); // it stands under the field it was typed in
     SaveSettings();
     _dirty = true;
 }
@@ -959,6 +969,7 @@ void Presenter::PickSource(int source)
 void Presenter::PickTab(int tab)
 {
     _settings.tabs[_settings.source] = _tab = tab == player::TabBrowse ? player::TabBrowse : player::TabRecents;
+    _linkProblem.clear();
     SaveSettings();
     _dirty = true;
 }
@@ -967,18 +978,22 @@ void Presenter::OpenFolder(const std::string& folder)
 {
     _folder = std::find(_folders.begin(), _folders.end(), folder) != _folders.end() ? folder : std::string();
     if (!_folder.empty())
-        _look.Look(Wide(_folder));
+        Event("folder read"), _look.Look(Wide(_folder));
     _dirty = true;
 }
 
-// The folders are read each time their list comes up, away from this thread
+// The folders are read each time their list comes up, away from this thread. One that is not on this PC only when the user opens it:
+// to look at it is to sign in to whatever computer has that name
 void Presenter::LookIntoFolders()
 {
-    const bool show = _file.empty() && _settings.source == player::SourceLocal && _tab == player::TabBrowse;
-    if (show && !_foldersShow)
+    if (const bool show = OnFolders(); !std::exchange(_foldersShow, show) && show && !_folders.empty())
+    {
+        int read = 0;
         for (const std::string& f : _folders)
-            _look.Look(Wide(f));
-    _foldersShow = show;
+            if (player::OnThisPc(Wide(f)))
+                ++read, _look.Look(Wide(f));
+        Event("folders read by themselves: " + std::to_string(read) + " of " + std::to_string(_folders.size()));
+    }
     if (_look.Take())
         _dirty = true;
 }
@@ -1161,7 +1176,9 @@ void Presenter::AccountState(UiState& s)
     const player::Account::Results& r = of.recents;
     for (const player::Row& row : r.page.Rows())
         s.recent.push_back({ row.id, row.title, row.detail, static_cast<float>(row.watched), _pictures->Get(row.picture), row.live });
-    s.recentNote = !r.problem.empty() ? std::string(text::ListFailed) + " " + r.problem : !r.done ? text::CrunchyWords.wait : s.recent.empty() ? "" : text::CrunchyRecentNote;
+    s.recentFailed = !r.problem.empty() && !r.loading;
+    s.recentKnown = r.done || r.loading;
+    s.recentNote = s.recentFailed ? std::string(text::ListFailed) + " " + r.problem : r.loading && s.recent.empty() ? text::CrunchyWords.wait : s.recent.empty() ? "" : text::CrunchyRecentNote;
 }
 
 UiState Presenter::State(const PlayerStatus& status)
@@ -1227,7 +1244,7 @@ UiState Presenter::State(const PlayerStatus& status)
         s.cardNo = text::NotNow;
         break;
     case LinkStep::Clear:
-        s.cardHead = text::ClearHead;
+        s.cardHead = Replace(text::ClearHead, "{source}", std::string(text::SourceNames[_clearing]));
         s.cardText = text::ClearText;
         s.cardYes = text::Clear;
         s.cardNo = text::Cancel;
@@ -1337,7 +1354,7 @@ UiState Presenter::State(const PlayerStatus& status)
         s.more = Show(_channel);
     }
     s.endSource = SourceOf(_file);
-    if (_foldersShow)
+    if (OnFolders())
         FolderState(s);
     if (!s.open || s.ended)
         for (const player::Recent& r : _recent)
@@ -1350,7 +1367,7 @@ UiState Presenter::State(const PlayerStatus& status)
             const long long left = std::llround((std::max)(r.duration - r.position, 0.0) / 60);
             const std::vector<player::Row> onAir = r.duration <= 0 ? _accounts[player::SourceTwitch].now.live.Rows() : std::vector<player::Row> {};
             const bool live = std::any_of(onAir.begin(), onAir.end(), [&](const player::Row& l) { return l.id == r.path; });
-            s.recent.push_back({ r.path, r.title.empty() ? FileName(r.path) : r.title,
+            s.recent.push_back({ r.path, r.title.empty() ? player::PlainName(FileName(r.path)) : r.title,
                                  // nobody is asked for this: a channel may be live without the player knowing
                                  r.duration <= 0                ? std::string(live || SourceOf(r.path) != player::SourceTwitch ? text::LiveRecent : text::ChannelWord)
                                  : r.position > 0.95 * r.duration ? std::string(text::Watched)
@@ -1388,6 +1405,8 @@ void Presenter::Commands()
         case UiCommand::OpenLink:
         case UiCommand::PasteLink:
         {
+            if (c.type == UiCommand::PasteLink && (_step != LinkStep::None || Signing())) // a message is to be answered first
+                break;
             const player::Given given = player::Classify(c.text);
             if (c.type == UiCommand::PasteLink && _file.empty()) // into the box, to be looked at before it plays
             {
@@ -1425,7 +1444,7 @@ void Presenter::Commands()
         case UiCommand::ListAgain: _channel.key.clear(); break;
         case UiCommand::ConnectAccount: Shown().account->Connect(); break;
         case UiCommand::SignOut: Shown().account->SignOut(); break;
-        case UiCommand::LookLive: Shown().account->Look(); break;
+        case UiCommand::LookLive: Shown().account->Look(k == 1); break;
         case UiCommand::SearchTwitch: Shown().account->Find(youtube::SearchWords(c.text)); break; // the words are not logged
         case UiCommand::StopTwitch: Shown().account->Stop(); break;
         case UiCommand::LeaveInside: OnYouTube() ? Look(_inside, {}) : Shown().account->Back(); break;
@@ -1562,7 +1581,7 @@ void Presenter::Commands()
         case UiCommand::RemoveRecent: Forget([&](const player::Recent& r) { return r.path == c.text; }); break;
         case UiCommand::ClearRecent:
             if (_file.empty() && _step == LinkStep::None && !Signing() && !OnCrunchyroll())
-                _step = LinkStep::Clear;
+                _step = LinkStep::Clear, _clearing = _settings.source;
             break;
         case UiCommand::InView: _inView = UiInView::Of(c.number); break;
         case UiCommand::OpenFolder: OpenFolder(c.text); break;
@@ -1992,6 +2011,8 @@ void Presenter::Loop()
             PostMessageW(_window, WM_PLAYER_CURSOR, _cursorHidden = hidden, 0);
     }
     CloseHandle(timer);
+    for (auto& [source, c] : _accounts)
+        c.account->Leave(); // all of them at once: their ends are waited for one after the other
     _links.reset(); // cancels what runs
     for (Lookup* l : { &_channel, &_search, &_playlist, &_inside })
         l->links.reset();

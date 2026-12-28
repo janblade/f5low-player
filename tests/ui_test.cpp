@@ -118,6 +118,53 @@ UiState On(player::SourceId source, player::Tab tab, bool recent = false)
     return s;
 }
 
+std::shared_ptr<const Image> Poster(int kind) // upright
+{
+    auto image = std::make_shared<Image>(Picture(200, 300));
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 200; ++x)
+        {
+            uint8_t* p = image->pixels.data() + (size_t(y) * 200 + x) * 4;
+            const bool ring = std::abs(std::hypot(x - 100, y - 110) - 50 - kind % 3 * 8) < 6;
+            p[0] = static_cast<uint8_t>(ring ? 240 : 40 + kind * 37 % 120), p[1] = static_cast<uint8_t>(ring ? 230 : 50 + y / 4), p[2] = static_cast<uint8_t>(ring ? 210 : 70 + kind * 53 % 130), p[3] = 255;
+        }
+    return image;
+}
+
+UiState Crunchyroll(player::Tab tab, bool in)
+{
+    UiState s = On(player::SourceCrunchyroll, tab);
+    s.accountOffered = s.recentFixed = true;
+    s.recent.clear();
+    if (!in)
+        return s;
+    s.connected = true, s.accountName = "Moonjar";
+    s.recentNote = "This list comes from your Crunchyroll account.";
+    s.recent = { { "https://www.crunchyroll.com/watch/GEP4", "Lantern Courier", "S1 E4 \xC2\xB7 9 min left", 0.62f, Thumbnail(0) }, { "https://www.crunchyroll.com/watch/GEP5", "Tidewater Kitchen", "S2 E11 \xC2\xB7 Watched", 1, Thumbnail(1) },
+                 { "https://www.crunchyroll.com/watch/GEP6", "A show with a very long name that has to be cut somewhere <b>", "E3 \xC2\xB7 24 min", 0, Thumbnail(2) }, { "https://www.crunchyroll.com/watch/GEP7", "No picture", "", -1, nullptr },
+                 { "https://www.crunchyroll.com/watch/GEP8", "Night Bus", "S1 E1 \xC2\xB7 20 min left", 0.1f, Thumbnail(3) } };
+    s.onAir.done = true;
+    const char* const shows[] = { "Lantern Courier", "Tidewater Kitchen", "The Clockmaker's Cat", "A show with a very long name that has to be cut", "Night Bus", "Paper Kites", "Second Snow", "Iron Orchard", "Low Tide", "Glass Harbour", "Ember", "Last Row" };
+    for (int part = 0; part < 3; ++part)
+        for (int k = 0; k < 12; ++k)
+            s.onAir.rows.push_back({ shows[(k + part * 5) % 12], "", "", k == 6 ? nullptr : k == 2 && part == 0 ? Thumbnail(k) : Poster(k + part * 5), "v" + std::to_string(part) + "." + std::to_string(k), true });
+    s.onAir.sections = { { player::AsTall, "New this week", "", "", 12 }, { player::AsTall, "Popular", "", "", 12 }, { player::AsTall, "Watchlist", "", "Your watchlist is empty.", 12 } };
+    return s;
+}
+
+UiList Show()
+{
+    UiList list;
+    list.done = list.about = true;
+    list.line = "Season one, 12 episodes", list.picture = Poster(1);
+    list.text = "A courier carries lanterns from town to town, and what people ask her to take along is never only light. In the second winter the road over the pass closes, and she stays with the keeper of an "
+                "old clock tower who has not spoken to anybody for a year. What the two of them find in it changes the way the valley counts its days, and nobody but them knows why it had to be so, or what it costs.";
+    for (int k = 1; k <= 12; ++k)
+        list.rows.push_back({ std::to_string(k) + ". " + (k == 4 ? "The clock tower route, and a name that is so long that it is cut at the end of the row" : "The road"), "24 min", "", k == 3 ? nullptr : Thumbnail(k), "https://www.crunchyroll.com/watch/GEP" + std::to_string(k) });
+    list.sections = { { player::AsPictureList, "", "", "", 12 } };
+    return list;
+}
+
 UiState Folders()
 {
     UiState s = On(player::SourceLocal, player::TabBrowse);
@@ -480,6 +527,19 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState twitchRecents = On(player::SourceTwitch, player::TabRecents, true);
     twitchRecents.accountOffered = true, twitchRecents.accountName = "moonjar_fan";
     twitchRecents.recent = { { "a", "tin_lantern", "Live", -1, Thumbnail(1), true }, { "b", "ridge_runner", "Channel", -1, Thumbnail(2) }, { "c", "Day 40: the whole port in one sitting", "1 h 12 min left", 0.6f, Thumbnail(3) } };
+    const UiState crunchyConnect = Crunchyroll(player::TabRecents, false), crunchyBrowse = Crunchyroll(player::TabBrowse, true), crunchyRecents = Crunchyroll(player::TabRecents, true);
+    UiState crunchyNone = crunchyRecents, crunchyFound = crunchyBrowse, crunchyShow = crunchyBrowse, crunchyNoSeason, crunchyBlocked = On(player::SourceCrunchyroll, player::TabRecents);
+    crunchyNone.recent.clear(), crunchyNone.recentNote.clear(), crunchyNone.accountName.clear();
+    crunchyFound.twitch = As(crunchyBrowse.onAir, player::AsTallGrid);
+    crunchyShow.opened = true, crunchyShow.insideHead = "Lantern Courier", crunchyShow.inside = Show();
+    crunchyNoSeason = crunchyShow;
+    crunchyNoSeason.inside = As({}, player::AsPictureList, "", "", "Crunchyroll did not say which seasons this show has. Open it from a row with one of its episodes to see that season.");
+    crunchyNoSeason.inside.about = true, crunchyNoSeason.inside.text = crunchyShow.inside.text;
+    crunchyBlocked.blocked = "Windows gave the player no folder of its own, so it cannot keep a Crunchyroll sign-in. Local files, YouTube and Twitch still work.";
+    UiState crunchySign = crunchyConnect, notYet = crunchyShow;
+    crunchySign.signing = true, crunchySign.signsTo = player::SourceCrunchyroll, crunchySign.cardHead = "Sign in to Crunchyroll", crunchySign.cardNo = "Cancel", crunchySign.signCode = "ABCD12", crunchySign.signMinutes = 5;
+    crunchySign.cardText = "Shows what you watched on Crunchyroll and lets you look through its shows, here in the player. Its episodes do not play here yet.";
+    notYet.cardHead = "This video cannot be played", notYet.cardText = "Playing Crunchyroll episodes is not set up yet.", notYet.cardNo = "Close";
     std::vector<State> states = {
         { "end", AtEnd(true), {} },              { "end-local", AtEnd(false), {} },
         { "end-nolist", noList, {} },            { "refused", refused, {} },
@@ -517,7 +577,10 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
         { "twitch-results", twitchFound, { 'Y', VK_LEFT, -2, VK_DOWN } }, { "twitch-opened", inside, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_DOWN } },
         { "twitch-opened-failed", insideFailed, {} },
         { "twitch-blocked", On(player::SourceTwitch, player::TabBrowse), {} },
-        { "crunchyroll-blocked", On(player::SourceCrunchyroll, player::TabBrowse), {} },
+        { "crunchyroll-blocked", On(player::SourceCrunchyroll, player::TabBrowse), {} }, { "crunchyroll-blocked-folder", crunchyBlocked, {} },
+        { "crunchyroll-recents", crunchyRecents, {} }, { "crunchyroll-recents-empty", crunchyNone, {} }, { "crunchyroll-browse", crunchyBrowse, {} },
+        { "crunchyroll-results", crunchyFound, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, -2, VK_DOWN } }, { "crunchyroll-show", crunchyShow, {} }, { "crunchyroll-show-noseason", crunchyNoSeason, {} },
+        { "crunchyroll-signin", crunchyConnect, {} }, { "crunchyroll-sign", crunchySign, {} }, { "crunchyroll-notyet", notYet, {} },
         // the cheetah starts at 0.6 s: sprint, gathering, the boom, easing off, leaving under the window buttons' edge
         { "cheetah-sprint", moving, {}, 1.2 },   { "cheetah-gathering", moving, {}, 2.2 },
         { "cheetah-boom", moving, {}, 2.7 },     { "cheetah-easing", moving, {}, 3.2 },
@@ -1079,6 +1142,81 @@ void Inputs(Gpu& gpu)
         One(in.Click("openyt"), UiCommand::OpenSite, 0, "YouTube in the browser");
     }
     {
+        // Crunchyroll: the same pane on both tabs until it is connected, then its rows, a show and the way back
+        int x = 0, y = 0;
+        Input in(gpu, Crunchyroll(player::TabRecents, false));
+        Expect(in.ui->Find("connect", x, y) && in.ui->Find("tab0", x, y) && !in.ui->Find("findfield", x, y) && !in.ui->Find("norecent", x, y), "not connected: the pane on Recents");
+        in.state.tab = player::TabBrowse, in.Step();
+        Expect(!in.ui->Find("findfield", x, y), "and on Browse, with no field");
+        One(in.Click("connect"), UiCommand::ConnectAccount, 0, "its button");
+
+        in.state = Crunchyroll(player::TabRecents, true);
+        in.state.accountName.clear();
+        in.ui->TakeCommands(), in.Step();
+        in.ui->MouseMove(5, 300), in.Step();
+        Expect(in.ui->Find("homename", x, y) && in.ui->Find("homeout", x, y) && in.ui->Find("rec0", x, y) && in.ui->Find("recentnote", x, y), "connected without a name: said so, and the list");
+        Expect(!in.ui->Find("clearlist", x, y), "it is not the player's to clear");
+        in.Point("rec0"), in.Step(1);
+        Expect(!in.ui->Find("recremove", x, y), "or to remove from");
+        in.ui->TakeCommands();
+        auto c = in.Click("rec0");
+        One(c, UiCommand::OpenRecent, 0, "a card gives one command");
+        Expect(!c.empty() && c[0].text == in.state.recent[0].path, "with the checked link");
+        for (int k = 0; k < 12 && in.ui->Focused() != "rec1"; ++k)
+            in.Key(VK_TAB);
+        Expect(in.ui->Focused() == "rec1" && in.Key(VK_DELETE).empty(), "Delete does nothing there");
+
+        in.state.source = player::SourceTwitch, in.Step(), in.ui->TakeCommands(); // each is asked when it shows
+        in.state.source = player::SourceCrunchyroll, in.state.tab = player::TabBrowse;
+        in.ui->Key(VK_SHIFT, false, false), in.Step();
+        One(in.ui->TakeCommands(), UiCommand::LookLive, 0, "its page is asked for once it shows");
+        Expect(in.ui->Find("findfield", x, y) && in.ui->Find("onair0", x, y) && in.ui->Find("onair12", x, y), "a field over rows of shows");
+        c = in.Click("onair13");
+        One(c, UiCommand::OpenInside, 0, "a show opens");
+        Expect(!c.empty() && c[0].text == "v1.1", "by its id");
+        in.Key(VK_DOWN); // the keyboard is used
+        in.state.opened = true, in.state.insideHead = "Lantern Courier", in.state.inside.loading = true;
+        in.Step();
+        Expect(in.ui->Find("findback", x, y) && !in.ui->Find("about", x, y), "on its way");
+        in.state.inside = Show(), in.Step();
+        Expect(in.ui->Find("abouthead", x, y) && in.ui->Find("found0", x, y) && !in.ui->Find("insidehead", x, y), "one show, its name once");
+        c = in.Click("found1");
+        One(c, UiCommand::PlayFound, 1, "an episode gives one command");
+        Expect(!c.empty() && c[0].text == "https://www.crunchyroll.com/watch/GEP2", "with the checked link");
+        in.state.cardHead = "This video cannot be played", in.state.cardNo = "Close", in.Step();
+        One(in.Key(VK_ESCAPE), UiCommand::CardNo, 0, "its message closes");
+        in.state.cardHead.clear(), in.state.cardNo.clear(), in.Step();
+        in.Key(VK_DOWN);
+        One(in.Key(VK_BACK), UiCommand::LeaveInside, 0, "Backspace goes back");
+        in.state.opened = false, in.state.inside = {}, in.Step();
+        Expect(in.ui->Focused() == "onair13", "to the show it came from: " + in.ui->Focused());
+        in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "onair14", "Right goes along the row");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused().starts_with("onair2") && in.ui->Focused().size() == 7, "Down to the next one: " + in.ui->Focused());
+
+        in.Click("findfield");
+        for (const char letter : std::string("tower"))
+            in.ui->Text(letter);
+        in.Step();
+        c = in.Key(VK_RETURN);
+        One(c, UiCommand::SearchTwitch, 0, "a search");
+        Expect(!c.empty() && c[0].text == "tower", "of the words");
+        in.state.twitch = As(in.state.onAir, player::AsTallGrid), in.Step();
+        Expect(in.ui->Find("found0", x, y) && !in.ui->Find("onair0", x, y), "what it found takes the rows' place");
+        c = in.Click("found2");
+        One(c, UiCommand::OpenInside, 0, "a show from there");
+        // a video that is opened now has no Crunchyroll beside it
+        in.state = Sample(), in.state.accountOffered = true, in.state.started = 1, in.Step(), in.Key('Y');
+        Expect(in.ui->Find("findfield", x, y) && in.Key(VK_RETURN).empty(), "its words stay on Home");
+        in.ui->Text('k'), in.Step();
+        One(in.Key(VK_RETURN), UiCommand::Search, 0, "the search there is YouTube's");
+        in.state = Crunchyroll(player::TabBrowse, true), in.state.started = 1, in.Step();
+        in.Click("findfield");
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "tower", "and back on Home they are there");
+    }
+    {
         // the sources and the two tabs, with the mouse and with the keys
         int x = 0, y = 0;
         Input in(gpu, Home(true));
@@ -1097,7 +1235,7 @@ void Inputs(Gpu& gpu)
                 Expect(c.empty(), "the source that shows is not picked again");
             else
                 One(c, UiCommand::PickSource, k, "Ctrl and a number");
-            in.state.accountOffered = true;
+            in.state.accountOffered = k != player::SourceCrunchyroll;
             lands(k, player::TabRecents, k == player::SourceCrunchyroll ? "src3" : "rec0", "the focus goes into the view");
         }
         Expect(in.ui->Find("blockedhead", x, y) && !in.ui->Find("tab0", x, y) && !in.ui->Find("rec0", x, y), "a source that cannot work: a sentence, no tabs");

@@ -138,6 +138,17 @@ class Presenter
     bool LookupNews(Lookup& lookup);
     void Lists();
     void AccountNews();
+    // The connections to the sources that have a sign-in. On Home the one of the source that shows, else Twitch's
+    struct Connection
+    {
+        std::unique_ptr<player::Account> account;
+        player::Account::View now; // its last news
+    };
+    bool OnCrunchyroll() const { return _file.empty() && _settings.source == player::SourceCrunchyroll; }
+    int AccountSource() const { return OnCrunchyroll() ? player::SourceCrunchyroll : player::SourceTwitch; }
+    Connection& Shown() { return _accounts[AccountSource()]; }
+    Connection* Signing(); // whose sign-in is on screen, or null
+    void AccountState(UiState& s);
     void UpNext();
     int InList() const; // the open video's place in the playlist; -1: in none
     bool Neighbour(int by) const { const int at = InList(); return at >= 0 && at + by >= 0 && at + by < static_cast<int>(Playlist().size()); }
@@ -181,7 +192,7 @@ class Presenter
     void LookIntoFolders();
     std::string InFolder(const std::string& name) const; // a file's path in the open one
     int SourceOf(const std::string& fileOrLink) const { return player::ClaimedBy(_backend.sources, fileOrLink)->id; } // where a recent one belongs
-    bool HasRecent(int source) const;
+    bool HasRecent(int source); // Crunchyroll's are the account's: not known until they were asked for
     void FolderState(UiState& s) const;
     void SaveSettings();
     void Statistics();
@@ -252,8 +263,7 @@ class Presenter
     bool _nextOff = false;     // the user does not want it, or it was tried
     std::map<std::pair<int, std::string>, std::pair<double, player::Page>> _listed; // by source and page: when, and what came
     std::unique_ptr<player::Pictures> _pictures;
-    std::unique_ptr<player::Account> _account; // Twitch
-    player::Account::View _twitch; // its last news
+    std::map<int, Connection> _accounts; // by source, one for each with a sign-in
     int _codeMinutes = 0;
     std::string _link, _linkError, _linkProblem, _addOn, _addOnWhy, _what;
     bool _over = false; // Failed: a live stream has ended

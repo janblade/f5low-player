@@ -427,24 +427,36 @@ bool Presenter::LookupNews(Lookup& l)
     return true;
 }
 
+Presenter::Connection* Presenter::Signing()
+{
+    for (auto& [source, c] : _accounts)
+        if (c.now.signing)
+            return &c;
+    return nullptr;
+}
+
 void Presenter::AccountNews()
 {
-    if (_account->News())
+    for (auto& [source, c] : _accounts)
     {
-        player::Account::View now = _account->Now();
-        if (now.name.empty() != _twitch.name.empty())
-            Event(now.name.empty() ? "twitch: not connected" : "twitch: connected"); // not as whom
-        if (!now.problem.empty() && now.problem != _twitch.problem)
-            Event("twitch: " + now.problem);
-        if (now.listed && !now.loading && _twitch.loading)
-            Event("twitch: " + std::to_string(now.live.Rows().size()) + " live");
-        for (const auto& [is, was] : { std::pair(&now.found, &_twitch.found), std::pair(&now.videos, &_twitch.videos) })
-            if (is->done && was->loading)
-                Event("twitch: " + (is->problem.empty() ? std::to_string(is->page.Rows().size()) + " found" : is->problem)); // not what
-        _twitch = std::move(now);
+        if (!c.account->News())
+            continue;
+        player::Account::View now = c.account->Now();
+        const std::string who = source == player::SourceTwitch ? "twitch: " : "crunchyroll: ";
+        if (now.connected != c.now.connected)
+            Event(who + (now.connected ? "connected" : "not connected")); // not as whom
+        if (!now.problem.empty() && now.problem != c.now.problem)
+            Event(who + now.problem);
+        if (now.listed && !now.loading && c.now.loading)
+            Event(who + std::to_string(now.live.Rows().size()) + (source == player::SourceTwitch ? " live" : " listed"));
+        for (const auto& [is, was] : { std::pair(&now.found, &c.now.found), std::pair(&now.videos, &c.now.videos), std::pair(&now.recents, &c.now.recents) })
+            if (is->done && !is->loading && was->loading)
+                Event(who + (is->problem.empty() ? std::to_string(is->page.Rows().size()) + " found" : is->problem)); // not what
+        c.now = std::move(now);
         _dirty = true;
     }
-    const int minutes = _twitch.code.empty() ? 0 : (std::max)(1, static_cast<int>(std::ceil((_twitch.until - Clock::Qpc()) / 60)));
+    const Connection* signing = Signing();
+    const int minutes = !signing || signing->now.code.empty() ? 0 : (std::max)(1, static_cast<int>(std::ceil((signing->now.until - Clock::Qpc()) / 60)));
     if (std::exchange(_codeMinutes, minutes) != minutes)
         _dirty = true;
 }
@@ -468,9 +480,9 @@ void Presenter::UpNext()
 {
     if (!AtEnd())
         _nextOff = false;
-    if (_nextAt > 0 && _twitch.signing) // its card is what the user looks at
+    if (_nextAt > 0 && Signing()) // its card is what the user looks at
         _nextOff = true;
-    if (!AtEnd() || _nextOff || _twitch.signing || _step != LinkStep::None || !Neighbour(1))
+    if (!AtEnd() || _nextOff || Signing() || _step != LinkStep::None || !Neighbour(1))
     {
         _nextAt = 0;
         return;
@@ -502,10 +514,15 @@ void Presenter::Lists()
     if (changed || _pictures->News())
         _dirty = true;
     std::vector<std::string> links;
-    for (const player::Page* page : { &_inside.page, &_search.page, &_channel.page, &_twitch.videos.page, &_twitch.live, &_twitch.found.page })
+    const player::Account::View& of = Shown().now;
+    for (const player::Page* page : std::initializer_list<const player::Page*> { &_inside.page, &_search.page, &_channel.page, &of.videos.page, &of.recents.page, &of.live, &of.found.page })
+    {
+        if (!page->picture.empty())
+            links.push_back(page->picture);
         for (const player::Row& f : page->Rows())
             if (!f.picture.empty())
                 links.push_back(f.picture);
+    }
     if (AtEnd() && Neighbour(1))
         for (const player::Row& f : Following())
             if (!f.picture.empty())
@@ -565,7 +582,7 @@ void Presenter::OfferCopied()
 {
     if (_site >= 0 && Clock::Qpc() - _siteAt > 30 * 60)
         LeaveSite();
-    if (_site < 0 || !_file.empty() || _step != LinkStep::None || _twitch.signing || _backend.copies() == _copies)
+    if (_site < 0 || !_file.empty() || _step != LinkStep::None || Signing() || _backend.copies() == _copies)
         return;
     const std::string copied = player::CleanText(_backend.clipboard());
     if (!_ownCopy.empty() && copied == _ownCopy) // the sign-in's code
@@ -599,6 +616,9 @@ UiList Presenter::Show(const player::Page& page, bool loading, bool done, const 
     UiList out { Rows(page.Rows()), loading, done, error };
     for (const player::Section& s : page.sections)
         out.sections.push_back({ s.as, s.head, s.hint, s.none, s.rows.size() });
+    out.about = page.About();
+    out.line = page.line, out.text = page.text;
+    out.picture = _pictures->Get(page.picture);
     return out;
 }
 
@@ -791,8 +811,8 @@ void Presenter::CardAnswer(bool yes)
 {
     if (_step == LinkStep::None)
     {
-        if (_twitch.signing)
-            yes ? _account->Connect() : _account->Cancel();
+        if (Connection* c = Signing())
+            yes ? c->account->Connect() : c->account->Cancel();
         return;
     }
     if (_step == LinkStep::Clear)
@@ -905,8 +925,13 @@ void Presenter::Forget(const std::function<bool(const player::Recent&)>& which)
     _dirty = true;
 }
 
-bool Presenter::HasRecent(int source) const
+bool Presenter::HasRecent(int source)
 {
+    if (source == player::SourceCrunchyroll)
+    {
+        const player::Account::View& of = _accounts[source].now;
+        return of.connected && !(of.recents.done && of.recents.problem.empty() && of.recents.page.Rows().empty());
+    }
     return std::any_of(_recent.begin(), _recent.end(), [&](const player::Recent& r) { return SourceOf(r.path) == source; });
 }
 
@@ -1103,6 +1128,31 @@ void Presenter::FolderState(UiState& s) const
     }
 }
 
+void Presenter::AccountState(UiState& s)
+{
+    const player::Account::View& of = Shown().now;
+    s.accountOffered = of.offered;
+    s.blocked = of.why;
+    s.connected = of.connected;
+    s.accountName = of.name;
+    s.onAir = Show(of.live, of.loading, of.listed, of.signing ? std::string() : of.problem);
+    s.twitch = Show(of.found);
+    s.opened = of.opened;
+    s.inside = Show(of.videos);
+    s.insideHead = of.videos.page.head.empty() ? of.of.head : of.videos.page.head;
+    if (s.inside.about && of.videos.page.picture.empty()) // the one it was picked by
+        s.inside.picture = _pictures->Get(of.of.picture);
+    if (!OnCrunchyroll())
+        return;
+    s.recentFixed = true; // the account's list: nothing of it is kept here, and nothing can be taken out of it
+    if (!of.connected)
+        return;
+    const player::Account::Results& r = of.recents;
+    for (const player::Row& row : r.page.Rows())
+        s.recent.push_back({ row.id, row.title, row.detail, static_cast<float>(row.watched), _pictures->Get(row.picture), row.live });
+    s.recentNote = !r.problem.empty() ? std::string(text::ListFailed) + " " + r.problem : !r.done ? text::CrunchyWords.wait : s.recent.empty() ? "" : text::CrunchyRecentNote;
+}
+
 UiState Presenter::State(const PlayerStatus& status)
 {
     UiState s;
@@ -1123,15 +1173,18 @@ UiState Presenter::State(const PlayerStatus& status)
     switch (_step)
     {
     case LinkStep::None:
-        if (!_twitch.signing)
-            break;
-        s.signing = true;
-        s.signCode = _twitch.code;
-        s.signMinutes = _codeMinutes;
-        s.cardHead = text::SignHead;
-        s.cardText = _twitch.ended ? _twitch.problem : _twitch.code.empty() ? text::SignCodeWait : text::SignWhat;
-        s.cardYes = _twitch.ended ? text::SignNewCode : "";
-        s.cardNo = text::Cancel;
+        if (const Connection* c = Signing())
+        {
+            s.signsTo = c == &_accounts[player::SourceCrunchyroll] ? player::SourceCrunchyroll : player::SourceTwitch;
+            const text::Service& words = text::WordsOf(s.signsTo);
+            s.signing = true;
+            s.signCode = c->now.code;
+            s.signMinutes = _codeMinutes;
+            s.cardHead = words.head;
+            s.cardText = c->now.ended ? c->now.problem : c->now.code.empty() ? words.codeWait : words.what;
+            s.cardYes = c->now.ended ? text::SignNewCode : "";
+            s.cardNo = text::Cancel;
+        }
         break;
     case LinkStep::Ask:
         s.cardHead = text::AskHead;
@@ -1248,13 +1301,7 @@ UiState Presenter::State(const PlayerStatus& status)
     s.started = _videos;
     s.siteNote = _siteNote;
     s.found = Show(_search);
-    s.accountOffered = _twitch.offered;
-    s.accountName = _twitch.name;
-    s.onAir = Show(_twitch.live, _twitch.loading, _twitch.listed, _twitch.signing ? std::string() : _twitch.problem);
-    s.twitch = Show(_twitch.found);
-    s.opened = _twitch.opened;
-    s.inside = Show(_twitch.videos);
-    s.insideHead = _twitch.of.head;
+    AccountState(s);
     if (OnYouTube())
     {
         s.channels = Rows(Channels());
@@ -1290,7 +1337,7 @@ UiState Presenter::State(const PlayerStatus& status)
             if (added && !r.thumbnail.empty())
                 at->second = LoadThumbnail(fs::path(_options.data) / r.thumbnail);
             const long long left = std::llround((std::max)(r.duration - r.position, 0.0) / 60);
-            const std::vector<player::Row> onAir = r.duration <= 0 ? _twitch.live.Rows() : std::vector<player::Row> {};
+            const std::vector<player::Row> onAir = r.duration <= 0 ? _accounts[player::SourceTwitch].now.live.Rows() : std::vector<player::Row> {};
             const bool live = std::any_of(onAir.begin(), onAir.end(), [&](const player::Row& l) { return l.id == r.path; });
             s.recent.push_back({ r.path, r.title.empty() ? FileName(r.path) : r.title,
                                  // nobody is asked for this: a channel may be live without the player knowing
@@ -1365,12 +1412,12 @@ void Presenter::Commands()
         case UiCommand::Search: Search(c.text); break;
         case UiCommand::CancelSearch: Look(_search, {}); break;
         case UiCommand::ListAgain: _channel.key.clear(); break;
-        case UiCommand::ConnectAccount: _account->Connect(); break;
-        case UiCommand::SignOut: _account->SignOut(); break;
-        case UiCommand::LookLive: _account->Look(); break;
-        case UiCommand::SearchTwitch: _account->Find(youtube::SearchWords(c.text)); break; // the words are not logged
-        case UiCommand::StopTwitch: _account->Stop(); break;
-        case UiCommand::LeaveInside: OnYouTube() ? Look(_inside, {}) : _account->Back(); break;
+        case UiCommand::ConnectAccount: Shown().account->Connect(); break;
+        case UiCommand::SignOut: Shown().account->SignOut(); break;
+        case UiCommand::LookLive: Shown().account->Look(); break;
+        case UiCommand::SearchTwitch: Shown().account->Find(youtube::SearchWords(c.text)); break; // the words are not logged
+        case UiCommand::StopTwitch: Shown().account->Stop(); break;
+        case UiCommand::LeaveInside: OnYouTube() ? Look(_inside, {}) : Shown().account->Back(); break;
         case UiCommand::OpenInside:
             if (OnYouTube())
             {
@@ -1380,22 +1427,23 @@ void Presenter::Commands()
                         _insideHead = r.head, Look(_inside, page);
                 break;
             }
+        {
+            Connection& a = Shown();
             if (c.text.empty())
-                _account->Open(_twitch.of);
-            for (const player::Row& e : _twitch.found.page.Rows())
-                if (e.opens && c.text == e.id)
-                {
-                    _account->Open(e);
-                    break;
-                }
+                a.account->Open(a.now.of);
+            std::vector<player::Row> rows = a.now.found.page.Rows(), more = a.now.live.Rows();
+            rows.insert(rows.end(), more.begin(), more.end());
+            if (const auto e = std::find_if(rows.begin(), rows.end(), [&](const player::Row& r) { return r.opens && r.id == c.text; }); e != rows.end())
+                a.account->Open(*e);
             break;
+        }
         case UiCommand::OpenSignIn:
-            if (!_twitch.page.empty())
-                PostMessageW(_window, WM_PLAYER_BROWSER, 0, reinterpret_cast<LPARAM>(new std::string(_twitch.page)));
+            if (const Connection* a = Signing(); a && !a->now.page.empty())
+                PostMessageW(_window, WM_PLAYER_BROWSER, 0, reinterpret_cast<LPARAM>(new std::string(a->now.page)));
             break;
         case UiCommand::CopyCode:
-            if (!_twitch.code.empty())
-                _ownCopy = _twitch.code, PostMessageW(_window, WM_PLAYER_COPY, 0, reinterpret_cast<LPARAM>(new std::string(_twitch.code)));
+            if (const Connection* a = Signing(); a && !a->now.code.empty())
+                _ownCopy = a->now.code, PostMessageW(_window, WM_PLAYER_COPY, 0, reinterpret_cast<LPARAM>(new std::string(_ownCopy)));
             break;
         case UiCommand::NextVideo:
             if (Neighbour(1))
@@ -1502,7 +1550,7 @@ void Presenter::Commands()
         case UiCommand::PickTab: PickTab(k); break;
         case UiCommand::RemoveRecent: Forget([&](const player::Recent& r) { return r.path == c.text; }); break;
         case UiCommand::ClearRecent:
-            if (_file.empty() && _step == LinkStep::None && !_twitch.signing)
+            if (_file.empty() && _step == LinkStep::None && !Signing() && !OnCrunchyroll())
                 _step = LinkStep::Clear;
             break;
         case UiCommand::OpenFolder: OpenFolder(c.text); break;
@@ -1831,8 +1879,14 @@ void Presenter::Loop()
     for (Lookup* l : { &_channel, &_search, &_playlist, &_inside })
         l->links = std::make_unique<player::Links>(_backend, _addOnFolder);
     _pictures = std::make_unique<player::Pictures>(_backend);
-    _account = std::make_unique<player::Account>(*player::ById(_backend.sources, player::SourceTwitch), data.is_absolute() ? data / L"twitch.key" : fs::path());
-    _twitch = _account->Now();
+    for (const auto& [source, file] : { std::pair(player::SourceTwitch, L"twitch.key"), std::pair(player::SourceCrunchyroll, L"crunchyroll.key") })
+    {
+        Connection& c = _accounts[source];
+        c.account = std::make_unique<player::Account>(*player::ById(_backend.sources, source), data.is_absolute() ? data / file : fs::path());
+        c.now = c.account->Now();
+    }
+    if (_settings.source == player::SourceCrunchyroll) // it was not known whether it is connected
+        _tab = player::OpensOn(_settings.tabs[_settings.source], !HasRecent(_settings.source));
     ReadAddOn();
     RunPosted(); // the window's size, scale and screen
     CreateSwapChain();

@@ -38,6 +38,9 @@ struct UiList
     bool loading = false, done = false; // done: it was asked for, rows or none
     std::string error;
     std::vector<UiSection> sections; // none: one list
+    bool about = false;              // it is one show's: beside the rows stand its picture, a line and some words
+    std::string line, text;
+    std::shared_ptr<const Image> picture;
 };
 
 struct UiGenerator
@@ -84,6 +87,8 @@ struct UiState // all texts UTF-8
     int shownSize = 0;                    // against the video's own: -1 smaller, 0 the same, 1 enlarged
     std::string notice; // one short message
     std::vector<UiRecent> recent; // on Home: the source's; on the end card: those of the source below
+    bool recentFixed = false;     // Home's is the account's own list: nothing can be removed
+    std::string recentNote;       // and what stands under it, or instead of it
     int endSource = 0;
     std::vector<UiRow> folders; // videos were opened from: title, how many are in it, its path as the link
     std::string folder;         // one of them is open: its path; empty: none
@@ -98,10 +103,12 @@ struct UiState // all texts UTF-8
     std::string upTitle;
     UiList more, found;     // the end card's, and the search's
     int started = 0;        // counts the videos opened: the search closes when one starts
-    // The connection to Twitch, on the search's Twitch side
+    // The connection to Twitch, on the search's Twitch side; while Home shows Crunchyroll: that one's
     bool accountOffered = false;
-    std::string accountName; // connected as; empty: not
-    UiList onAir;             // followed channels that are live. Its error shows without a name too
+    std::string blocked;      // else: why it cannot be used here
+    bool connected = false;   // also without a name
+    std::string accountName;  // connected as
+    UiList onAir;             // what it shows by itself: followed channels that are live, the front page. Its error shows without a connection too
     UiList twitch;            // what its search found
     bool opened = false;      // one of these rows (on Home, under YouTube: one of `channels`), and
     UiList inside;            // the videos in it
@@ -109,6 +116,7 @@ struct UiState // all texts UTF-8
     std::vector<UiRow> channels; // YouTube's that were watched here, as buttons before a search
     std::string addOnWhy;     // YouTube needs the link add-on first: what that is. Empty: it is here
     bool signing = false;    // the message is the sign-in's
+    int signsTo = 2;         // of this source
     std::string signCode;    // empty: not here yet, or over
     int signMinutes = 0;     // it is good for
     std::string siteNote;   // instead of the line beside the sites' heading
@@ -165,12 +173,12 @@ struct UiCommand
         LinkEdited, // the link box changed while a sentence about it shows
         ConnectAccount,
         SignOut,
-        OpenSignIn, // Twitch's page, in the browser
+        OpenSignIn, // the service's page, in the browser
         CopyCode,
-        LookLive,  // the search's Twitch side shows while connected
-        SearchTwitch, // text: the words
+        LookLive,  // what the connected source has to show is on screen
+        SearchTwitch, // Twitch's or Crunchyroll's, whichever shows. text: the words
         StopTwitch,   // that search
-        OpenInside,   // text: the row's link, of Twitch's or of `channels`; empty: the list failed, once more
+        OpenInside,   // text: the row's link, of `twitch`, `onAir` or `channels`; empty: the list failed, once more
         LeaveInside,
         PlayLive,  // text: the row's link
         NextVideo,

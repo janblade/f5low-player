@@ -200,7 +200,7 @@ inline constexpr const char* TwitchPane = "Connect Twitch to search it here and 
 inline constexpr const char* TwitchBlocked = "Twitch cannot be searched in this build of the player. Twitch links still play: paste one under Local.";
 inline constexpr const char* CrunchyBlockedHead = "Crunchyroll cannot be used on this PC";
 inline constexpr const char* CrunchyBlockedBuild = "This build of the player is not registered with Crunchyroll. Local files, YouTube and Twitch still work.";
-inline constexpr const char* CrunchyBlockedFolder = "Windows gave the player no folder of its own, and the connection would be kept there.";
+inline constexpr const char* CrunchyBlockedFolder = "Windows gave the player no folder of its own, so it cannot keep a Crunchyroll sign-in. Local files, YouTube and Twitch still work.";
 inline constexpr const char* LiveWait = "Asking Twitch...";
 inline constexpr const char* LiveFirst = "The first {n} that are live.";
 inline constexpr const char* LiveHead = "Live now";
@@ -235,7 +235,7 @@ inline constexpr const char* SignNewCode = "Get a new code";
 
 // The connection to Crunchyroll, and what it shows. Every sentence must be true of src/crunchyroll and src/player/Account.cpp
 inline constexpr const char* CrunchyNoPlay = "Playing Crunchyroll episodes is not set up yet.";
-inline constexpr const char* CrunchyRecentNote = "This list is your Crunchyroll account's. The player changes nothing in it.";
+inline constexpr const char* CrunchyRecentNote = "This list comes from your Crunchyroll account.";
 inline constexpr const char* CrunchyWatchlist = "Watchlist";
 inline constexpr const char* CrunchyWatchlistNone = "Your watchlist is empty.";
 inline constexpr const char* CrunchyNone = "Crunchyroll found nothing for these words. Try the start of a show's name.";
@@ -266,6 +266,8 @@ inline constexpr Service CrunchyWords = {
     "Crunchyroll tells the player your profile's name, what you watched and your watchlist, and sees what you search for and open here. Its answer also holds your e-mail address, which the player neither shows nor keeps. The player changes nothing in your account.",
     "Sign out any time on Home, under Crunchyroll. That deletes the player's key from this PC.",
     "Waiting for Crunchyroll... The code works for {n} more min." };
+
+inline constexpr const Service& WordsOf(int source) { return source == 3 ? CrunchyWords : TwitchWords; } // player::SourceId
 
 inline constexpr const char* ErrorHead = "This video cannot be played";
 inline constexpr const char* OpenAnother = "Open another file";

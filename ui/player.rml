@@ -30,6 +30,7 @@
             <div id="recents">
                 <div id="norecent" class="boxed"/>
                 <div id="rec"/>
+                <div id="recentnote" class="note"/>
                 <button id="clearlist" class="line" data-cmd="clearlist"/>
                 <button id="recremove" data-cmd="removerecent"><img src="icon:close" class="win"/><span id="recremovewords"/></button>
             </div>

@@ -336,6 +336,7 @@ body.finding #view { display: none; }
 .tile .words { margin: 9dp 0 0 0; }
 .tile .words .info { margin-top: 2dp; font-size: 14dp; }
 .tile:hover .name { color: #25e0f0; }
+#recentnote { margin-bottom: 16dp; }
 #clearlist { display: inline-block; line-height: 40dp; text-align: center; padding: 0 18dp; margin-bottom: 16dp; }
 #recremove { display: none; position: absolute; height: 44dp; padding: 0 14dp; background-color: #0d0c0c; font-weight: 600; font-size: 14dp; tab-index: none; }
 #recremove:hover { background-color: #2b2522; }
@@ -406,6 +407,25 @@ body.finding #findnote.message { margin: 14dp 0 10dp 0; font-size: 15dp; }
 .grid, .chips { display: flex; flex-wrap: wrap; }
 .posters { display: flex; overflow-x: auto; overflow-y: hidden; }
 .posters .tile, .posters .tile:nth-child(4n) { flex: 0 0 18.6666%; width: 18.6666%; margin: 0 1.6666% 10dp 0; }
+/* upright cards, as shows have them */
+.tall { display: block; flex: 0 0 112dp; width: 112dp; margin: 0 24dp 14dp 0; text-align: left; }
+.tallpic { position: relative; display: block; width: 112dp; height: 168dp; background-color: #221e1c; }
+.tallpic img, #aboutframe img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.tallpic img.wide { top: 52dp; height: 63dp; }
+.tallpic img.none, #aboutframe img.none { left: 50%; top: 50%; width: 22dp; height: 22dp; margin: -11dp 0 0 -11dp; image-color: #ff6a13; }
+.tall .words { margin: 6dp 0 0 0; }
+.tall .words .name { font-size: 13dp; }
+.tall:hover .name { color: #25e0f0; }
+/* one show: its picture beside the rest */
+#about { display: flex; align-items: flex-start; margin-top: 14dp; }
+#aboutframe { position: relative; flex: 0 0 200dp; width: 200dp; height: 300dp; margin-right: 32dp; background-color: #221e1c; }
+#aboutframe img.wide { top: 94dp; height: 112dp; }
+#aboutside { display: block; flex: 1 1 0; min-width: 0; }
+#abouthead { font-family: "Chakra Petch"; font-size: 28dp; font-weight: bold; line-height: 1.22; }
+#aboutline { margin-top: 4dp; color: #b9afa8; }
+#abouttext { max-width: 760dp; max-height: 63dp; margin: 8dp 0 12dp 0; line-height: 21dp; overflow: hidden; }
+#aboutside .row { margin-bottom: 4dp; background-color: #221e1c; }
+#aboutside .row:hover { background-color: #2b2522; }
 .chip { display: block; height: 44dp; line-height: 44dp; max-width: 360dp; padding: 0 16dp; margin: 0 8dp 8dp 0; background-color: #221e1c; font-weight: 600; font-size: 15dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip:hover { background-color: #2b2522; }
 .tag { position: absolute; left: 8dp; top: 8dp; display: block; padding: 2dp 7dp; background-color: #f6f1ed; color: #0d0c0c; font-size: 12dp; font-weight: 600; }
@@ -461,6 +481,9 @@ body.compact #drophint { display: none; }
 body.compact .site { width: 171dp; }
 body.compact .site:nth-child(2n) { margin-right: 0; }
 body.compact.finding #acct.pane, body.compact.finding #addonpane { padding: 18dp 24dp 16dp 24dp; }
+body.compact #aboutframe { flex: 0 0 120dp; width: 120dp; height: 180dp; margin-right: 20dp; }
+body.compact #aboutframe img.wide { top: 56dp; height: 67dp; }
+body.compact #abouthead { font-size: 22dp; }
 /* one column */
 body.narrow #local { flex-direction: column; }
 body.narrow #localleft { flex: 0 0 auto; width: 100%; margin-right: 0; }

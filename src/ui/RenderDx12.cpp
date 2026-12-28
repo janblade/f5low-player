@@ -8,7 +8,7 @@
 
 namespace
 {
-constexpr UINT Slots = 256;
+constexpr UINT Slots = 1024; // a front page may have 20 rows of 20 pictures, beside the fonts
 
 const char* Shader = R"(
 cbuffer C : register(b0) { float2 scale; float2 move; };

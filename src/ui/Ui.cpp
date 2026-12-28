@@ -120,9 +120,10 @@ struct Ui::Impl : Rml::EventListener
     std::map<std::shared_ptr<const Image>, std::string> pictures; // shown now: the renderer's names for them
     unsigned nextPicture = 0;
 
-    bool find = false; // the search shows: beside a video, or on Home as YouTube's or Twitch's Browse
-    bool twitch = false;    // and there its Twitch side
-    std::string words[2];   // of the side that does not show, on Home
+    bool find = false; // the search shows: beside a video, or on Home as a source's Browse
+    bool twitch = false;    // and there the side of a source with an account: Twitch's, on Home also Crunchyroll's
+    int sought = player::SourceYouTube; // whose words are in its field
+    std::string words[player::Sources]; // of those that do not show, on Home
     bool inside = false;    // a list opened from a row of it
     bool insideWaits = false; // it had no row to give the focus to
     std::string insideOf;   // that row's link
@@ -151,9 +152,9 @@ struct Ui::Impl : Rml::EventListener
     size_t refocusOf = 0;    // how many there were
     bool pointing = false;   // the mouse was used last, not the keys
     int fills = 0;
-    bool looked = false;     // Twitch was asked since its Browse shows
+    int looked = -1;         // the source with an account that was asked since it shows
     bool eaten = false;      // the key that opened the search types nothing into it
-    bool panel = false, keyboard = false, activity = true, hidden = false, wasOpen = false;
+    bool panel = false, keyboard = false, activity = true, begun = false, hidden = false, wasOpen = false;
     std::string menu; // "tracks", "speed", "quality" or none
     std::string drag; // the slider being dragged
     int width = 1, height = 1;
@@ -339,6 +340,7 @@ struct Ui::Impl : Rml::EventListener
         for (const UiList* list : { &s.more, &s.found, &s.onAir, &s.twitch, &s.inside })
             for (const UiRow& r : list->rows)
                 now_.insert(r.picture);
+        now_.insert(s.inside.picture);
         now_.erase(nullptr);
         for (auto at = pictures.begin(); at != pictures.end();)
         {
@@ -380,7 +382,7 @@ struct Ui::Impl : Rml::EventListener
                (l.tag.empty() ? "" : "<span class=\"tag\">" + Escape(l.tag) + "</span>") + (l.length.empty() ? "" : "<span class=\"length\">" + Escape(l.length) + "</span>") +
                (l.progress < 0 ? "" : "<span class=\"progress\"><div style=\"width: " + Number(std::clamp(l.progress, 0.0f, 1.0f) * 100) + "%;\"/></span>") +
                "</span><span class=\"words\"><span class=\"name\">" + Escape(l.title) + "</span>" +
-               (l.detail.empty() ? "" : "<span class=\"info\">" + Escape(l.detail) + "</span>") + "</span>" + (l.opens ? "<img class=\"goes\" src=\"icon:arrow\"/>" : "") + "</button>";
+               (l.detail.empty() ? "" : "<span class=\"info\">" + Escape(l.detail) + "</span>") + "</span>" + (l.opens && name != "tall" ? "<img class=\"goes\" src=\"icon:arrow\"/>" : "") + "</button>";
     }
 
     // The first sentence stands out
@@ -401,7 +403,7 @@ struct Ui::Impl : Rml::EventListener
     // A source's page on Home: its sections, each in its own way. The rows are numbered through
     void Sections(const char* box, const char* id, const char* cmd, const UiList& list)
     {
-        static constexpr const char *kinds[] = { "lrow", "tile", "tile", "row", "chip" }, *groups[] = { "list", "grid", "posters", "list", "chips" }; // by player::RowsAs
+        static constexpr const char *kinds[] = { "lrow", "tile", "tile", "row", "chip", "tall", "tall" }, *groups[] = { "list", "grid", "posters", "list", "chips", "posters", "grid" }; // by player::RowsAs
         std::vector<Line> lines = Lines(list, cmd);
         for (Line& l : lines)
             if (l.live)
@@ -410,6 +412,9 @@ struct Ui::Impl : Rml::EventListener
         if (all.empty())
             all.push_back({ .rows = lines.size() });
         std::string rml;
+        if (list.about) // one show's: what it is beside its rows
+            rml = "<div id=\"about\"><div id=\"aboutframe\"><img id=\"aboutpic\" class=\"none\" src=\"icon:play\"/></div><div id=\"aboutside\"><h1 id=\"abouthead\">" + Escape(s.insideHead) +
+                  "</h1><div id=\"aboutline\">" + Escape(list.line) + "</div><div id=\"abouttext\">" + Escape(list.text) + "</div>";
         size_t k = 0;
         for (const UiSection& part : all)
         {
@@ -423,12 +428,27 @@ struct Ui::Impl : Rml::EventListener
                 rml += RowRml(id, k, kinds[as], lines[k]);
             rml += "</div>";
         }
+        if (list.about)
+            rml += "</div></div>";
         lines.resize(k);
-        Draw(box, id, rml, lines);
+        const bool rebuilt = Draw(box, id, rml, lines);
+        if (list.about && list.picture)
+            Picture("aboutpic", list.picture, rebuilt);
+    }
+
+    void Picture(const std::string& id, const std::shared_ptr<const Image>& picture, bool rebuilt)
+    {
+        if (rebuilt)
+            cache.erase(id + " src");
+        if (!picture || !El(id))
+            return;
+        Attribute(id.c_str(), "src", "thumb:" + pictures[picture]);
+        El(id)->SetClass("none", false);
+        El(id)->SetClass("wide", picture->width > picture->height); // it is not drawn out in an upright frame
     }
 
     // Pictures come in later one by one: they are set on their rows, which are not built anew under the user's hands
-    void Draw(const char* box, const char* id, const std::string& rml, const std::vector<Line>& lines)
+    bool Draw(const char* box, const char* id, const std::string& rml, const std::vector<Line>& lines) // true: built anew
     {
         const auto at = cache.find(box);
         const bool rebuilt = at == cache.end() || at->second != rml;
@@ -456,16 +476,8 @@ struct Ui::Impl : Rml::EventListener
             }
         }
         for (size_t k = 0; k < lines.size(); ++k)
-        {
-            const std::string picture = id + std::string("pic") + std::to_string(k);
-            if (rebuilt)
-                cache.erase(picture + " src");
-            if (lines[k].picture && El(picture))
-            {
-                Attribute(picture.c_str(), "src", "thumb:" + pictures[lines[k].picture]);
-                El(picture)->SetClass("none", false);
-            }
-        }
+            Picture(id + std::string("pic") + std::to_string(k), lines[k].picture, rebuilt);
+        return rebuilt;
     }
     static std::vector<Line> Lines(const UiList& list, const char* cmd)
     {
@@ -525,7 +537,10 @@ struct Ui::Impl : Rml::EventListener
     std::string Sought() const { return static_cast<Rml::ElementFormControl*>(El("findfield"))->GetValue(); }
 
     bool Twitch() const { return twitch && s.accountOffered; }
-    bool Inside() const { return s.opened && (Twitch() ? !s.accountName.empty() : !s.open); } // of YouTube on Home only
+    bool In() const { return s.connected || !s.accountName.empty(); }
+    bool Crunchyroll() const { return !s.open && s.source == player::SourceCrunchyroll; }
+    const text::Service& Said() const { return text::WordsOf(Crunchyroll() ? player::SourceCrunchyroll : player::SourceTwitch); }
+    bool Inside() const { return s.opened && (Twitch() ? In() : !s.open); } // of YouTube on Home only
     const UiList& Found() const { return Inside() ? s.inside : Twitch() ? s.twitch : s.found; } // what #found shows
 
     // Into a list opened from a row, and out of it: the focus goes along
@@ -546,14 +561,21 @@ struct Ui::Impl : Rml::EventListener
         else
         {
             insideWaits = false;
-            const std::vector<UiRow>& from = Twitch() ? Found().rows : s.channels;
-            for (size_t k = 0; k < from.size(); ++k)
-                if (Rml::Element* row = from[k].link == insideOf ? El((Twitch() ? "found" : "chip") + std::to_string(k)) : nullptr; row && row->IsVisible(true))
-                {
-                    if (keys)
-                        row->Focus(keyboard = true);
-                    row->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest));
-                }
+            const auto look = [&](const char* id, const std::vector<UiRow>& from) {
+                for (size_t k = 0; k < from.size(); ++k)
+                    if (Rml::Element* row = from[k].link == insideOf ? El(id + std::to_string(k)) : nullptr; row && row->IsVisible(true))
+                    {
+                        if (keys)
+                            row->Focus(keyboard = true);
+                        row->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest));
+                        return true; // the same show may be in several rows
+                    }
+                return false;
+            };
+            if (!Twitch())
+                look("chip", s.channels);
+            else if (!look("found", Found().rows))
+                look("onair", s.onAir.rows);
         }
         inside = now_;
     }
@@ -578,9 +600,22 @@ struct Ui::Impl : Rml::EventListener
             }
     }
 
+    void Turn(int source) // each has its own words in the field
+    {
+        if (source == sought)
+            return;
+        auto* field = static_cast<Rml::ElementFormControl*>(El("findfield"));
+        words[sought] = field->GetValue();
+        field->SetValue(words[source]);
+        sought = source;
+        twitch = source != player::SourceYouTube;
+        inside = Inside();
+    }
+
     void Side(bool other)
     {
         twitch = other;
+        sought = other ? player::SourceTwitch : player::SourceYouTube;
         FillFind();
         FocusFind();
         LookLive();
@@ -588,7 +623,7 @@ struct Ui::Impl : Rml::EventListener
 
     void LookLive()
     {
-        if (Twitch() && !s.accountName.empty())
+        if ((Crunchyroll() ? !Blocked() : Twitch()) && In())
             Emit(UiCommand::LookLive);
     }
 
@@ -606,7 +641,8 @@ struct Ui::Impl : Rml::EventListener
             Style("find", "bottom", "auto");
         Words("findhead", text::SearchVideos);
         Attribute("findclose", "data-tip", text::Close);
-        const bool side = Twitch(), in = !s.accountName.empty(), within = Inside();
+        const bool side = Twitch(), in = In(), within = Inside();
+        const text::Service& said = Said();
         const UiList& list = Found();
         const bool home = !s.open;
         Show("findtabs", !home && s.accountOffered && !within, "flex");
@@ -622,21 +658,21 @@ struct Ui::Impl : Rml::EventListener
         Words("addonnone", s.addOn.empty() ? text::AddOnNone : s.addOn);
         Show("findbox", !lacks && !within && (!side || in), "flex");
         Show("findback", !lacks && within, "flex");
-        Words("findbackwords", side ? text::BackToResults : text::BackToChannels);
-        Show("insidehead", home && !lacks && within);
+        const bool words = Sought().find_first_not_of(' ') != std::string::npos;
+        Words("findbackwords", !side ? text::BackToChannels : Crunchyroll() && !(words && s.twitch.done) ? text::BackToRows : text::BackToResults);
+        Show("insidehead", home && !lacks && within && !list.about);
         Words("insidehead", s.insideHead);
-        Attribute("findfield", "placeholder", side ? text::TwitchHint : home ? text::YouTubeHint : text::FindHint);
+        Attribute("findfield", "placeholder", side ? said.hint : home ? text::YouTubeHint : text::FindHint);
         Attribute("findfield", "maxlength", home && !side ? "20000" : "100"); // a link may be longer than words
         Words("findgo", text::FindGo);
-        El("findgo")->SetClass("on", Sought().find_first_not_of(' ') != std::string::npos);
+        El("findgo")->SetClass("on", words);
         // where the results are not in the way: before a search, and when its words are gone
-        const bool words = Sought().find_first_not_of(' ') != std::string::npos;
         const bool account = side && !within && !list.loading && (!in || !words || !list.done);
         const bool start = home && !side && !within && !list.loading && (!words || !list.done); // the same for YouTube: the channels watched here
         const std::string none = !list.sections.empty() && !list.sections[0].none.empty() ? list.sections[0].none : side ? text::TwitchNone : text::FindNone;
         const bool failed = !list.error.empty() && !account && !start;
-        const std::string note = list.loading                             ? std::string(within && !side ? text::Loading : side ? text::LiveWait : text::FindWait)
-                                 : account                                ? std::string(text::TwitchStart)
+        const std::string note = list.loading                             ? std::string(within && !side ? text::Loading : side ? said.wait : text::FindWait)
+                                 : account                                ? std::string(said.start)
                                  : failed                                 ? std::string(within ? text::ListFailed : text::FindFailed) + " " + list.error
                                  : home && !side && !s.linkProblem.empty() ? s.linkProblem
                                  : start                                  ? std::string(text::YouTubeStart)
@@ -644,7 +680,7 @@ struct Ui::Impl : Rml::EventListener
                                  : home && (within || list.rows.empty())  ? std::string() // the page says it
                                  : list.rows.empty()                      ? none
                                  : within                                 ? s.insideHead
-                                 : side                                   ? std::string(text::TwitchPick)
+                                 : side                                   ? std::string(said.pick)
                                                                           : With(text::FindCount, "{n}", static_cast<int>(list.rows.size()));
         Show("findnote", !lacks && (!side || in) && !note.empty());
         El("findnote")->SetClass("message", home && failed);
@@ -694,29 +730,30 @@ struct Ui::Impl : Rml::EventListener
         Show("acct", shown, "flex");
         if (!shown)
             return;
-        const bool in = !s.accountName.empty(), home = !s.open;
+        const bool in = In(), home = !s.open;
+        const text::Service& said = Said();
         El("acct")->SetClass("pane", home && !in);
         Show("accthead", in || home);
         const bool drawn = home && in && !s.onAir.sections.empty(); // with its own head
-        Show("acctop", !drawn, home ? "flex" : "block");
-        Words("accthead", !home ? text::AcctHead : in ? text::LiveHead : text::SignHead);
+        Show("acctop", !drawn && !(in && Crunchyroll()), home ? "flex" : "block"); // its rows have their own heads
+        Words("accthead", !home ? text::AcctHead : in ? text::LiveHead : said.head);
         Show("acctline", in && !home, "flex"); // on Home beside the tabs
-        Words("pane1", text::SignFact1);
-        Words("pane2", text::SignFact2);
-        Words("pane3", text::SignFact3);
-        Words("acctname", With(text::ConnectedAs, "{name}", s.accountName));
+        Words("pane1", said.fact1);
+        Words("pane2", said.fact2);
+        Words("pane3", said.fact3);
+        Words("acctname", With(said.named, "{name}", s.accountName));
         Words("signout", text::SignOut);
-        const char* offer = home ? text::TwitchPane : text::AcctOffer;
+        const char* offer = home ? said.pane : said.offer;
         const std::string note = !s.onAir.error.empty() ? s.onAir.error + (in ? "" : std::string(" ") + offer)
                                  : !in                  ? offer
-                                 : !s.onAir.done         ? text::LiveWait
+                                 : !s.onAir.done         ? said.wait
                                  : s.onAir.rows.empty()  ? drawn ? "" : text::LiveNone
                                  : !home && s.onAir.rows.size() >= 20 ? With(text::LiveFirst, "{n}", static_cast<int>(s.onAir.rows.size()))
                                                         : "";
         Show("acctnote", !note.empty());
         Words("acctnote", note);
         Show("connect", !in);
-        Words("connect", text::ConnectTwitch);
+        Words("connect", said.connect);
         Show("onair", in);
         if (home)
             Sections("onair", "onair", "onair", in ? s.onAir : UiList());
@@ -771,7 +808,7 @@ struct Ui::Impl : Rml::EventListener
         return nullptr;
     }
 
-    bool Blocked() const { return s.source == player::SourceCrunchyroll || (s.source == player::SourceTwitch && !s.accountOffered); }
+    bool Blocked() const { return (s.source == player::SourceCrunchyroll || s.source == player::SourceTwitch) && !s.accountOffered; } // it cannot work on this PC
     bool Shows(int source, int tab) const { return !s.open && !Blocked() && s.source == source && s.tab == tab; }
 
     static std::string Row(const char* id, size_t k, const char* cmd, const UiRow& r, bool folder)
@@ -808,27 +845,30 @@ struct Ui::Impl : Rml::EventListener
         Content("tabs", tabs);
         stops("tab", s.tab, 2);
         Show("tabrow", !Blocked(), "flex");
-        const bool account = s.source == player::SourceTwitch && !s.accountName.empty();
+        const bool account = (s.source == player::SourceTwitch || (Crunchyroll() && !Blocked())) && In();
         Show("homename", account);
-        Words("homename", With(text::ConnectedAs, "{name}", s.accountName));
+        Words("homename", s.accountName.empty() ? std::string(Said().nameless) : With(Said().named, "{name}", s.accountName));
         Show("homeout", account);
         Words("homeout", text::SignOut);
 
         Show("blocked", Blocked());
         Words("blockedhead", s.source == player::SourceTwitch ? text::SourceNames[s.source] : text::CrunchyBlockedHead);
-        Words("blockedtext", s.source == player::SourceTwitch ? text::TwitchBlocked : text::CrunchyBlockedBuild);
+        Words("blockedtext", !s.blocked.empty() ? s.blocked : s.source == player::SourceTwitch ? text::TwitchBlocked : text::CrunchyBlockedBuild);
 
-        const bool recents = !Blocked() && s.tab == player::TabRecents;
+        const bool recents = !Blocked() && s.tab == player::TabRecents && !find; // not connected, Crunchyroll has the same on both tabs
         Show("recents", recents);
         if (recents)
         {
             Show("norecent", s.recent.empty());
-            Words("norecent", text::NoRecentOf[s.source]);
+            const bool note = s.recentFixed && !s.recentNote.empty();
+            Words("norecent", note ? s.recentNote : text::NoRecentOf[s.source]);
+            Show("recentnote", note && !s.recent.empty());
+            Words("recentnote", s.recentNote);
             std::vector<Line> cards;
             for (const UiRecent& r : s.recent)
                 cards.push_back({ .cmd = "recent", .title = r.title, .detail = r.detail, .picture = r.thumbnail, .progress = r.progress, .link = r.path, .tag = r.live ? text::Live : "" });
             Rows("rec", "tile", cards);
-            Show("clearlist", !s.recent.empty(), "inline-block");
+            Show("clearlist", !s.recent.empty() && !s.recentFixed, "inline-block");
             Words("clearlist", text::ClearList);
             Words("recremovewords", text::RemoveRecent);
             Attribute("recremove", "data-tip", text::RemoveTip);
@@ -1015,7 +1055,7 @@ struct Ui::Impl : Rml::EventListener
         if ((key == VK_LEFT || key == VK_RIGHT) && !Typing())
         {
             const int by = key == VK_RIGHT ? 1 : -1;
-            const size_t row = id.starts_with("found") ? std::atoi(id.c_str() + 5) : Found().rows.size();
+            const size_t row = id.starts_with("found") && focus->IsClassSet("lrow") ? std::atoi(id.c_str() + 5) : Found().rows.size();
             if (bar)
                 Reach(El("src" + std::to_string(std::clamp(id.back() - '0' + by, 0, player::Sources - 1))));
             else if (tabs && key == VK_RIGHT && (id == "homeout" || (id == "tab1" && El("homeout")->IsVisible(true))))
@@ -1035,7 +1075,7 @@ struct Ui::Impl : Rml::EventListener
                                   .field = Typing(),
                                   .top = view && !Near(focus, VK_UP),
                                   .hasTabs = !Blocked(),
-                                  .opened = folder || Inside() };
+                                  .opened = folder || (find && Inside()) };
         switch (player::HomeStep(at, key == VK_UP ? player::HomeKey::Up : key == VK_DOWN ? player::HomeKey::Down : key == VK_ESCAPE ? player::HomeKey::Escape : player::HomeKey::Backspace))
         {
         case player::HomeGo::Bar: Reach(El("src" + std::to_string(s.source))); break;
@@ -1061,7 +1101,7 @@ struct Ui::Impl : Rml::EventListener
 
     void Remove(size_t k)
     {
-        if (k >= s.recent.size() || !Shows(s.source, player::TabRecents))
+        if (k >= s.recent.size() || s.recentFixed || !Shows(s.source, player::TabRecents))
             return;
         refocus = keyboard ? static_cast<int>(k) : -1;
         refocusOf = s.recent.size();
@@ -1085,7 +1125,7 @@ struct Ui::Impl : Rml::EventListener
     void PlaceRemove()
     {
         Rml::Element* card = nullptr;
-        if (Shows(s.source, player::TabRecents) && !Card())
+        if (Shows(s.source, player::TabRecents) && !Card() && !s.recentFixed)
         {
             Rml::Element* e = pointing ? context->GetHoverElement() : keyboard ? context->GetFocusElement() : nullptr;
             if (Within(e, "recremove"))
@@ -1127,16 +1167,17 @@ struct Ui::Impl : Rml::EventListener
         Show("sign", s.signing && !s.signCode.empty());
         if (s.signing)
         {
-            Words("step1", text::SignStep1);
-            Words("signopenwords", text::SignOpen);
+            const text::Service& said = text::WordsOf(s.signsTo);
+            Words("step1", said.step1);
+            Words("signopenwords", said.open);
             Words("step2", text::SignStep2);
             Words("signcode", s.signCode);
             Words("signcopy", !s.signCode.empty() && copied == s.signCode ? text::Copied : text::CopyCode);
-            Words("step3", text::SignStep3);
-            Words("fact1", text::SignFact1);
-            Words("fact2", text::SignFact2);
-            Words("fact3", text::SignFact3);
-            Words("signwait", With(text::SignWaiting, "{n}", s.signMinutes));
+            Words("step3", said.step3);
+            Words("fact1", said.fact1);
+            Words("fact2", said.fact2);
+            Words("fact3", said.fact3);
+            Words("signwait", With(said.waiting, "{n}", s.signMinutes));
         }
         else
             Words("signcode", ""), copied.clear();
@@ -1156,7 +1197,7 @@ struct Ui::Impl : Rml::EventListener
             figureTime += seconds - now;
         SetFigureTime(figureTime, s.still);
         now = seconds;
-        const bool acts = activity;
+        const bool acts = std::exchange(begun, true) && activity; // the first of it is the start, not the user
         if (activity || s.open != wasOpen)
             lastActivity = now;
         activity = false;
@@ -1182,16 +1223,12 @@ struct Ui::Impl : Rml::EventListener
             find = false, started = s.started, beforeCard.clear(), going.on = false;
         if (!s.open)
         {
-            find = !Blocked() && s.tab == player::TabBrowse && (s.source == player::SourceYouTube || s.source == player::SourceTwitch);
-            const bool other = s.source == player::SourceTwitch;
-            if (find && std::exchange(twitch, other) != other)
-            {
-                auto* field = static_cast<Rml::ElementFormControl*>(El("findfield"));
-                words[!other] = field->GetValue();
-                field->SetValue(words[other]);
-                inside = Inside();
-            }
+            find = !Blocked() && s.source != player::SourceLocal && (s.tab == player::TabBrowse || (Crunchyroll() && !In()));
+            if (find)
+                Turn(s.source);
         }
+        else if (sought == player::SourceCrunchyroll) // it has no side beside a video
+            Turn(player::SourceYouTube);
         TakePictures();
         if (Card())
             menu.clear(), panel = false;
@@ -1218,11 +1255,12 @@ struct Ui::Impl : Rml::EventListener
         AfterRemove();
         Arrive();
         // Twitch is asked who is live once its Browse shows, but not at the player's start by itself: only when it is used
-        const bool live = !s.open && find && Twitch() && !s.accountName.empty();
-        if (live && acts && !looked)
-            looked = true, LookLive();
+        // Crunchyroll's Recents are the account's too
+        const bool live = !s.open && (Crunchyroll() ? !Blocked() : find && Twitch()) && In();
+        if (live && acts && looked != s.source)
+            looked = s.source, LookLive();
         if (!live)
-            looked = false;
+            looked = -1;
         if (atEnd != s.ended)
         {
             atEnd = s.ended;
@@ -1495,7 +1533,13 @@ struct Ui::Impl : Rml::EventListener
         else if (cmd == "getaddon")
             Emit(UiCommand::GetAddOn);
         else if (cmd == "onair" && k < static_cast<int>(s.onAir.rows.size()))
-            Emit(UiCommand::PlayLive, k, s.onAir.rows[k].link);
+        {
+            const UiRow& row = s.onAir.rows[k];
+            if (row.opens)
+                insideOf = row.link, Emit(UiCommand::OpenInside, 0, row.link);
+            else
+                Emit(UiCommand::PlayLive, k, row.link);
+        }
         else if (cmd == "more")
             Emit(UiCommand::CardMore);
         else if (cmd == "yes")
@@ -1914,6 +1958,7 @@ void Ui::Update(const UiState& state, double seconds)
     i.Fonts(i.Sought());
     i.Fonts(state.channel);
     i.Fonts(state.insideHead);
+    i.Fonts(state.accountName);
     i.Fonts(state.folder);
     for (const std::vector<UiRow>* rows : { &state.folders, &state.channels })
         for (const UiRow& r : *rows)
@@ -1926,6 +1971,8 @@ void Ui::Update(const UiState& state, double seconds)
             i.Fonts(r.title), i.Fonts(r.detail);
         for (const UiSection& part : list->sections)
             i.Fonts(part.head), i.Fonts(part.hint);
+        i.Fonts(list->line);
+        i.Fonts(list->text);
     }
     for (const auto* list : { &state.audioTracks, &state.subtitleTracks })
         for (const std::string& text : *list)

@@ -90,7 +90,7 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
   card harder, in a small window too, and turns itself off when a video is too much.
 - **Twitch** often begins with its own advertisement card for about half a minute. The stream follows by itself.
 - **HDR** videos are shown in normal brightness range.
-- **Private by design.** No statistics and no account of ours. Connecting Twitch is up to you, and Sign out deletes its key. Settings, recent videos and a log of the last two runs
+- **Private by design.** No statistics and no account of ours. Connecting Twitch is up to you, and Sign out deletes its key. Settings, recent videos, the folders they were opened from and a log of the last two runs
   stay in `%LOCALAPPDATA%\F5LowPlayer`. When something fails, `log.txt` there says what happened, and `log-before.txt` the
   same for the run before. They hold the names of the videos and links you opened.
 

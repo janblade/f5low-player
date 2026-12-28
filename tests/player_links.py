@@ -205,6 +205,7 @@ def flow(work):
     s.keys(*[TAB] * 9)
     s.keys(ENTER)
     s.until("add-on installed")
+    s.wait(0.5)  # the log is ahead of the window
     check(not s.calls() and not s.count("^resolve"), "Update downloads and plays nothing")
     s.keys(TAB, ENTER)
     s.until("add-on remove")
@@ -258,14 +259,18 @@ def home(work):
     check(recent() == [WATCH + "abcdefghij1"], "Clear takes Local's entries only: %s" % recent())
 
     p.ctrl("3")
+    tabs = lambda: [l for l in lines(p, "settings.txt") if l.startswith("tabs=")]
+    kept = tabs()
     p.clipboard("some words")
     p.ctrl("V")
     p.clipboard("https://youtu.be/bbbbbbbbbb2")
     p.ctrl("V")
     check(p.count("^link ") == 1, "a pasted link waits in the box")
+    check(kept == ["tabs=0 0 0 0"] and tabs() == kept, "it shows Browse and leaves the tab the user picked: %s %s" % (kept, tabs()))
     p.keys(ENTER)
     p.until("^link .*bbbbbbbbbb2$")
     p.until(r"^open at .*bbbbbbbbbb2")
+    p.wait(0.5)  # the log is ahead of the window
     p.keys(BACK, then=0.5)
     p.ctrl("2")
     p.other_tab()  # YouTube, Browse

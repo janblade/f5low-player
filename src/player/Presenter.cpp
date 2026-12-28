@@ -1301,7 +1301,7 @@ void Presenter::Commands()
                 if (given.kind != player::Given::Link && given.kind != player::Given::Refused)
                     break;
                 PickSource(player::SourceLocal);
-                PickTab(player::TabBrowse);
+                _tab = player::TabBrowse; // not the user's pick: not remembered
                 OpenFolder({});
                 _linkProblem.clear();
                 _fill = c.text.substr(0, 20000), ++_fills;

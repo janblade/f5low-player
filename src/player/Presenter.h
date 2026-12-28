@@ -122,7 +122,7 @@ class Presenter
     void Follow(const std::string& pageLink, const std::string& list = {}); // the open video stays until this one can start
     const std::string& Asked() const { return _next.empty() ? _link : _next; } // the link the message is about
     void Begin();                          // with the link asked for: resolve it, or say what is missing
-    void Cannot(const std::string& why);
+    void Cannot(const std::string& why, bool notYet = false); // notYet: the player has no way to play it, nothing went wrong
     // Lists of videos, all YouTube's: the ended video's channel, a playlist, and a search
     struct Lookup
     {
@@ -270,6 +270,7 @@ class Presenter
     UiInView _inView;
     std::map<int, Connection> _accounts; // by source, one for each with a sign-in
     int _codeMinutes = 0;
+    bool _notYet = false; // the message is about that
     std::string _link, _linkError, _linkProblem, _addOn, _addOnWhy, _what;
     bool _over = false; // Failed: a live stream has ended
     double _pausedAt = 0; // a live stream; 0: not paused

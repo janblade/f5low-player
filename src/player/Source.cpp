@@ -104,11 +104,18 @@ std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
     return rows;
 }
 
+// Words for the window; none if an address is in them
+static std::string Words(const std::string& said, int most = 300)
+{
+    const std::string clean = CleanTitle(said, most);
+    return WithoutAddress(clean) == clean ? clean : std::string();
+}
+
 Page Checked(const Source& source, Page page)
 {
-    page.head = CleanTitle(page.head, 300);
-    page.line = CleanTitle(page.line, 300);
-    page.text = CleanTitle(page.text, 600);
+    page.head = Words(page.head);
+    page.line = Words(page.line);
+    page.text = Words(page.text, 600);
     if (!PictureOf(source, page.picture))
         page.picture.clear();
     if (page.sections.size() > MostSections)
@@ -119,7 +126,7 @@ Page Checked(const Source& source, Page page)
         if (s.as < AsList || s.as > AsTallGrid)
             s.as = AsList;
         for (std::string* text : { &s.head, &s.hint, &s.none })
-            *text = CleanTitle(*text, 300);
+            *text = Words(*text);
         s.rows = Checked(source, std::move(s.rows));
         if (s.rows.size() > room)
             s.rows.resize(room);

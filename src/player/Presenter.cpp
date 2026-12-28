@@ -374,12 +374,13 @@ void Presenter::Begin()
     _dirty = true;
 }
 
-void Presenter::Cannot(const std::string& why)
+void Presenter::Cannot(const std::string& why, bool notYet)
 {
     _step = LinkStep::Cannot;
+    _notYet = notYet;
     _linkError = why;
     _dirty = true;
-    Event("cannot play: " + why);
+    Event((notYet ? "cannot play yet: " : "cannot play: ") + why);
 }
 
 // Asks once for a key; what came in the last 15 minutes is shown again without asking. Neither the key nor what comes is logged.
@@ -750,7 +751,7 @@ void Presenter::LinkNews()
         return;
     }
     if (!news->refused.empty())
-        return Cannot(news->refused);
+        return Cannot(news->refused, true);
     if (!_next.empty())
     {
         if (!news->error.empty())
@@ -1250,7 +1251,7 @@ UiState Presenter::State(const PlayerStatus& status)
         s.cardNo = text::Cancel;
         break;
     case LinkStep::Cannot:
-        s.cardHead = text::ErrorHead;
+        s.cardHead = _notYet ? text::NotYetHead : text::ErrorHead;
         s.cardText = _linkError;
         s.cardNo = text::Close;
         break;

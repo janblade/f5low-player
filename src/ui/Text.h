@@ -180,7 +180,6 @@ struct Site
     const char *name, *shown, *address;
 };
 inline constexpr Site Sites[] = { { "YouTube", "youtube.com", "https://www.youtube.com/" },
-                                  { "Twitch", "twitch.tv", "https://www.twitch.tv/" },
                                   { "Dailymotion", "dailymotion.com", "https://www.dailymotion.com/" },
                                   { "TED", "ted.com", "https://www.ted.com/talks" } };
 inline constexpr const char* OtherSites = "Other sites";
@@ -234,6 +233,7 @@ inline constexpr const char* SignWaiting = "Waiting for Twitch... The code works
 inline constexpr const char* SignNewCode = "Get a new code";
 
 // The connection to Crunchyroll, and what it shows. Every sentence must be true of src/crunchyroll and src/player/Account.cpp
+inline constexpr const char* NotYetHead = "Not set up yet"; // over the sentence of a source that plays nothing
 inline constexpr const char* CrunchyNoPlay = "Playing Crunchyroll episodes is not set up yet.";
 inline constexpr const char* CrunchyRecentNote = "This list comes from your Crunchyroll account.";
 inline constexpr const char* CrunchyWatchlist = "Watchlist";
@@ -264,7 +264,7 @@ inline constexpr Service CrunchyWords = {
     "Sign in on that page if it asks, and say yes there.",
     "No password here. You type it only on crunchyroll.com. The player never sees it.",
     "Crunchyroll tells the player your profile's name, what you watched and your watchlist, and sees what you search for and open here. Its answer also holds your e-mail address, which the player neither shows nor keeps. The player changes nothing in your account.",
-    "Sign out any time on Home, under Crunchyroll. That deletes the player's key from this PC.",
+    "Sign out any time on Home, under Crunchyroll. That deletes the player's key from this PC. To end the connection too, remove it under your devices on crunchyroll.com.",
     "Waiting for Crunchyroll... The code works for {n} more min." };
 
 inline constexpr const Service& WordsOf(int source) { return source == 3 ? CrunchyWords : TwitchWords; } // player::SourceId

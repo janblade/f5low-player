@@ -496,6 +496,38 @@ struct Ui::Impl : Rml::EventListener
         return lines;
     }
 
+    // A show's text has room for three lines, and RmlUi's own "..." is for one: the most words that fit, and "..."
+    void CutAbout()
+    {
+        Rml::Element* e = El("abouttext");
+        if (!e || !e->IsVisible(true))
+            return;
+        const std::string room = std::to_string(e->GetClientWidth()) + ' ' + std::to_string(scale);
+        if (e->GetAttribute<Rml::String>("data-cut", "") == room) // a list built anew has a new element
+            return;
+        const std::string& all = s.inside.text;
+        const auto fits = [&](const std::string& words) {
+            e->SetInnerRML(Escape(words));
+            context->Update();
+            return e->GetScrollHeight() <= e->GetClientHeight() + 1;
+        };
+        if (!fits(all))
+        {
+            std::vector<size_t> ends; // behind each word; behind each letter where there are no spaces
+            for (size_t k = 1; k < all.size(); ++k)
+                if (all[k] == ' ' || (all.find(' ') == std::string::npos && (all[k] & 0xC0) != 0x80))
+                    ends.push_back(k);
+            size_t low = 0, high = ends.size(); // the first that does not fit
+            while (low < high)
+                if (const size_t middle = (low + high) / 2; fits(all.substr(0, ends[middle]) + "..."))
+                    low = middle + 1;
+                else
+                    high = middle;
+            fits((low ? all.substr(0, ends[low - 1]) : "") + "...");
+        }
+        e->SetAttribute("data-cut", room);
+    }
+
     void FillEnd()
     {
         document->SetClass("ended", s.ended);
@@ -961,7 +993,7 @@ struct Ui::Impl : Rml::EventListener
         Words("siteshead", text::OtherSites);
         Words("siteshint", s.siteNote.empty() ? text::OtherSitesHint : s.siteNote);
         std::string sites;
-        for (size_t k = 2; k < std::size(text::Sites); ++k) // the first two are sources
+        for (size_t k = 1; k < std::size(text::Sites); ++k) // the first is a source, and has its own button
             sites += "<button class=\"site\" id=\"site" + std::to_string(k) + "\" data-cmd=\"site\" data-arg=\"" + std::to_string(k) + "\" data-tip=\"" +
                      With(text::SiteTip, "{address}", text::Sites[k].shown) + "\"><span><span class=\"name\">" + text::Sites[k].name + "</span><span class=\"info\">" +
                      text::Sites[k].shown + "</span></span><img src=\"icon:out\"/></button>";
@@ -1400,6 +1432,7 @@ struct Ui::Impl : Rml::EventListener
                  now - lastActivity > HideAfter;
         document->SetClass("hidden", hidden);
         context->Update();
+        CutAbout();
         for (const char* id : { "found", "onair" }) // the bar takes its room from the margin, not from the cards
             El(id)->SetClass("scrolls", El(id)->GetScrollHeight() > El(id)->GetClientHeight() + 1);
         // Space and Enter would press what is not there any more. RmlUi itself gives the focus of what was hidden to its parent.
@@ -2145,6 +2178,12 @@ std::string Ui::Focused() const
 {
     const Rml::Element* e = _impl->context->GetFocusElement();
     return e && e != _impl->document ? e->GetId() : "";
+}
+
+std::string Ui::Shown(const std::string& id) const
+{
+    const Rml::Element* e = _impl->El(id);
+    return e ? e->GetInnerRML() : "";
 }
 
 bool Ui::DragArea(int x, int y) const

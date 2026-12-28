@@ -9,16 +9,16 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | State | What shows | Shot |
 |---|---|---|
 | Nothing open: Home | The bar with the sources (Local, YouTube, Twitch, Crunchyroll), under it Recents and Browse, under that what the picked tab shows; only this part scrolls. Source and tab, one per source, come back at the next start; a source whose Recents is empty opens on Browse. In the title bar a cheetah runs across (only while the player's window is in front; a still picture when Windows' animation effects are off; the bar moves the window as ever) | local-recents, focus-source, focus-tab, focus-field, cheetah-* |
-| Recents | Cards, newest first: picture, how far it was watched, title, one line. The card under the pointer or in focus has Remove. "Clear this list" asks once and takes this source's entries only. The four sources share one list of the last 12. Empty: one sentence | local-recents, focus-card, clear, local-recents-empty, youtube-recents |
-| Local, Browse | "Open a file...", the last 8 folders videos were opened from, a field for a link to any site, the add-on's line, the sites that open in the computer's browser | local-browse, local-first, local-refused |
-| A folder opened | Its videos by name, read each time Browse comes up; no folders in it, no links to elsewhere are followed; the first 500. Empty or gone: a sentence | local-folder, local-folder-empty, local-folder-gone |
-| YouTube, Browse | Field for words or a link, up to 20 results as cards; before a search youtube.com in the browser. Nobody is asked before Enter | youtube-browse, youtube-results, youtube-failed |
-| Twitch, Browse | Not connected: what connecting does. Connected: field, the followed channels that are live, or the results; the account and Sign out beside the tabs | twitch-connect, twitch-browse, twitch-results, twitch-opened |
+| Recents | Cards, newest first: picture, how far it was watched, title, one line. The card under the pointer or in focus has Remove. "Clear this list" asks once, names the source, and takes that source's entries only. The last 12 of each source: Local's (files, and links of other sites) in `recent.txt`, YouTube's and Twitch's in `history.txt`, Crunchyroll's is the account's own list. Empty: one sentence | local-recents, focus-card, clear, local-recents-empty, youtube-recents |
+| Local, Browse | "Open a file...", the last 8 folders of files that showed a picture; one that is not on a drive of this PC stands there by name and is read only when it is opened, a field for a link to any site, the add-on's line, the sites that open in the computer's browser | local-browse, local-first, local-refused |
+| A folder opened | Its videos by name, read each time Browse comes up (on a share: when it is opened); no folders in it, no links to elsewhere are followed; the first 500. Empty or gone: a sentence | local-folder, local-folder-empty, local-folder-gone |
+| YouTube, Browse | Field for words or a link, up to 20 results as cards; before a search the channels that were watched here, and youtube.com in the browser. A channel opens its newest videos in the same place, with "Back to the channels". Without the add-on: what it is, and a button to get it, instead of the field. Nobody is asked before Enter or a click | youtube-browse, youtube-results, youtube-failed |
+| Twitch, Browse | Not connected: what connecting does. Connected: field, the followed channels that are live, or the results; the account and Sign out beside the tabs. "Asking Twitch..." only while it is asked; an answer that did not come: the reason and "Try again" | twitch-connect, twitch-browse, twitch-results, twitch-opened |
 | Crunchyroll, not connected | Under Recents and Browse: what signing in does, "Sign in...". Nobody is asked. The card is Twitch's, with Crunchyroll's page and code | crunchyroll-signin, crunchyroll-sign |
-| Crunchyroll, Recents | What the account watched, from Crunchyroll; no Remove, no Clear, nothing of it in the player's own list | crunchyroll-recents, crunchyroll-recents-empty |
-| Crunchyroll, Browse | Field, then the front page's rows of upright cards and the watchlist, or the shows the search found | crunchyroll-browse, crunchyroll-results |
-| Crunchyroll, one show | Its picture, name, up to three lines of text and one season's episodes, with "Back to the rows". Found by the search, Crunchyroll names no season: a sentence stands for the episodes | crunchyroll-show, crunchyroll-show-noseason |
-| Crunchyroll, an episode picked | Card: playing it is not set up yet. Nobody is asked | crunchyroll-notyet |
+| Crunchyroll, Recents | What the account watched, from Crunchyroll; no Remove, no Clear, nothing of it in the player's own list. It did not come: the reason and "Try again" | crunchyroll-recents, crunchyroll-recents-empty |
+| Crunchyroll, Browse | Field, then the front page's rows of upright cards and the watchlist, or the shows the search found. It did not come: the reason and "Try again" | crunchyroll-browse, crunchyroll-results |
+| Crunchyroll, one show | Its picture, name, up to three lines of text (cut behind a word, with "...") and one season's episodes, with "Back to the rows". Found by the search, Crunchyroll names no season: a sentence stands for the episodes | crunchyroll-show, crunchyroll-show-noseason |
+| Crunchyroll, an episode picked | Card "Not set up yet", with Close. Nobody is asked | crunchyroll-notyet |
 | A source that cannot work here | No tabs, one sentence with the reason: Crunchyroll without `crunchyroll.client` in the player's data folder or without that folder, Twitch while `twitch::ClientId` is empty | crunchyroll-blocked, crunchyroll-blocked-folder, twitch-blocked |
 | Playing | Video with title bar, footer; all controls and the cursor hide after 3 s without input | playing, hidden |
 | Paused | Controls stay | panel |
@@ -61,19 +61,22 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Cards, rows, buttons (Home) | | Arrows go to the nearest one that way; Up from the first row to the tabs, then to the sources, Down the other way |
 | Remove (card) | Takes it off the list; the next card gets the focus | Delete |
 | Clear this list | Asks, then empties this source's Recents | |
-| Folder, "Back to the folders" | Opens its list, leaves it | Enter; Escape, Backspace |
+| Folder, "Back to the folders" | Opens its list, leaves it | Enter; Escape, Backspace (Left and Right only go along the cards) |
 | Open a file (Home) | The player shows the file dialog; files can also be dropped | O |
-| Link field (Home) | Enter plays | Ctrl+V on Home: Local, Browse, a copied link in the field, not yet played |
+| Link field (Home) | Enter plays | Ctrl+V on Home: Local, Browse, a copied link in the field, not yet played; not behind a message |
 | Search videos | Beside a video: opens and closes the column. On Home: YouTube's Browse, or Twitch's if that is the source, the field in focus | Y |
 | Sign out (Home, Twitch and Crunchyroll) | Beside the tabs | Right from Browse |
 | YouTube / Twitch (search) | Which one is searched | Up from the field, then Left / Right and Enter |
-| Lists (end card, search) | Pick a video | Up / Down, between the end card's columns Left / Right; on Twitch's side Right opens a row's list, Left goes back |
-| Escape | Closes menu, else a list opened in the search, else search, else panel; stops "Up next"; on the end card: Home; else leaves full screen. On Home: out of an opened list, from a field to the tabs, else leaves full screen | |
+| Lists (end card, search) | Pick a video | Up / Down, between the end card's columns Left / Right; on Twitch's side Right opens a row's list, Left goes back. On Home Right opens a row's list too, but only Escape, Backspace and the button go back |
+| Escape | Closes menu, else a list opened in the search, else search, else panel; stops "Up next"; on the end card: Home; else leaves full screen. On Home: from a field to the tabs, else out of an opened list or folder, else leaves full screen | |
 
 Tab / Shift+Tab reach every enabled control; Enter or Space presses the focused one; the focus is a cyan frame, shown
 after keyboard use only. A click on the video plays / pauses. Icon buttons have a tip with their name and key.
 
 All texts are in `src/ui/Text.h` (one place to translate).
+
+Pictures of rows: the window reports which rows of its list are on screen (`UiCommand::InView`); the player fetches theirs and a
+screenful around them, no larger than a card needs, and holds at most 64 MB of them.
 
 ## Checked against core.ux-review.sk
 

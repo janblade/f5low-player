@@ -1,7 +1,7 @@
 # Drives f5player_fake in a test window: small, at the bottom of the window order, never activated, input by posted
 # messages to that window only. Everything it writes goes to the work folder.
 #   python tests/player_run.py <work folder> smoke | pace | input | shots | resize | removed | memory
-import atexit, collections, itertools, ctypes, ctypes.wintypes as w, os, shutil, statistics, struct, subprocess, sys, time, zlib
+import atexit, collections, itertools, ctypes, ctypes.wintypes as w, os, re, shutil, statistics, struct, subprocess, sys, time, zlib
 
 user = ctypes.windll.user32
 user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
@@ -177,7 +177,11 @@ def pictures(p):
 
 
 def commands(log):
-    return [(int(e.split()[1]), float(e.split()[2])) for _, e in log.events if e.startswith("command ")]
+    """by their names in src/ui/Ui.h, which the log has as numbers"""
+    header = open(os.path.join(ROOT, "src", "ui", "Ui.h"), encoding="utf-8").read()
+    body = re.sub(r"//[^\n]*", "", header[header.index("struct UiCommand"):].split("enum Type", 1)[1].split("}", 1)[0])
+    names = re.findall(r"\w+", body)
+    return [(names[int(e.split()[1])], float(e.split()[2])) for _, e in log.events if e.startswith("command ")]
 
 
 def drop(p, path):
@@ -257,16 +261,16 @@ def input(work):
     pictures(p)
     done = commands(log)
     kinds = collections.Counter(k for k, _ in done)
-    seeks = [round(v) for k, v in done if k == 2]
-    check(kinds[1] >= 2 and kinds[0] >= 2, "space pauses and plays (%d pauses, %d plays)" % (kinds[1], kinds[0]))
+    seeks = [round(v) for k, v in done if k == "Seek"]
+    check(kinds["Pause"] >= 2 and kinds["Play"] >= 2, "space pauses and plays (%d pauses, %d plays)" % (kinds["Pause"], kinds["Play"]))
     check(len(seeks) == 4 and seeks[1] - seeks[0] in range(29, 33) and seeks[3] < seeks[2], "left / right seek: %s" % seeks)
-    check(kinds[3] == 1 and kinds[4] == 2 and kinds[5] == 2, "volume, mute, speed")
-    check(kinds[15] >= 4, "F, Esc and double click go full screen and back (%d)" % kinds[15])
-    check(kinds[16] == 1 and log.has("open dialog"), "O asks for a file")
-    check(kinds[20] == 1 and log.has("maximise"), "the maximise button")
-    check(kinds[19] == 1 and log.has("hidden"), "minimised: nothing is drawn")
+    check(kinds["SetVolume"] == 1 and kinds["SetMuted"] == 2 and kinds["SetSpeed"] == 2, "volume, mute, speed")
+    check(kinds["SetFullscreen"] >= 4, "F, Esc and double click go full screen and back (%d)" % kinds["SetFullscreen"])
+    check(kinds["OpenFileDialog"] == 1 and log.has("open dialog"), "O asks for a file")
+    check(kinds["ToggleMaximise"] == 1 and log.has("maximise"), "the maximise button")
+    check(kinds["Minimise"] == 1 and log.has("hidden"), "minimised: nothing is drawn")
     check(log.has("open at 0.000000 " + os.path.splitext(os.path.basename(other))[0]), "a dropped file with a long name in several scripts opens")
-    check(kinds[18] == 1, "Backspace goes home")
+    check(kinds["GoHome"] == 1, "Backspace goes home")
     # the first pause lasts 6 s; input keeps it drawing for 4.5 s of them, however fast the screen is
     pause = next(t for t, e in log.events if e.startswith("command 1 "))
     shot = next(t for t, e in log.events if e == "shot" and t > pause)

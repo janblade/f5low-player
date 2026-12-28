@@ -111,6 +111,10 @@ void About()
     CHECK(good.picture == "https://pictures.made-up.example/a.jpg" && page("https://evil.example/a.jpg").picture.empty() && page("file:///C:/a.jpg").picture.empty());
     CHECK(good.sections[0].as == player::AsTallGrid && good.sections[1].as == player::AsList);
     CHECK(!player::Page {}.About());
+    const std::string told = "Look at https://evil.example/a?key=SECRET now"; // an address is in none of the words around the rows
+    const player::Page told_ = player::Checked(source, player::Page { .head = told, .line = told, .text = told, .sections = { { .head = told, .hint = told, .none = told } } });
+    for (const std::string& words : { told_.head, told_.line, told_.text, told_.sections[0].head, told_.sections[0].hint, told_.sections[0].none })
+        CHECK(words.find("evil") == std::string::npos && words.find("SECRET") == std::string::npos);
     const double inf = std::numeric_limits<double>::infinity(), nan = std::numeric_limits<double>::quiet_NaN();
     for (const auto& [said, kept] : { std::pair(0.25, 0.25), { 0.0, 0.0 }, { 7.0, 1.0 }, { inf, 1.0 }, { -3.0, -1.0 }, { -inf, -1.0 }, { nan, -1.0 } })
         CHECK(player::Checked(source, std::vector<player::Row> { { .id = Site + "film", .watched = said } })[0].watched == kept);

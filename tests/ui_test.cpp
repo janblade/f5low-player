@@ -4,6 +4,7 @@
 //   ui_test debug                             1000 frames in flight with resizes, under the D3D12 debug layer
 //   ui_test bench                             CPU and GPU time per frame at 2560x1440 with the panel open
 #include "player/Logic.h"
+#include "ui/Text.h"
 #include "ui/Ui.h"
 
 #include <wincodec.h>
@@ -444,7 +445,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState goneFolder = emptyFolder;
     goneFolder.files.error = "This folder cannot be read. It may have been moved or its drive is not connected.";
     UiState clearing = Home(true);
-    clearing.cardHead = "Clear this list?", clearing.cardText = "The files stay where they are.", clearing.cardYes = "Clear", clearing.cardNo = "Cancel";
+    clearing.cardHead = text::ClearHead, clearing.cardHead.replace(clearing.cardHead.find("{source}"), 8, text::SourceNames[0]), clearing.cardText = text::ClearText, clearing.cardYes = text::Clear, clearing.cardNo = "Cancel";
     UiState youtube = On(player::SourceYouTube, player::TabBrowse);
     UiState youtubeResults = youtube;
     youtubeResults.found = As(Videos(20, true), player::AsGrid);
@@ -539,7 +540,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState crunchySign = crunchyConnect, notYet = crunchyShow;
     crunchySign.signing = true, crunchySign.signsTo = player::SourceCrunchyroll, crunchySign.cardHead = "Sign in to Crunchyroll", crunchySign.cardNo = "Cancel", crunchySign.signCode = "ABCD12", crunchySign.signMinutes = 5;
     crunchySign.cardText = "Shows what you watched on Crunchyroll and lets you look through its shows, here in the player. Its episodes do not play here yet.";
-    notYet.cardHead = "This video cannot be played", notYet.cardText = "Playing Crunchyroll episodes is not set up yet.", notYet.cardNo = "Close";
+    notYet.cardHead = text::NotYetHead, notYet.cardText = text::CrunchyNoPlay, notYet.cardNo = "Close";
     std::vector<State> states = {
         { "end", AtEnd(true), {} },              { "end-local", AtEnd(false), {} },
         { "end-nolist", noList, {} },            { "refused", refused, {} },
@@ -925,7 +926,7 @@ void Inputs(Gpu& gpu)
         Expect(c.size() == 1 && c[0].text == "c", "click on a recent file");
         in.state = Folders();
         in.Step();
-        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src0", "tab1", "choose", "folder0", "folder1", "folder2", "linkfield", "linkplay", "addonupdate", "addonremove", "site2", "site3" }, "Local, Browse");
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src0", "tab1", "choose", "folder0", "folder1", "folder2", "linkfield", "linkplay", "addonupdate", "addonremove", "site1", "site2" }, "Local, Browse");
         One(in.Click("choose"), UiCommand::OpenFileDialog, 0, "choose file");
         Expect(in.Click("linkplay").empty(), "an empty link box plays nothing");
     }
@@ -1167,7 +1168,9 @@ void Inputs(Gpu& gpu)
     }
     {
         // Home: the sites, and the search in YouTube's Browse
+        int x = 0, y = 0;
         Input in(gpu, On(player::SourceLocal, player::TabBrowse));
+        Expect(in.ui->Shown("site1").find("Dailymotion") != std::string::npos && !in.ui->Find("site0", x, y) && !in.ui->Find("site3", x, y), "only sites that are no source");
         One(in.Click("site2"), UiCommand::OpenSite, 2, "a site");
         const auto c = in.Key('Y');
         in.ui->Text('y');
@@ -1217,10 +1220,17 @@ void Inputs(Gpu& gpu)
         Expect(in.ui->Find("findback", x, y) && !in.ui->Find("about", x, y), "on its way");
         in.state.inside = Show(), in.Step();
         Expect(in.ui->Find("abouthead", x, y) && in.ui->Find("found0", x, y) && !in.ui->Find("insidehead", x, y), "one show, its name once");
+        {
+            const std::string all = in.state.inside.text, shown = in.ui->Shown("abouttext"), words = shown.substr(0, (std::max)(shown.size(), size_t(3)) - 3);
+            Expect(shown.ends_with("...") && words.size() > 150 && all.starts_with(words) && all[words.size()] == ' ', "a long text ends behind a word, with ...: " + shown);
+            in.state.inside.text = "A courier carries lanterns.", in.Step();
+            Expect(in.ui->Shown("abouttext") == in.state.inside.text, "a short one is whole");
+            in.state.inside = Show(), in.Step();
+        }
         c = in.Click("found1");
         One(c, UiCommand::PlayFound, 1, "an episode gives one command");
         Expect(!c.empty() && c[0].text == "https://www.crunchyroll.com/watch/GEP2", "with the checked link");
-        in.state.cardHead = "This video cannot be played", in.state.cardNo = "Close", in.Step();
+        in.state.cardHead = text::NotYetHead, in.state.cardNo = "Close", in.Step();
         One(in.Key(VK_ESCAPE), UiCommand::CardNo, 0, "its message closes");
         in.state.cardHead.clear(), in.state.cardNo.clear(), in.Step();
         in.Key(VK_DOWN);

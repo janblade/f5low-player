@@ -4,4 +4,6 @@
 /out/
 *.dll
 *.log
+crunchyroll.client
+*.key
 __pycache__/

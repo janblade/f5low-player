@@ -95,7 +95,7 @@ struct UiState // all texts UTF-8
     std::vector<UiRow> folders; // videos were opened from: title, how many are in it, its path as the link
     std::string folder;         // one of them is open: its path; empty: none
     UiList files;               // the videos in it
-    int filesMore = 0;          // how many there are, if that is more than the rows
+    int filesMore = 0;          // how many are in it; more than the rows if it is long
     std::string fill;           // a pasted link for the link box,
     int fills = 0;              // each time this counts on
     bool ended = false;     // the open video is at its end: the end card shows
@@ -259,6 +259,7 @@ class Ui
     // For tests: where the element of this name is shown (its middle, client pixels), and the name of the one in focus.
     bool Find(const std::string& id, int& x, int& y) const;
     std::string Focused() const;
+    std::string Shown(const std::string& id) const; // the words in it, for the tests
 
   private:
     struct Impl;

@@ -349,7 +349,7 @@ def source(work):
     p = Run(work, "source")
     p.wait(1.5)
     drop(p, SITE + "refused")
-    p.until("^cannot play: Playing this is not set up yet.$")
+    p.until("^cannot play yet: Playing this is not set up yet.$")
     check(p.count("^resolve made-up.example$") == 1 and not p.count("add-on|^link failed"), "it needs no add-on, and says why it does not play")
     p.keys(TAB, ENTER, then=0.5)  # the card's one button
     check(p.count("^card no") == 1 and p.count("^resolve ") == 1, "Close, and no second try")
@@ -756,6 +756,16 @@ def twitch(work):
     check("jtvnw" not in log and "evil.example" not in log, "no picture's address is in the log")
     check("hidden_name" not in log and "ABCDEFGH" not in log and "Live Row" not in log and "HIDDENTITLE" not in log and "Hidden" not in log and "hidden g" not in log.lower(), "neither name, code, list, words nor what was found is in the log")
 
+    saved = open(os.path.join(p.data, "settings.txt"), "rb").read()
+    with open(os.path.join(p.data, "settings.txt"), "w", newline="\n") as f:
+        f.write("F5Low settings 1\nsource=2\ntabs=0 0 1 0\n")
+    p = Run(work, "twitch_browse", clear=False, data="twitch")
+    p.wait(2)
+    check(len(lines(p, "twitch.txt")) == 8, "a start on Twitch's Browse asks nothing: %s" % lines(p, "twitch.txt")[8:])
+    p.close()
+    with open(os.path.join(p.data, "settings.txt"), "wb") as f:
+        f.write(saved)
+
     p = Run(work, "twitch_again", clear=False, data="twitch")
     p.wait(1.5)
     check(len(lines(p, "twitch.txt")) == 8, "the next start asks nothing")
@@ -833,7 +843,7 @@ def crunchyroll(work):
     p.drawn()
     check(asked()[7:] == ["GSHOW1", "episodes"], "a show and its season: %s" % asked()[7:])
     p.keys(DOWN, ENTER)  # its second episode
-    p.until("^cannot play: Playing Crunchyroll episodes is not set up yet")
+    p.until("^cannot play yet: Playing Crunchyroll episodes is not set up yet")
     p.wait(0.5)
     check(unasked(9), "an episode: the card, and nobody is asked: %s" % asked()[9:])
     p.keys(ESC, then=0.5)

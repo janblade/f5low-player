@@ -532,6 +532,7 @@ def end(work):
     p.keys(DOWN, RIGHT, DOWN, ENTER)  # Play again, the list, its second row
     p.until("^link failed: This video is private")
     check(p.title() == "Fake film shortaaaaa1", "a refused row leaves the video where it is")
+    p.drawn()  # the card shows: before that Tab goes to what it covers
     p.keys(TAB, TAB, ENTER, then=0.5)  # Try again, Open in browser
     check(lines(p, "browser.txt") == [WATCH + "failrowaaa2"], "Open in browser: %s" % lines(p, "browser.txt"))
     p.keys(ENTER)  # the same row has the focus again; this time it works

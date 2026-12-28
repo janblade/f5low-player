@@ -12,6 +12,9 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Loading | "Loading..." above the footer, controls stay |
 | Ended | End card over the last picture: Play again, Search YouTube; for a YouTube video its channel's other videos (asked for once, when the card shows), else the recent files. Nothing plays by itself |
 | Search YouTube | Column at the right, over Home or beside the video: field, up to 20 results. One request per search; the words are in no log |
+| Twitch, not connected | In the search before a word is typed: what connecting does, "Connect Twitch...". Not shown while `twitch::ClientId` is empty |
+| Connecting | Card: Twitch's page in the browser, the code, what is shared and what not. Over or refused: the reason and "Get a new code" |
+| Twitch, connected | In the same place: the name, Sign out, the followed channels that are live. Asked for when the search opens, at most once a minute |
 | Refused video | Card: the reason, Try again, Open in browser, Close. What was open stays open |
 | Copied link | Card on Home: "Play the link you copied?" Only after a site was opened from Home, only if something was copied since, and once |
 | Error | Card: "This video cannot be played", the player's reason, "Open another file" |

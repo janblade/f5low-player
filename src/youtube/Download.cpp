@@ -19,6 +19,7 @@ struct Request
     std::atomic<bool> failed = false;
     std::atomic<DWORD> read = 0;
     char buffer[65536];
+    std::string form;
 
     static void CALLBACK Status(HINTERNET, DWORD_PTR context, DWORD status, void*, DWORD length)
     {
@@ -80,7 +81,16 @@ struct Request
 std::wstring Wide(const std::string& ascii) { return std::wstring(ascii.begin(), ascii.end()); }
 } // namespace
 
-std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<bool>& cancel)
+namespace
+{
+struct Extra
+{
+    std::wstring headers;
+    std::string form;
+    int status = 0;
+};
+
+std::string Exchange(const std::string& url, Extra* extra, const Sink& sink, const std::atomic<bool>& cancel)
 {
     // another port than https's own: only a link to a file has one, the add-on's addresses are checked before
     std::string host, rest, plain = url, port;
@@ -101,7 +111,7 @@ std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<
     if (r->session)
         r->connect = WinHttpConnect(r->session, Wide(host).c_str(), port.empty() ? INTERNET_DEFAULT_HTTPS_PORT : (INTERNET_PORT) std::stoi(port.substr(1)), 0);
     if (r->connect)
-        r->handle = WinHttpOpenRequest(r->connect, L"GET", Wide(rest).c_str(), nullptr, WINHTTP_NO_REFERER,
+        r->handle = WinHttpOpenRequest(r->connect, extra && !extra->form.empty() ? L"POST" : L"GET", Wide(rest).c_str(), nullptr, WINHTTP_NO_REFERER,
                                        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE);
     // redirects are ours to follow; no cookies, no sign-in
     DWORD off = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
@@ -116,14 +126,18 @@ std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<
         r->handle = nullptr;
         throw std::runtime_error(kNoConnection);
     }
-    r->Wait(WinHttpSendRequest(r->handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, context), cancel);
+    r->form = extra ? extra->form : std::string(); // WinHTTP reads it until the answer comes
+    r->Wait(WinHttpSendRequest(r->handle, extra ? extra->headers.c_str() : WINHTTP_NO_ADDITIONAL_HEADERS, extra ? (DWORD) -1 : 0,
+                               r->form.empty() ? WINHTTP_NO_REQUEST_DATA : r->form.data(), (DWORD) r->form.size(), (DWORD) r->form.size(), context), cancel);
     r->Wait(WinHttpReceiveResponse(r->handle, nullptr), cancel);
 
     DWORD status = 0, size = sizeof(status);
     if (!WinHttpQueryHeaders(r->handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                              &status, &size, WINHTTP_NO_HEADER_INDEX))
         throw std::runtime_error(kNoConnection);
-    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)
+    if (extra)
+        extra->status = (int) status;
+    else if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)
     {
         wchar_t location[8192];
         size = sizeof(location);
@@ -139,7 +153,7 @@ std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<
             throw std::runtime_error(kNoConnection);
         return next;
     }
-    if (status != 200)
+    if (!extra && status != 200)
         throw std::runtime_error("The download was refused (HTTP " + std::to_string(status) + "). Try again later.");
     for (;;)
     {
@@ -148,5 +162,15 @@ std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<
             return {};
         sink(r->buffer, r->read);
     }
+}
+} // namespace
+
+std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<bool>& cancel) { return Exchange(url, nullptr, sink, cancel); }
+
+int HttpAsk(const std::string& url, const std::string& headers, const std::string& form, const Sink& sink, const std::atomic<bool>& cancel)
+{
+    Extra extra { Wide(headers), form };
+    Exchange(url, &extra, sink, cancel);
+    return extra.status;
 }
 } // namespace youtube

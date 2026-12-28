@@ -1,6 +1,7 @@
 #pragma once
 // The presenter's thread: the swap chain, one picture per vblank, and everything that must not be shared between
 // threads (the Player, the Ui). The window thread talks to it through Post.
+#include "Account.h"
 #include "Links.h"
 #include "Pictures.h"
 #include "Logic.h"
@@ -26,6 +27,7 @@ enum : UINT
     WM_PLAYER_KEEP_AWAKE, // wParam: on
     WM_PLAYER_TITLE,      // lParam: new std::wstring
     WM_PLAYER_BROWSER,    // lParam: new std::string, an https address
+    WM_PLAYER_COPY,       // lParam: new std::string
     WM_PLAYER_FATAL,      // lParam: new std::wstring
     // test switch only (--test-window): posted by the test script
     WM_TEST_DPI = WM_APP + 100, // wParam: DPI
@@ -127,10 +129,12 @@ class Presenter
     void Look(Lookup& lookup, const std::string& key);
     bool LookupNews(Lookup& lookup);
     void Lists();
+    void AccountNews();
     void Search(const std::string& typed);
     void OpenSite(int site);
     void OfferCopied();
     UiList Show(const Lookup& lookup) const;
+    std::vector<UiRow> Rows(const std::vector<youtube::Found>& found) const;
     bool AtEnd() const { return !_file.empty() && !Live() && _status.state == PlayerStatus::Ended; }
     std::string LinkName() const;
     void Install();
@@ -204,6 +208,9 @@ class Presenter
     Lookup _channel, _search;
     std::map<std::string, std::pair<double, std::vector<youtube::Found>>> _listed; // by key: when, and what came
     std::unique_ptr<player::Pictures> _pictures;
+    std::unique_ptr<player::Account> _account; // Twitch
+    player::Account::View _twitch; // its last news
+    int _codeMinutes = 0;
     std::string _link, _linkError, _linkProblem, _addOn, _what;
     bool _over = false; // Failed: a live stream has ended
     double _pausedAt = 0; // a live stream; 0: not paused

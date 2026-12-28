@@ -11,7 +11,8 @@ button.off { cursor: arrow; tab-index: none; }
 .skip, #fpsbtn, #speedbtn, #qualbtn, #choose, #erroropen, #linkplay, #cardyes, #cardno, #cardmore, #endopen, #moreagain, #findgo, #findcancel { display: block; text-align: center; line-height: 44dp; }
 #choose, #erroropen { line-height: 52dp; }
 #findgo { line-height: 48dp; }
-#endopen, #moreagain, #findcancel { line-height: 40dp; }
+#signout, #connect { display: block; text-align: center; }
+#endopen, #moreagain, #findcancel, #signout, #connect { line-height: 40dp; }
 h1, h2, #appname, #srcfps, #outfps, #unit, #title, .skip, #fpsbtn, #speedbtn, .mult { font-family: "Chakra Petch"; }
 h1, h2, p { margin: 0; }
 .back { width: 20dp; height: 20dp; image-color: #0d0c0c; }
@@ -231,6 +232,40 @@ body.ended #head { background-color: #000000b8; }
 #findnote { flex: 0 0 auto; margin: 12dp 16dp 6dp 16dp; }
 #findcancel { flex: 0 0 auto; margin: 6dp 16dp 0 16dp; }
 #found { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+/* the connection to Twitch, in the search */
+#acct { display: none; flex: 1 1 0; min-height: 0; flex-direction: column; margin-top: 10dp; padding-top: 12dp; border-top: 2dp #2b2522; }
+#accthead { flex: 0 0 auto; margin: 0 16dp; font-family: "Chakra Petch"; font-weight: 600; font-size: 16dp; }
+#acctline { display: none; flex: 0 0 auto; align-items: center; justify-content: space-between; margin: 4dp 16dp 0 16dp; }
+#acctname { display: block; flex: 1 1 0; min-width: 0; margin-right: 12dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#signout { flex: 0 0 auto; }
+#acctnote { flex: 0 0 auto; margin: 6dp 16dp; }
+#connect { flex: 0 0 auto; width: 190dp; margin: 4dp 16dp 0 16dp; }
+#onair { flex: 1 1 0; min-height: 0; margin-top: 4dp; overflow-y: auto; }
+.onair { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: 52dp; padding: 0 16dp 0 4dp; text-align: left; }
+.onair:hover { background-color: #2b2522; }
+.onairpic { display: none; }
+
+/* its message: three steps */
+body.signing #card { width: 600dp; max-height: 98%; overflow-y: auto; }
+#sign { display: none; margin-top: 8dp; font-size: 15dp; font-weight: 600; }
+.step { display: flex; flex-wrap: wrap; align-items: center; min-height: 44dp; margin-top: 6dp; }
+.step .n { display: block; width: 26dp; font-family: "Chakra Petch"; font-weight: bold; font-size: 20dp; }
+.step .what { display: block; margin-right: 14dp; }
+#signopen, #signcopy { height: 40dp; padding: 0 14dp; font-weight: 600; font-size: 15dp; }
+#signopen { color: #f6f1ed; background-color: #0d0c0c; }
+#signopen span { display: block; margin-right: 8dp; }
+.i16 { width: 16dp; height: 16dp; image-color: #f6f1ed; }
+#signcode { display: block; height: 44dp; line-height: 44dp; padding: 0 14dp; margin-right: 8dp; background-color: #0d0c0c; color: #f6f1ed; font-family: "Chakra Petch"; font-weight: bold; font-size: 28dp; letter-spacing: 3dp; }
+#signcopy { display: block; border: 2dp #0d0c0c; line-height: 36dp; text-align: center; }
+#facts { margin-top: 10dp; padding: 10dp 0 0 0; border-top: 2dp #0d0c0c; font-size: 14dp; line-height: 1.35; }
+#facts div { margin-bottom: 5dp; padding-left: 10dp; border-left: 4dp #0d0c0c; }
+#signwait { margin-top: 10dp; }
+body.compact .step { min-height: 40dp; margin-top: 2dp; }
+body.compact #facts { margin-top: 2dp; padding-top: 6dp; font-size: 13dp; }
+body.compact #facts div { margin-bottom: 3dp; }
+body.compact #signwait { margin-top: 4dp; }
+body.compact.signing #cardrow { margin-top: 8dp; }
+
 body.compact #find { width: 380dp; }
 body.compact #end { padding: 14dp 20dp 0 20dp; }
 body.compact #endleft { flex: 0 0 232dp; width: 232dp; margin-right: 20dp; }

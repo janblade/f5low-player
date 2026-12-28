@@ -523,6 +523,53 @@ def browser(work):
     p.close()
 
 
+def twitch(work):
+    """the sign-in, the followed channels that are live, and the sign-out"""
+    p = Run(work, "twitch", installed=True)
+    p.wait(1.5)
+    p.keys(ord("Y"), then=0.5)
+    check(not lines(p, "twitch.txt"), "nobody asks Twitch before the user connects")
+    p.keys(ESC, then=0.3)  # out of the field; Tab: minimise, maximise, close, close the search, field, search, connect
+    p.keys(*[TAB] * 7, ENTER, then=1.5)
+    check(lines(p, "twitch.txt") == ["device"] and not lines(p, "browser.txt"), "a code, and no page opens by itself: %s" % lines(p, "twitch.txt"))
+    p.keys(TAB, ENTER, TAB, ENTER, then=0.5)
+    check(lines(p, "browser.txt") == ["https://www.twitch.tv/activate?public=true&device-code=ABCDEFGH"] and lines(p, "copied.txt") == ["ABCDEFGH"], "Twitch's page in the browser, the code copied")
+    p.until("^twitch: 2 live$", timeout=15)
+    check(lines(p, "twitch.txt") == ["device", "token", "validate", "followed"], "connected, one list: %s" % lines(p, "twitch.txt"))
+    p.keys(ord("Y"), then=0.3)  # closes it
+    p.keys(ord("Y"), then=0.3)
+    p.keys(DOWN, DOWN, ENTER)
+    p.until(r"^open at .*twitch\.tv/liverow2 ")
+    p.wait(0.5)
+    check(p.title() == "Fake film liverow2", "a live channel plays: " + p.title())
+    p.close()
+    log = open(p.log, encoding="utf-8").read() + open(os.path.join(p.data, "log.txt"), encoding="utf-8").read()
+    check("hidden_name" not in log and "ABCDEFGH" not in log and "Live Row" not in log, "neither name, code nor list is in the log")
+
+    p = Run(work, "twitch_again", clear=False, data="twitch")
+    p.wait(1.5)
+    check(len(lines(p, "twitch.txt")) == 4, "the next start asks nothing")
+    p.keys(ord("Y"))
+    p.until("^twitch: 2 live$")
+    p.keys(ESC, then=0.3)
+    p.keys(*[TAB] * 7, ENTER)  # Sign out, where Connect was
+    p.until("^twitch: not connected$")
+    p.wait(1)
+    check(lines(p, "twitch.txt")[4:] == ["validate", "followed", "revoke"] and not os.path.exists(os.path.join(p.data, "twitch.key")), "Sign out deletes the key and tells Twitch: %s" % lines(p, "twitch.txt")[4:])
+    p.close()
+
+    p = Run(work, "twitch_no", marks=["twitch-no"])
+    p.wait(1.5)
+    p.keys(ord("Y"), then=0.3)
+    p.keys(ESC, then=0.3)
+    p.keys(*[TAB] * 7, ENTER)
+    p.until("^twitch: Twitch says no", timeout=15)
+    p.keys(ESC, then=0.5)
+    p.keys(ord("Y"), then=0.3)
+    check(not os.path.exists(os.path.join(p.data, "twitch.key")) and p.process.poll() is None, "a No on Twitch connects nothing")
+    p.close()
+
+
 def secrets(work):
     """the stand-in's stream addresses hold "googlevideo" and SECRET: neither may be in anything the player wrote"""
     files, found = 0, []

@@ -1,6 +1,7 @@
 #pragma once
 // Links to videos on the internet for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the add-on's
 // blocking calls (src/youtube). No GPU, no window.
+#include "twitch/Twitch.h"
 #include "youtube/YouTube.h"
 
 #include <memory>
@@ -24,6 +25,8 @@ struct LinkBackend
     void (*browser)(const std::string& address); // opens it in the computer's own browser
     unsigned (*copies)(); // changes with every copy, without a look at what it is
     std::string (*clipboard)(); // UTF-8, as it is there: CleanText it
+    void (*copy)(void* window, const std::string& text); // plain text, on the window's thread
+    twitch::Service twitch;
 };
 LinkBackend Backend();
 

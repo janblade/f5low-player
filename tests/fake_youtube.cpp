@@ -2,6 +2,7 @@
 // with files beside the add-on folder, that is in the test's data folder:
 //   fail-install   the next download fails (the file is taken away)      slow-install   a download takes a minute
 //   lists.txt, browser.txt   written: the lists asked for, the addresses opened in the browser      picture.jpg  the rows' picture
+//   twitch-no      the sign-in is refused on Twitch's page               twitch.txt     written: what Twitch was asked
 //   clipboard.txt  what Ctrl+V pastes                                    calls.txt      written: one line a resolve
 // The video's id says the rest: short.. is 3 s long, shortnolist.. has a channel without a list; slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
 // twice.. every time; gone.. is refused at every open; live.. is a live stream, liveend.. one that ends after 4 s; host.. has a title made of markup.
@@ -139,6 +140,26 @@ std::string Clipboard()
     std::ifstream in(data / L"clipboard.txt", std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
+
+void Copy(void*, const std::string& text) { std::ofstream(data / L"copied.txt") << text; }
+
+// Says yes at the first question. The keys hold SECRET: tests/player_links.py looks for it in all the player wrote
+twitch::Answer Twitch(const twitch::Request& r, const char*, const std::atomic<bool>& cancel)
+{
+    const std::string what = r.url.substr(r.url.rfind('/') + 1);
+    std::ofstream(data / L"twitch.txt", std::ios::app) << what.substr(0, what.find('?')) << '\n';
+    Wait(0.5, cancel);
+    if (what == "device")
+        return { 200, R"({"device_code":"devSECRET","expires_in":1800,"interval":5,"user_code":"ABCDEFGH","verification_uri":"https://www.twitch.tv/activate?public=true&device-code=ABCDEFGH"})" };
+    if (what == "token")
+        return fs::exists(data / L"twitch-no") ? twitch::Answer { 400, R"({"status":400,"message":"access_denied"})" }
+                                               : twitch::Answer { 200, R"({"access_token":"accSECRET","refresh_token":"refSECRET","expires_in":14400,"scope":["user:read:follows"],"token_type":"bearer"})" };
+    if (what == "validate")
+        return { 200, R"({"client_id":"fake","login":"hidden_name","scopes":["user:read:follows"],"user_id":"12345"})" };
+    if (what == "revoke")
+        return { 200, "" };
+    return { 200, R"({"data":[{"user_login":"liverow1","user_name":"Live Row One","title":"building a boat"},{"user_login":"liverow2","user_name":"<b>Two</b>","title":"{{x}}"}]})" };
+}
 } // namespace
 
-player::LinkBackend player::Backend() { return { State, Install, Remove, Resolve, List, Picture, Browser, Copies, Clipboard }; }
+player::LinkBackend player::Backend() { return { State, Install, Remove, Resolve, List, Picture, Browser, Copies, Clipboard, Copy, { Twitch, "fake" } }; }

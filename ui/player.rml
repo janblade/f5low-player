@@ -137,6 +137,13 @@
         <div id="findnote" class="note"/>
         <button id="findcancel" class="line" data-cmd="cancelsearch"/>
         <div id="found"/>
+        <div id="acct">
+            <div id="accthead"/>
+            <div id="acctline"><span id="acctname"/><button id="signout" class="line" data-cmd="signout"/></div>
+            <div id="acctnote" class="note"/>
+            <button id="connect" class="line" data-cmd="connect"/>
+            <div id="onair"/>
+        </div>
     </div>
 
     <div id="shade">
@@ -144,6 +151,13 @@
             <h1 id="cardhead"/>
             <div id="cardlink"/>
             <p id="cardtext"/>
+            <div id="sign">
+                <div class="step"><span class="n">1</span><span id="step1" class="what"/><button id="signopen" data-cmd="signopen"><span id="signopenwords"/><img src="icon:out" class="i16"/></button></div>
+                <div class="step"><span class="n">2</span><span id="step2" class="what"/><span id="signcode"/><button id="signcopy" data-cmd="signcopy"/></div>
+                <div class="step"><span class="n">3</span><span id="step3" class="what"/></div>
+                <div id="facts"><div id="fact1"/><div id="fact2"/><div id="fact3"/></div>
+                <div id="signwait"/>
+            </div>
             <div id="cardbar"><div id="cardfill" class="fill"/></div>
             <div id="cardrow"><button id="cardyes" data-cmd="yes"/><button id="cardmore" data-cmd="more"/><button id="cardno" data-cmd="no"/></div>
         </div>

@@ -393,8 +393,28 @@ bool Presenter::LookupNews(Lookup& l)
     return true;
 }
 
+void Presenter::AccountNews()
+{
+    if (_account->News())
+    {
+        player::Account::View now = _account->Now();
+        if (now.name.empty() != _twitch.name.empty())
+            Event(now.name.empty() ? "twitch: not connected" : "twitch: connected"); // not as whom
+        if (!now.problem.empty() && now.problem != _twitch.problem)
+            Event("twitch: " + now.problem);
+        if (now.listed && !now.loading && _twitch.loading)
+            Event("twitch: " + std::to_string(now.live.size()) + " live");
+        _twitch = std::move(now);
+        _dirty = true;
+    }
+    const int minutes = _twitch.code.empty() ? 0 : (std::max)(1, static_cast<int>(std::ceil((_twitch.until - Clock::Qpc()) / 60)));
+    if (std::exchange(_codeMinutes, minutes) != minutes)
+        _dirty = true;
+}
+
 void Presenter::Lists()
 {
+    AccountNews();
     // the channel's list only when the end card shows it; a failed one is asked for again at the next end, not by itself
     Look(_channel, AtEnd() && !_resolved.channelId.empty() ? "c" + _resolved.channelId : std::string());
     const bool changed = LookupNews(_channel) | LookupNews(_search);
@@ -461,7 +481,14 @@ UiList Presenter::Show(const Lookup& l) const
     out.loading = l.loading;
     out.done = !l.key.empty() && !l.loading;
     out.error = l.error;
-    for (const youtube::Found& f : l.found)
+    out.rows = Rows(l.found);
+    return out;
+}
+
+std::vector<UiRow> Presenter::Rows(const std::vector<youtube::Found>& found) const
+{
+    std::vector<UiRow> out;
+    for (const youtube::Found& f : found)
     {
         const long long t = std::llround(f.duration);
         char length[32] = "";
@@ -469,7 +496,7 @@ UiList Presenter::Show(const Lookup& l) const
             snprintf(length, sizeof(length), "%lld:%02lld:%02lld", t / 3600, t / 60 % 60, t % 60);
         else if (t > 0)
             snprintf(length, sizeof(length), "%lld:%02lld", t / 60, t % 60);
-        out.rows.push_back({ f.title, f.channel, f.live ? text::Live : length, _pictures->Get(f.link) });
+        out.push_back({ f.title, f.channel, f.live ? text::Live : length, _pictures->Get(f.link) });
     }
     return out;
 }
@@ -636,7 +663,11 @@ double Presenter::Position() const { return _shown ? _status.position : _openedA
 void Presenter::CardAnswer(bool yes)
 {
     if (_step == LinkStep::None)
+    {
+        if (_twitch.signing)
+            yes ? _account->Connect() : _account->Cancel();
         return;
+    }
     if (!yes)
     {
         Event("card no");
@@ -861,7 +892,17 @@ UiState Presenter::State(const PlayerStatus& status)
         s.qualities.push_back(player::QualityName(q));
     switch (_step)
     {
-    case LinkStep::None: break;
+    case LinkStep::None:
+        if (!_twitch.signing)
+            break;
+        s.signing = true;
+        s.signCode = _twitch.code;
+        s.signMinutes = _codeMinutes;
+        s.cardHead = text::SignHead;
+        s.cardText = _twitch.ended ? _twitch.problem : _twitch.code.empty() ? text::SignCodeWait : text::SignWhat;
+        s.cardYes = _twitch.ended ? text::SignNewCode : "";
+        s.cardNo = text::Cancel;
+        break;
     case LinkStep::Ask:
         s.cardHead = text::AskHead;
         s.cardText = Replace(text::AskText, "{n}", std::llround(_addOnBytes / 1e6));
@@ -962,6 +1003,9 @@ UiState Presenter::State(const PlayerStatus& status)
     s.started = _videos;
     s.siteNote = _siteNote;
     s.found = Show(_search);
+    s.accountOffered = _twitch.offered;
+    s.accountName = _twitch.name;
+    s.onAir = { Rows(_twitch.live), _twitch.loading, _twitch.listed, _twitch.signing ? std::string() : _twitch.problem };
     if (s.ended && !_channel.key.empty())
     {
         s.channel = _resolved.channel.empty() ? text::ThisChannel : _resolved.channel;
@@ -1035,10 +1079,22 @@ void Presenter::Commands()
         case UiCommand::Search: Search(c.text); break;
         case UiCommand::CancelSearch: Look(_search, {}); break;
         case UiCommand::ListAgain: _channel.key.clear(); break;
+        case UiCommand::ConnectAccount: _account->Connect(); break;
+        case UiCommand::SignOut: _account->SignOut(); break;
+        case UiCommand::LookLive: _account->Look(); break;
+        case UiCommand::OpenSignIn:
+            if (!_twitch.page.empty())
+                PostMessageW(_window, WM_PLAYER_BROWSER, 0, reinterpret_cast<LPARAM>(new std::string(_twitch.page)));
+            break;
+        case UiCommand::CopyCode:
+            if (!_twitch.code.empty())
+                PostMessageW(_window, WM_PLAYER_COPY, 0, reinterpret_cast<LPARAM>(new std::string(_twitch.code)));
+            break;
         case UiCommand::PlayListed:
         case UiCommand::PlayFound:
+        case UiCommand::PlayLive:
         {
-            const std::vector<youtube::Found>& rows = c.type == UiCommand::PlayListed ? _channel.found : _search.found;
+            const std::vector<youtube::Found>& rows = c.type == UiCommand::PlayListed ? _channel.found : c.type == UiCommand::PlayLive ? _twitch.live : _search.found;
             if (k >= 0 && k < static_cast<int>(rows.size()) && _step == LinkStep::None)
                 Follow(std::string(rows[k].link));
             break;
@@ -1423,6 +1479,8 @@ void Presenter::Loop()
     for (Lookup* l : { &_channel, &_search })
         l->links = std::make_unique<player::Links>(_backend, _addOnFolder);
     _pictures = std::make_unique<player::Pictures>(_backend);
+    _account = std::make_unique<player::Account>(_backend.twitch, data.is_absolute() ? data / L"twitch.key" : fs::path());
+    _twitch = _account->Now();
     ReadAddOn();
     RunPosted(); // the window's size, scale and screen
     CreateSwapChain();

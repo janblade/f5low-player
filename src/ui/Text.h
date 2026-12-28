@@ -147,6 +147,29 @@ inline constexpr const char* SiteOpened = "Opened {address} in your browser. Cop
 inline constexpr const char* OfferHead = "Play the link you copied?";
 inline constexpr const char* OfferWhy = "You opened {site} from here, so the player looked at the clipboard once. Nothing plays unless you say so.";
 
+// The connection to Twitch. Every sentence must be true of src/twitch and src/player/Account.cpp
+inline constexpr const char* AcctHead = "Channels you follow";
+inline constexpr const char* AcctOffer = "Connect Twitch to see which channels you follow are live. Optional. No password is typed in the player.";
+inline constexpr const char* ConnectTwitch = "Connect Twitch...";
+inline constexpr const char* ConnectedAs = "Connected to Twitch as {name}";
+inline constexpr const char* SignOut = "Sign out";
+inline constexpr const char* LiveWait = "Asking Twitch...";
+inline constexpr const char* LiveNone = "None of them is live right now.";
+inline constexpr const char* SignHead = "Connect Twitch";
+inline constexpr const char* SignWhat = "Shows which channels you follow are live, here in the player. It does not unlock subscriber-only videos.";
+inline constexpr const char* SignCodeWait = "Asking Twitch for a code...";
+inline constexpr const char* SignStep1 = "Open Twitch's page in your browser.";
+inline constexpr const char* SignOpen = "Open twitch.tv/activate";
+inline constexpr const char* SignStep2 = "Type this code there.";
+inline constexpr const char* CopyCode = "Copy code";
+inline constexpr const char* Copied = "Copied";
+inline constexpr const char* SignStep3 = "Twitch shows what the player asks for. Say yes there.";
+inline constexpr const char* SignFact1 = "No password here. You type it only on twitch.tv. The player never sees it.";
+inline constexpr const char* SignFact2 = "One thing is shared: the channels you follow. The player cannot chat, post, buy or change anything.";
+inline constexpr const char* SignFact3 = "Sign out any time in Search. That deletes the player's key from this PC.";
+inline constexpr const char* SignWaiting = "Waiting for Twitch... The code works for {n} more min.";
+inline constexpr const char* SignNewCode = "Get a new code";
+
 inline constexpr const char* ErrorHead = "This video cannot be played";
 inline constexpr const char* OpenAnother = "Open another file";
 inline constexpr const char* Watched = "Watched";

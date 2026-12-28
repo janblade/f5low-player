@@ -18,7 +18,6 @@ void WaitUntil(double availableAt, const std::atomic<bool>& cancel);
 std::string ErrorSentence(const std::string& stderrText, const std::string& service = "YouTube"); // what yt-dlp's complaint means, in our words
 
 bool ChannelId(const std::string& id);
-std::string SearchWords(const std::string& typed);       // no control characters, at most 100 bytes
 std::vector<Found> ParseList(const std::string& json);   // not trusted either; throws a sentence
 
 // --- child processes
@@ -56,6 +55,9 @@ using Hop = std::function<std::string(const std::string& url, const Sink& sink, 
 bool VideoFile(const std::string& start); // the first 12 bytes of one
 std::string FileTitle(std::string link);
 std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<bool>& cancel); // WinHTTP
+
+// One request with headers of ours; a POST if form is not empty. The status, whatever it is; no redirect followed.
+int HttpAsk(const std::string& url, const std::string& headers, const std::string& form, const Sink& sink, const std::atomic<bool>& cancel);
 
 // Where Install gets things from and what it holds them against. Only tests pass anything but Real(); nothing the
 // program reads at run time (settings, environment, command line) reaches this.

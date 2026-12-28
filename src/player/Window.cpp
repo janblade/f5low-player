@@ -460,6 +460,12 @@ struct Window
             player::Backend().browser(*address);
             return 0;
         }
+        case WM_PLAYER_COPY:
+        {
+            const std::unique_ptr<std::string> words(reinterpret_cast<std::string*>(l));
+            player::Backend().copy(hwnd, *words);
+            return 0;
+        }
         case WM_PLAYER_FATAL:
         {
             std::unique_ptr<std::wstring> why(reinterpret_cast<std::wstring*>(l));

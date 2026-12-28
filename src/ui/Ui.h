@@ -74,6 +74,13 @@ struct UiState // all texts UTF-8
     std::string channel;    // whose videos `more` has; empty: no such list
     UiList more, found;     // the end card's, and the search's
     int started = 0;        // counts the videos opened: the search closes when one starts
+    // The connection to Twitch, in the search while no words are in it
+    bool accountOffered = false;
+    std::string accountName; // connected as; empty: not
+    UiList onAir;             // followed channels that are live. Its error shows without a name too
+    bool signing = false;    // the message is the sign-in's
+    std::string signCode;    // empty: not here yet, or over
+    int signMinutes = 0;     // it is good for
     std::string siteNote;   // instead of the line beside the sites' heading
     std::string linkProblem; // under the link box
     std::string addOn;       // the installed link add-on's versions; empty: none
@@ -125,7 +132,13 @@ struct UiCommand
         PlayListed,   // number: row
         PlayFound,    // number: row
         OpenSite,     // number: text::Sites
-        LinkEdited // the link box changed while a sentence about it shows
+        LinkEdited, // the link box changed while a sentence about it shows
+        ConnectAccount,
+        SignOut,
+        OpenSignIn, // Twitch's page, in the browser
+        CopyCode,
+        LookLive,  // the search opened while connected
+        PlayLive   // number: row
     };
     Type type;
     double number = 0;

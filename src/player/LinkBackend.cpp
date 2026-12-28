@@ -29,6 +29,23 @@ std::vector<youtube::Found> List(const std::filesystem::path& folder, const std:
     return key.starts_with('c') ? youtube::List(folder, what, "", cancel) : youtube::List(folder, "", what, cancel);
 }
 
+void Copy(void* window, const std::string& text)
+{
+    if (!OpenClipboard(static_cast<HWND>(window)))
+        return;
+    const std::wstring wide = Wide(text);
+    const size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+    if (const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes))
+    {
+        if (void* p = GlobalLock(memory))
+            memcpy(p, wide.c_str(), bytes), GlobalUnlock(memory);
+        EmptyClipboard();
+        if (!SetClipboardData(CF_UNICODETEXT, memory)) // else it is Windows' own now
+            GlobalFree(memory);
+    }
+    CloseClipboard();
+}
+
 unsigned CopyCount() { return GetClipboardSequenceNumber(); }
 
 void Browser(const std::string& address)
@@ -41,6 +58,7 @@ void Browser(const std::string& address)
 
 LinkBackend Backend()
 {
-    return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, List, youtube::FetchPicture, Browser, CopyCount, Clipboard };
+    return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, List, youtube::FetchPicture, Browser, CopyCount, Clipboard, Copy,
+             { twitch::Http, twitch::ClientId } };
 }
 } // namespace player

@@ -124,6 +124,7 @@ struct Ui::Impl : Rml::EventListener
     bool atEnd = false;
     std::string beforeCard, beforeFind; // what had the focus
     bool beforeKeys = false; // and whether the keyboard put it there
+    std::string copied;      // the sign-in code that was copied
     bool eaten = false;      // the key that opened the search types nothing into it
     bool panel = false, keyboard = false, activity = true, hidden = false, wasOpen = false;
     std::string menu; // "tracks", "speed", "quality" or none
@@ -431,9 +432,37 @@ struct Ui::Impl : Rml::EventListener
                           : !s.found.done           ? std::string(text::FindStart)
                           : s.found.rows.empty()    ? std::string(text::FindNone)
                                                     : With(text::FindCount, "{n}", static_cast<int>(s.found.rows.size())));
+        // where the results are not in the way: before a search, and when its words are gone
+        const bool account = s.accountOffered && (Sought().empty() || (!s.found.done && !s.found.loading));
+        Show("found", !account);
+        FillAccount(account);
+        if (account && s.found.done && Sought().empty())
+            Words("findnote", text::FindStart);
         Show("findcancel", s.found.loading || !s.found.error.empty());
         Words("findcancel", s.found.loading ? text::Cancel : text::TryAgain);
         Rows("found", "row", Lines(s.found, "found"));
+    }
+
+    void FillAccount(bool shown)
+    {
+        Show("acct", shown, "flex");
+        if (!shown)
+            return;
+        const bool in = !s.accountName.empty();
+        Words("accthead", text::AcctHead);
+        Show("acctline", in, "flex");
+        Words("acctname", With(text::ConnectedAs, "{name}", s.accountName));
+        Words("signout", text::SignOut);
+        const std::string note = !s.onAir.error.empty() ? s.onAir.error + (in ? "" : std::string(" ") + text::AcctOffer)
+                                 : !in                  ? text::AcctOffer
+                                 : !s.onAir.done         ? text::LiveWait
+                                 : s.onAir.rows.empty()  ? text::LiveNone
+                                                        : "";
+        Show("acctnote", !note.empty());
+        Words("acctnote", note);
+        Show("connect", !in);
+        Words("connect", text::ConnectTwitch);
+        Rows("onair", "onair", in ? Lines(s.onAir, "onair") : std::vector<Line>());
     }
 
     void OpenFind(bool on)
@@ -444,6 +473,8 @@ struct Ui::Impl : Rml::EventListener
         if (on)
             beforeFind = focus ? focus->GetId() : "", panel = false, menu.clear();
         find = on;
+        if (on && !s.accountName.empty())
+            Emit(UiCommand::LookLive);
         FillFind();
         context->Update();
         if (on)
@@ -452,6 +483,14 @@ struct Ui::Impl : Rml::EventListener
             back->Focus(true);
         else
             Unfocus();
+    }
+
+    Rml::Element* FirstRow() const
+    {
+        for (const char* id : { "found0", "onair0" })
+            if (Rml::Element* e = El(id); e && e->IsVisible(true))
+                return e;
+        return nullptr;
     }
 
     void SubmitSearch()
@@ -463,7 +502,7 @@ struct Ui::Impl : Rml::EventListener
     // The list a focused element is in, for the arrow keys: they stay in it
     const char* Column(const Rml::Element* e) const
     {
-        for (const char* id : { "endleft", "endright", "found" })
+        for (const char* id : { "endleft", "endright", "found", "onair" })
             if (Within(e, id))
                 return id;
         return nullptr;
@@ -527,6 +566,23 @@ struct Ui::Impl : Rml::EventListener
         Words("cardmore", s.cardMore);
         Words("cardhead", s.cardHead);
         Words("cardtext", s.cardText);
+        document->SetClass("signing", s.signing);
+        Show("sign", s.signing && !s.signCode.empty());
+        if (s.signing)
+        {
+            Words("step1", text::SignStep1);
+            Words("signopenwords", text::SignOpen);
+            Words("step2", text::SignStep2);
+            Words("signcode", s.signCode);
+            Words("signcopy", !s.signCode.empty() && copied == s.signCode ? text::Copied : text::CopyCode);
+            Words("step3", text::SignStep3);
+            Words("fact1", text::SignFact1);
+            Words("fact2", text::SignFact2);
+            Words("fact3", text::SignFact3);
+            Words("signwait", With(text::SignWaiting, "{n}", s.signMinutes));
+        }
+        else
+            Words("signcode", ""), copied.clear();
         Show("cardbar", s.cardShare >= 0);
         Slider("cardfill", nullptr, s.cardShare);
         Show("cardyes", !s.cardYes.empty());
@@ -810,6 +866,16 @@ struct Ui::Impl : Rml::EventListener
             Emit(UiCommand::PlayFound, k);
         else if (cmd == "site" && k < static_cast<int>(std::size(text::Sites)))
             Emit(UiCommand::OpenSite, k);
+        else if (cmd == "connect")
+            Emit(UiCommand::ConnectAccount);
+        else if (cmd == "signout")
+            Emit(UiCommand::SignOut);
+        else if (cmd == "signopen")
+            Emit(UiCommand::OpenSignIn);
+        else if (cmd == "signcopy")
+            copied = s.signCode, Emit(UiCommand::CopyCode);
+        else if (cmd == "onair" && k < static_cast<int>(s.onAir.rows.size()))
+            Emit(UiCommand::PlayLive, k);
         else if (cmd == "more")
             Emit(UiCommand::CardMore);
         else if (cmd == "yes")
@@ -963,8 +1029,8 @@ struct Ui::Impl : Rml::EventListener
                 Unfocus();
             else if (key == VK_RETURN)
                 Seeking() ? SubmitSearch() : SubmitLink();
-            else if (key == VK_DOWN && Seeking() && !s.found.rows.empty())
-                keyboard = true, El("found0")->Focus(true);
+            else if (Rml::Element* first = key == VK_DOWN && Seeking() ? FirstRow() : nullptr)
+                keyboard = true, first->Focus(true);
             else
                 Edit(key, ctrl, shift);
             return;

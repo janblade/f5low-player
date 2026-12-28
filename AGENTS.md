@@ -48,6 +48,10 @@ pushed can be read and copied by anyone, for good.
   another site the log has the site's name only, and the recent list keeps no link to a file and none that looks as if
   it had a key in it; the link to a page it does keep.
 - The words of a search and what a list holds are in no log. The clipboard is read on Ctrl+V, and once after a site was opened from Home.
+- Twitch: the key is kept in `twitch.key`, encrypted by Windows for this user, and goes to Twitch's two servers only. Keys,
+  codes and the account's name are in no log. A key that can do more than read the followed channels is refused. What the
+  sign-in card says must stay true: change the text with the code. The client ID in `src/twitch/Twitch.h` is no secret; a
+  client secret must never be in this repository.
 - Programs are started without a shell, with checked arguments; downloaded ones are checked against their hash.
 
 ## Where things are
@@ -55,6 +59,7 @@ pushed can be read and copied by anyone, for good.
 | Folder | What |
 |---|---|
 | `src/media`, `src/audio`, `src/subs` | reading, decoding, sound, subtitles |
+| `src/twitch` | the sign-in at Twitch, the followed channels that are live |
 | `src/fg`, `src/nr`, `src/upscale` | frame generators, Neural Rendering, enlarging |
 | `src/pipeline` | from the file to timed pictures; threads |
 | `src/player` | the window, input, settings, links in the window |

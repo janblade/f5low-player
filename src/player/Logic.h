@@ -151,6 +151,8 @@ enum RowsAs
     AsPosters,     // one row of pictures that scrolls sideways
     AsPictureList, // one line each, with a small picture
     AsChips,       // names only
+    AsTall,        // one row of upright pictures that scrolls sideways
+    AsTallGrid,    // upright pictures, as many in a row as there is room for
 };
 
 // What a key does on Home. The bar and the tabs are one stop each; View is what the tab shows.

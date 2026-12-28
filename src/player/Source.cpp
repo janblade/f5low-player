@@ -53,6 +53,15 @@ std::vector<Row> Page::Rows() const
     return all;
 }
 
+namespace
+{
+// YouTube's address is made of the video's checked id; any other has to be on a server the source names
+bool PictureOf(const Source& source, const std::string& picture)
+{
+    return (youtube::VideoId(picture) && source.claims(picture)) || youtube::PictureAddress(picture, source.pictureHosts);
+}
+} // namespace
+
 std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
 {
     std::erase_if(rows, [&](const Row& r) {
@@ -67,11 +76,11 @@ std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
         r.title = CleanTitle(r.title);
         for (std::string* text : { &r.detail, &r.head })
             *text = CleanTitle(*text, 300);
-        // YouTube's address is made of the video's checked id; any other has to be on a server the source names
-        if (!(youtube::VideoId(r.picture) && source.claims(r.picture)) && !youtube::PictureAddress(r.picture, source.pictureHosts))
+        if (!PictureOf(source, r.picture))
             r.picture.clear();
         if (!(r.duration > 0 && r.duration < 1e7))
             r.duration = 0;
+        r.watched = r.watched >= 0 ? (std::min)(r.watched, 1.0) : -1;
     }
     return rows;
 }
@@ -79,12 +88,16 @@ std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
 Page Checked(const Source& source, Page page)
 {
     page.head = CleanTitle(page.head, 300);
+    page.line = CleanTitle(page.line, 300);
+    page.text = CleanTitle(page.text, 600);
+    if (!PictureOf(source, page.picture))
+        page.picture.clear();
     if (page.sections.size() > MostSections)
         page.sections.resize(MostSections);
     size_t room = MostRows;
     for (Section& s : page.sections)
     {
-        if (s.as < AsList || s.as > AsChips)
+        if (s.as < AsList || s.as > AsTallGrid)
             s.as = AsList;
         for (std::string* text : { &s.head, &s.hint, &s.none })
             *text = CleanTitle(*text, 300);

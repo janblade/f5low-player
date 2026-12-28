@@ -46,6 +46,9 @@ class OneAtATime
     HANDLE _mutex;
 };
 
+// Two keys of 4096 letters, which is the most a source takes, and what Windows adds; one of Twitch's has 30
+constexpr size_t KeyFile = 16384;
+
 bool Printable(const std::string& s)
 {
     return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return c > 32 && c < 127; });
@@ -54,7 +57,7 @@ bool Printable(const std::string& s)
 
 void Save(const fs::path& file, const Key& key, const std::string& service)
 {
-    std::string plain = key.access + "\n" + key.refresh + "\n" + key.login + "\n" + key.id;
+    std::string plain = key.access + "\n" + key.refresh + "\n" + key.login + "\n" + key.id + (key.pc.empty() ? "" : "\n" + key.pc);
     DATA_BLOB in { static_cast<DWORD>(plain.size()), reinterpret_cast<BYTE*>(plain.data()) }, out {};
     const BOOL ok = CryptProtectData(&in, (L"F5Low Player: " + std::wstring(service.begin(), service.end())).c_str(), nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out);
     SecureZeroMemory(plain.data(), plain.size());
@@ -96,7 +99,7 @@ bool Delete(const fs::path& file)
 Key Load(const fs::path& file)
 {
     std::ifstream f(file, std::ios::binary);
-    std::string data(4096, 0);
+    std::string data(KeyFile, 0);
     f.read(data.data(), data.size());
     data.resize(static_cast<size_t>((std::max)(f.gcount(), std::streamsize(0))));
     if (data.empty())
@@ -108,15 +111,15 @@ Key Load(const fs::path& file)
     SecureZeroMemory(out.pbData, out.cbData);
     LocalFree(out.pbData);
     Key key;
-    std::string* const parts[] = { &key.access, &key.refresh, &key.login, &key.id };
+    std::string* const parts[] = { &key.access, &key.refresh, &key.login, &key.id, &key.pc };
     size_t at = 0;
     for (const char c : plain)
         if (c == '\n')
             ++at;
-        else if (at < 4)
+        else if (at < 5)
             *parts[at] += c;
     SecureZeroMemory(plain.data(), plain.size());
-    if (at != 3 || !Printable(key.access) || !Printable(key.refresh) || key.login.empty() || CleanTitle(key.login) != key.login || !Printable(key.id))
+    if (at != (key.pc.empty() ? 3 : 4) || !Printable(key.access) || !Printable(key.refresh) || CleanTitle(key.login) != key.login || !Printable(key.id) || !(key.pc.empty() || Printable(key.pc)))
         return {};
     return key;
 }
@@ -175,7 +178,7 @@ struct Account::Shared
         if (!source.signIn.validate(own, mine))
             return false;
         own.login = CleanTitle(own.login);
-        if (own.login.empty())
+        if (own.login.empty() && !source.signIn.nameless)
             throw std::runtime_error(OddAnswer());
         return true;
     }
@@ -212,7 +215,7 @@ struct Account::Shared
                     Following(*mine);
                 else if (now == Search || now == Videos)
                     Looking(now == Videos, *mine);
-                else
+                else if (source.signIn.revoke)
                     source.signIn.revoke(back, *mine);
             }
             catch (const Cancelled&)
@@ -244,9 +247,9 @@ struct Account::Shared
             }
             else if (now == Search || now == Videos)
             {
-                if (std::exchange(listNext, false) && !view.name.empty())
+                if (std::exchange(listNext, false) && view.connected)
                     order = List;
-                if (!view.name.empty())
+                if (view.connected)
                 {
                     Results& r = now == Videos ? view.videos : view.found;
                     r.loading = false, r.done = true;
@@ -345,7 +348,7 @@ struct Account::Shared
             giveBack.push_back(fresh);
             throw;
         }
-        view = { .offered = true, .name = fresh.login, .loading = true };
+        view = { .offered = true, .connected = true, .name = fresh.login, .loading = true };
         checked = Clock::Qpc();
         order = List;
         news = true;
@@ -412,7 +415,7 @@ struct Account::Shared
             if (!good)
             {
                 Forget();
-                throw std::runtime_error(source.name + " ended the connection. Connect again.");
+                throw std::runtime_error(source.name + " ended the connection. " + source.signIn.again);
             }
             key = own = fresh;
             checked = -1e9; // until it is looked at, below or before the next use
@@ -425,7 +428,7 @@ struct Account::Shared
         if (began != generation)
             throw Cancelled();
         checked = Clock::Qpc();
-        view.name = own.login;
+        view.connected = true, view.name = own.login;
         if (unsaved)
             Keep();
         return true;
@@ -478,10 +481,49 @@ struct Account::Shared
         (videos ? view.videos : view.found).page = std::move(got);
     }
 
+    // What the account watched. A failure is said there and keeps nothing else back. False: nobody is connected any more
+    bool Watched(const std::atomic<bool>& mine)
+    {
+        Results got { .done = true };
+        int began = 0;
+        {
+            std::lock_guard lock(m);
+            if (mine)
+                throw Cancelled();
+            view.recents.loading = true;
+            began = generation;
+        }
+        try
+        {
+            if (!Asked(source.recents, got.page, began, mine))
+                return false;
+        }
+        catch (const Cancelled&)
+        {
+            std::lock_guard lock(m);
+            view.recents.loading = false;
+            throw;
+        }
+        catch (const std::exception& e)
+        {
+            got.problem = CleanSentence(e.what());
+        }
+        std::lock_guard lock(m);
+        if (mine || began != generation)
+            throw Cancelled();
+        if (!view.connected) // the service ended the connection
+            throw std::runtime_error(got.problem);
+        view.recents = std::move(got);
+        news = true;
+        return true;
+    }
+
     void Following(const std::atomic<bool>& mine)
     {
         Page live;
         int began = 0;
+        if (!source.recents.empty() && !Watched(mine))
+            return;
         if (!Asked("", live, began, mine))
             return;
         std::lock_guard lock(m);
@@ -497,9 +539,14 @@ Account::Account(Source source, fs::path file) : _s(std::make_shared<Shared>())
 {
     _s->source = std::move(source);
     _s->file = std::move(file);
-    _s->view.offered = _s->source.ready({}, {}).state != Readiness::CannotWork && _s->file.is_absolute();
+    const Readiness ready = _s->source.ready({}, {});
+    _s->view.offered = ready.state != Readiness::CannotWork && _s->file.is_absolute();
+    _s->view.why = CleanSentence(ready.why);
     if (_s->view.offered)
         _s->key = Load(_s->file);
+    if (_s->key.login.empty() && !_s->source.signIn.nameless)
+        _s->key = {};
+    _s->view.connected = !_s->key.access.empty();
     _s->view.name = _s->key.login;
     _thread = std::thread([s = _s] {
         SetThreadDescription(GetCurrentThread(), L"account");
@@ -535,7 +582,7 @@ Account::~Account()
 void Account::Connect()
 {
     std::lock_guard lock(_s->m);
-    if (!_s->view.offered || !_s->view.name.empty())
+    if (!_s->view.offered || _s->view.connected)
         return;
     ++_s->generation;
     _s->view = { .offered = true, .signing = true };
@@ -555,7 +602,7 @@ void Account::Cancel()
 void Account::SignOut()
 {
     std::lock_guard lock(_s->m);
-    if (_s->view.name.empty())
+    if (!_s->view.connected)
         return;
     ++_s->generation;
     if (!_s->key.access.empty())
@@ -563,7 +610,7 @@ void Account::SignOut()
     const std::string name = _s->view.name;
     _s->Forget();
     if (!_s->view.problem.empty()) // so that Sign out is still there
-        _s->view.name = name;
+        _s->view.connected = true, _s->view.name = name;
     _s->Give(Shared::None);
 }
 

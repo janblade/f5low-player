@@ -1,5 +1,5 @@
 #pragma once
-// The connection to a source with a sign-in (Twitch), for the window: one worker thread around the source, and the file that
+// The connection to a source with a sign-in (Twitch, Crunchyroll), for the window: one worker thread around the source, and the file that
 // holds the key. It contacts nobody before the user connects, or looks at the source's pages while connected.
 #include "Source.h"
 
@@ -25,14 +25,17 @@ class Account
     struct View
     {
         bool offered = false;   // the source can work here
-        std::string name;       // connected as; empty: not
+        std::string why;        // else: why not
+        bool connected = false;
+        std::string name;       // connected as; may be empty where SignIn::nameless
         bool signing = false;   // the sign-in goes on, or ended with `problem`
         std::string code, page; // while signing: to type, and where. Not for the log
         double until = 0;       // Clock::Qpc
         std::string problem;    // of the sign-in, or of the list
         bool ended = false;     // signing: this code is over, a new one can be asked for
         bool loading = false, listed = false;
-        Page live;            // what it shows by itself: the followed channels
+        Page live;            // what it shows by itself: the followed channels, the front page
+        Results recents;      // of Source::recents
         Results found;         // of the search
         bool opened = false;   // one of its rows
         Row of;                // that row
@@ -47,12 +50,12 @@ class Account
     void Connect(); // also: a new code
     void Cancel();  // the sign-in
     void SignOut(); // the key is deleted here first, then given back to the service
-    void Look();    // the followed channels that are live, if the last answer is over a minute old
-    // These do nothing without a connection. A new one of them ends the one that runs; the followed channels then come after it
+    void Look();    // what the source shows by itself, and what the account watched, if the last answer is over a minute old
+    // These do nothing without a connection. A new one of them ends the one that runs; what Look asked for then comes after it
     void Find(const std::string& words);
     void Stop();                       // the search; what was found is dropped
     void Open(const Row& of);          // the page a row opens; also: once more
-    void Back();                       // to what was found
+    void Back();                       // to where that row is
     View Now() const;
     bool News(); // something changed since the last call
 

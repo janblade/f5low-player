@@ -1,5 +1,5 @@
 #pragma once
-// What a source of videos is to the player: Local, YouTube, Twitch... Each is one Source, and the player asks it for everything through
+// What a source of videos is to the player: Local, YouTube, Twitch, Crunchyroll. Each is one Source, and the player asks it for everything through
 // here. The list of them is fixed at link time (Links.h: LinkBackend). The player keeps the threads, cancelling, the
 // add-on, the pictures' download, the file with the key, the window and the playback.
 //
@@ -16,6 +16,7 @@ struct Row // of a page: something to play, or another page
     std::string id; // to play: its page's link, one the source claims. Else what Source::open takes
     std::string title, detail;
     double duration = 0; // seconds; 0: unknown
+    double watched = -1; // how much of it, 0..1; below 0: unknown
     bool live = false;
     std::string picture; // for LinkBackend::picture: a video's page, or an address on one of Source::pictureHosts; empty: none
     bool opens = false;
@@ -33,6 +34,9 @@ struct Section
 struct Page // drawn from top to bottom
 {
     std::string head;
+    // of one show, beside its rows: a line under the head, some words, and an upright picture. Any of them there: it is one
+    std::string line, text, picture;
+    bool About() const { return !line.empty() || !text.empty() || !picture.empty(); }
     std::vector<Section> sections;
     std::vector<Row> Rows() const; // of all sections, in their order
 };
@@ -69,10 +73,12 @@ struct Code
     std::string page;   // https
     double seconds = 0; // how long it is good for
     double interval = 5;
+    std::string pc; // for Key::pc
 };
 struct Key
 {
     std::string access, refresh, login, id; // login: the account's name, id: its number
+    std::string pc; // what this PC is called in this sign-in, where the service wants one: made for it, says nothing of the PC
 };
 enum class Said { Waiting, Slower, Yes, No };
 
@@ -82,7 +88,9 @@ struct SignIn
     std::function<Said(const Code& code, Key& key, const std::atomic<bool>& cancel)> ask; // Yes: a key was given out, once; look at it next
     std::function<bool(Key& key, const std::atomic<bool>& cancel)> validate; // whose it is goes into it. False: it is not taken
     std::function<bool(Key& key, const std::atomic<bool>& cancel)> renew;    // works once for a key. False: refused
-    std::function<void(const Key& key, const std::atomic<bool>& cancel)> revoke;
+    std::function<void(const Key& key, const std::atomic<bool>& cancel)> revoke; // empty: the service has no such call
+    bool nameless = false; // an account may have no name to show
+    std::string again = "Connect again."; // what the user does when the service ended the connection
 };
 
 struct Source
@@ -96,6 +104,7 @@ struct Source
     std::function<Page(const std::filesystem::path& folder, const std::string& id, const Key& key, const std::atomic<bool>& cancel)> open;
     std::function<Resolved(const std::filesystem::path& folder, const std::string& link, const youtube::Decodes& gpu, const std::atomic<bool>& cancel)> resolve;
     SignIn signIn; // begin empty: none
+    std::string recents; // the page with what the account watched, instead of what was played here; empty: none
     std::vector<std::string> pictureHosts; // the servers its rows' pictures may come from, over https. Fixed: never from an answer
 };
 

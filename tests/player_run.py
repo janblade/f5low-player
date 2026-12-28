@@ -261,12 +261,12 @@ def input(work):
     check(kinds[1] >= 2 and kinds[0] >= 2, "space pauses and plays (%d pauses, %d plays)" % (kinds[1], kinds[0]))
     check(len(seeks) == 4 and seeks[1] - seeks[0] in range(29, 33) and seeks[3] < seeks[2], "left / right seek: %s" % seeks)
     check(kinds[3] == 1 and kinds[4] == 2 and kinds[5] == 2, "volume, mute, speed")
-    check(kinds[12] >= 4, "F, Esc and double click go full screen and back (%d)" % kinds[12])
-    check(kinds[13] == 1 and log.has("open dialog"), "O asks for a file")
-    check(kinds[17] == 1 and log.has("maximise"), "the maximise button")
-    check(kinds[16] == 1 and log.has("hidden"), "minimised: nothing is drawn")
-    check(log.has("open at 0.000000 " + other), "a dropped file with a long name in several scripts opens")
-    check(kinds[15] == 1, "Backspace goes home")
+    check(kinds[15] >= 4, "F, Esc and double click go full screen and back (%d)" % kinds[15])
+    check(kinds[16] == 1 and log.has("open dialog"), "O asks for a file")
+    check(kinds[20] == 1 and log.has("maximise"), "the maximise button")
+    check(kinds[19] == 1 and log.has("hidden"), "minimised: nothing is drawn")
+    check(log.has("open at 0.000000 " + os.path.splitext(os.path.basename(other))[0]), "a dropped file with a long name in several scripts opens")
+    check(kinds[18] == 1, "Backspace goes home")
     # the first pause lasts 6 s; input keeps it drawing for 4.5 s of them, however fast the screen is
     pause = next(t for t, e in log.events if e.startswith("command 1 "))
     shot = next(t for t, e in log.events if e == "shot" and t > pause)
@@ -311,6 +311,7 @@ def shots(work):
         p.key(0x27)
         p.key(0x27)
         p.key(0x08)
+        p.post(0x8066, 9, 1, 0.3)  # Ctrl+Tab: from Browse, where an empty list opens, to Recents
         p.post(SHOT, then=0.8)  # Home with a recent file
         drop(p, os.path.join(work, "broken file.mkv"))
         p.wait(0.5)

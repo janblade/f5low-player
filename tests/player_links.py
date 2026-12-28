@@ -1,6 +1,6 @@
 # YouTube links in the window, driven as tests/player_run.py drives it: f5player_fake with its stand-in add-on and resolver
 # (tests/fake_youtube.cpp), posted messages to the test window only. No internet, no clipboard: paste reads clipboard.txt.
-#   python tests/player_links.py <work folder> flow | sites | failure | lost | cancel | secrets | shots <picture folder> [size..]
+#   python tests/player_links.py <work folder> home | flow | sites | failure | lost | cancel | secrets | shots <picture folder> [size..]
 # "secrets" looks through everything the runs before it wrote in that work folder.
 import os, re, shutil, sys, time
 
@@ -8,7 +8,7 @@ from player_run import Player, check, drop, png, user, ctypes, KEYDOWN, DPI, SHO
 
 CHAR, TEST_KEY = 0x102, 0x8066
 TAB, ENTER, ESC, SPACE, BACK, LEFT, UP, RIGHT, DOWN = 9, 13, 27, 32, 8, 37, 38, 39, 40
-PAGE_UP, PAGE_DOWN = 33, 34
+PAGE_UP, PAGE_DOWN, DELETE = 33, 34, 46
 WATCH = "https://www.youtube.com/watch?v="
 
 
@@ -70,8 +70,11 @@ class Run(Player):
     def clipboard(self, text):
         open(os.path.join(self.data, "clipboard.txt"), "w", encoding="utf-8").write(text)
 
-    def field(self):  # Tab: minimise, maximise, close, Choose file, the box
-        self.keys(*[TAB] * 5)
+    def field(self):  # Tab: minimise, maximise, close, source, tab, Open a file, the box (no folders)
+        self.keys(*[TAB] * 7)
+
+    def other_tab(self):
+        self.post(TEST_KEY, TAB, 1, 0.3)
 
     def yes(self):  # behind a message Tab reaches its two buttons only
         self.keys(TAB, ENTER)
@@ -153,7 +156,7 @@ def flow(work):
     check(p.count("command 18 ") == 1, "home")
 
     # opened again from the list, by paste and by drop: it goes on where it was, in the chosen quality
-    p.keys(*[TAB] * 14, then=0.2)  # minimise, maximise, close, choose, box, play, search, update, remove, four sites, first card
+    p.ctrl("2")  # YouTube has a recent one now: its first card
     p.keys(ENTER)
     p.until(r"^open at ", 3)
     last = p.opened()[-1]
@@ -196,20 +199,96 @@ def flow(work):
     check(r.count("^refused ") == 1 and not r.count("^open at"), "any other link on the command line is refused")
     r.close()
 
-    # the add-on line: Tab: minimise, maximise, close, choose, box, play, search, update, remove
+    # the add-on line: Tab: minimise, maximise, close, source, tab, open, box, play, update, remove
     s = Run(work, "flow_addon", installed=True)
     s.wait(1.5)
-    s.keys(*[TAB] * 8)
+    s.keys(*[TAB] * 9)
     s.keys(ENTER)
     s.until("add-on installed")
     check(not s.calls() and not s.count("^resolve"), "Update downloads and plays nothing")
-    s.keys(ESC)
-    s.keys(*[TAB] * 9)
-    s.keys(ENTER)
+    s.keys(TAB, ENTER)
     s.until("add-on remove")
     s.wait(1)
     check(not s.installed(), "Remove takes the add-on away")
     s.close()
+
+
+def home(work):
+    """Local: the recent list, a folder; the pasted link; and what comes back after a restart"""
+    films = os.path.join(work, "films & <none>".replace("<", "&lt;").replace(">", "&gt;"))
+    shutil.rmtree(films, ignore_errors=True)
+    os.makedirs(os.path.join(films, "inside.mkv"))
+    for name in ("one.mkv", "Two {{x}}.MP4", "&lt;b&gt; %s.webm", "notes.txt"):
+        open(os.path.join(films, name), "w").close()
+    first = "&lt;b&gt; %s.webm"
+    path = lambda name: os.path.join(films, name)
+    recent = lambda: [r.split("\t")[0] for r in lines(p, "recent.txt")[1:]]
+    opens = lambda: [re.match(r"open at ([\d.]+) (.*)$", e).groups() for e in p.events() if e.startswith("open at ")]
+
+    p = Run(work, "home", installed=True)
+    p.wait(1.5)
+    drop(p, "https://youtu.be/abcdefghij1")
+    p.until(r"^open at .*abcdefghij1")
+    p.wait(1)
+    drop(p, path("one.mkv"))
+    p.wait(1)
+    p.keys(RIGHT, RIGHT, then=1)
+    p.keys(BACK, then=0.8)
+    check(lines(p, "folders.txt")[1:] == [films], "the folder is remembered: %s" % lines(p, "folders.txt"))
+    p.ctrl("1")
+    p.keys(TAB, ENTER, then=0.8)  # Open a file, the folder
+    p.keys(ENTER, then=1)
+    check(opens()[-1] == ("0.000000", first[:-5]), "the folder's first video by name plays: %s" % (opens()[-1],))
+    p.keys(BACK, then=0.8)
+    check(recent() == [path(first), path("one.mkv"), WATCH + "abcdefghij1"], "all three are kept: %s" % recent())
+    p.keys(ESC, then=0.3)
+    p.other_tab()
+    p.keys(DOWN, RIGHT, ENTER, then=1)  # the second card
+    check(opens()[-1][1] == "one" and 55 < float(opens()[-1][0]) < 75, "from the card it goes on where it was: %s" % (opens()[-1],))
+    p.keys(BACK, then=0.8)
+    p.ctrl("1")
+    p.keys(DELETE, then=0.5)
+    check(recent() == [path(first), WATCH + "abcdefghij1"], "Delete removes the card in focus: %s" % recent())
+    p.keys(DOWN, ENTER, then=0.4)  # Clear this list
+    p.keys(ESC, then=0.4)
+    check(len(recent()) == 2, "it asks first")
+    p.keys(ENTER, then=0.4)
+    p.yes()
+    p.wait(0.4)
+    check(recent() == [WATCH + "abcdefghij1"], "Clear takes Local's entries only: %s" % recent())
+
+    p.ctrl("3")
+    p.clipboard("some words")
+    p.ctrl("V")
+    p.clipboard("https://youtu.be/bbbbbbbbbb2")
+    p.ctrl("V")
+    check(p.count("^link ") == 1, "a pasted link waits in the box")
+    p.keys(ENTER)
+    p.until("^link .*bbbbbbbbbb2$")
+    p.until(r"^open at .*bbbbbbbbbb2")
+    p.keys(BACK, then=0.5)
+    p.ctrl("2")
+    p.other_tab()  # YouTube, Browse
+    p.close()
+
+    # Enter on the bar's and on the tabs' one stop picks what is picked: the log tells which
+    def place(name):
+        q = Run(work, name, clear=False, data="home")
+        q.wait(1.5)
+        q.keys(TAB, TAB, TAB, TAB, ENTER, TAB, ENTER)
+        found = [int(e.split()[2].split(".")[0]) for e in q.events() if re.match("command (50|51) ", e)]
+        return q, found
+    p, found = place("home_again")
+    check(found == [1, 1], "a restart: YouTube, Browse: %s" % found)
+    check(recent() == [WATCH + "bbbbbbbbbb2", WATCH + "abcdefghij1"], "the list as it was left: %s" % recent())
+    p.ctrl("1")
+    p.close()
+    p, found = place("home_third")
+    check(found == [0, 1], "Local with nothing in its list: Browse: %s" % found)
+    p.close()
+    log = "".join(open(os.path.join(work, n + ".log"), encoding="utf-8").read() for n in ("home_again", "home_third"))
+    log += open(os.path.join(p.data, "log.txt"), encoding="utf-8").read()
+    check("films" not in log and "Two" not in log, "no folder and no file name in the log")
 
 
 def sites(work):
@@ -495,8 +574,8 @@ def browser(work):
     p.wait(1.5)
     p.post(ACTIVATE, 1, 0, 0.3)
     check(not p.count("^offer"), "no look at the clipboard before a site was opened")
-    p.keys(*[TAB] * 7, then=0.2)  # minimise, maximise, close, choose, box, play, search
-    p.keys(TAB, TAB, TAB, ENTER, then=0.5)  # update, remove, the first site
+    p.ctrl("2")
+    p.keys(TAB, TAB, ENTER, then=0.5)  # the field, Search, YouTube in the browser
     check(lines(p, "browser.txt") == ["https://www.youtube.com/"], "the site opens in the browser: %s" % lines(p, "browser.txt"))
     p.post(ACTIVATE, 0, 0, 0.2)
     p.post(ACTIVATE, 1, 0, 0.3)
@@ -516,7 +595,9 @@ def browser(work):
     p.wait(0.5)
     check(p.title() == "Fake film newaaaaaaa3", "Yes plays it: " + p.title())
     p.keys(BACK, then=0.8)
-    p.keys(*[TAB] * 10, ENTER, then=0.4)
+    p.ctrl("1")
+    p.keys(*[TAB] * 5, ENTER, then=0.4)  # open, box, play, update, remove, the first site
+    check(lines(p, "browser.txt")[-1] == "https://www.dailymotion.com/", "another site: %s" % lines(p, "browser.txt")[-1:])
     p.clipboard("my PASSWORDHIDDEN")
     p.post(ACTIVATE, 1, 0, 0.3)
     p.clipboard("https://youtu.be/newaaaaaaa4")
@@ -568,7 +649,7 @@ def twitch(work):
     p.wait(1.5)
     p.keys(ord("Y"), then=0.5)
     check(not lines(p, "twitch.txt"), "nobody asks Twitch before the user connects")
-    p.keys(UP, RIGHT, ENTER, then=0.3)  # Twitch's side; without a connection its first button is Connect
+    p.ctrl("3")  # Twitch; without a connection its first button is Connect
     check(not lines(p, "twitch.txt"), "nor before Connect")
     p.keys(ENTER, then=1.5)
     check(lines(p, "twitch.txt") == ["device"] and not lines(p, "browser.txt"), "a code, and no page opens by itself: %s" % lines(p, "twitch.txt"))
@@ -576,8 +657,7 @@ def twitch(work):
     check(lines(p, "browser.txt") == ["https://www.twitch.tv/activate?public=true&device-code=ABCDEFGH"] and lines(p, "copied.txt") == ["ABCDEFGH"], "Twitch's page in the browser, the code copied")
     p.until("^twitch: 2 live$", timeout=15)
     check(lines(p, "twitch.txt") == ["device", "token", "validate", "followed"], "connected, one list: %s" % lines(p, "twitch.txt"))
-    p.keys(ESC, then=0.3)  # closes it
-    p.keys(ord("Y"), then=0.3)  # Twitch's side is still chosen
+    p.keys(ord("Y"), then=0.3)  # Twitch's field, as Twitch is the source
     p.type("hidden g")
     p.keys(ENTER)
     p.until("^twitch: 4 found$")
@@ -609,11 +689,15 @@ def twitch(work):
     p = Run(work, "twitch_again", clear=False, data="twitch")
     p.wait(1.5)
     check(len(lines(p, "twitch.txt")) == 8, "the next start asks nothing")
+    p.ctrl("2")
     p.keys(ord("Y"), then=0.5)
     check(len(lines(p, "twitch.txt")) == 8, "nor does the search's YouTube side")
-    p.keys(UP, RIGHT, ENTER)
+    p.ctrl("3")  # Recents: one was played
+    p.wait(0.5)
+    check(len(lines(p, "twitch.txt")) == 8, "nor do Twitch's Recents")
+    p.other_tab()
     p.until("^twitch: 2 live$")
-    p.keys(TAB, TAB, ENTER)  # search, Sign out
+    p.keys(RIGHT, ENTER)  # from the tab to Sign out
     p.until("^twitch: not connected$")
     p.wait(1)
     check(lines(p, "twitch.txt")[8:] == ["validate", "followed", "revoke"] and not os.path.exists(os.path.join(p.data, "twitch.key")), "Sign out deletes the key and tells Twitch: %s" % lines(p, "twitch.txt")[8:])
@@ -621,8 +705,8 @@ def twitch(work):
 
     p = Run(work, "twitch_no", marks=["twitch-no"])
     p.wait(1.5)
-    p.keys(ord("Y"), then=0.3)
-    p.keys(UP, RIGHT, ENTER, ENTER)
+    p.ctrl("3")
+    p.keys(ENTER)
     p.until("^twitch: Twitch says no", timeout=15)
     p.keys(ESC, then=0.5)
     p.keys(ord("Y"), then=0.3)
@@ -685,7 +769,9 @@ def shots(work, out, *only):
         p.keys(ENTER)
         picture(p, "quality_menu")
         p.keys(ESC, ESC, BACK, then=1.0)
-        picture(p, "home_installed_recent")
+        picture(p, "home_installed")
+        p.ctrl("2")
+        picture(p, "home_recent")
         p.close()
 
         p = start("fail", marks=["fail-install"])
@@ -696,7 +782,7 @@ def shots(work, out, *only):
         p.close()
 
         p = start("slow", installed=True, marks=["slow-install"])
-        p.keys(*[TAB] * 8)
+        p.keys(*[TAB] * 9)
         p.keys(ENTER, then=0.8)
         picture(p, "updating")
         p.close()

@@ -47,6 +47,7 @@ pushed can be read and copied by anyone, for good.
 - Stream addresses are secrets: never in a log, a message, the window title or the recent list. Of a link to
   another site the log has the site's name only, and the recent list keeps no link to a file and none that looks as if
   it had a key in it; the link to a page it does keep.
+- The words of a search and what a list holds are in no log. The clipboard is read on Ctrl+V, and once after a site was opened from Home.
 - Programs are started without a shell, with checked arguments; downloaded ones are checked against their hash.
 
 ## Where things are

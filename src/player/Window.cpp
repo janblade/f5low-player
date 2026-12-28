@@ -454,6 +454,12 @@ struct Window
             SetWindowTextW(hwnd, title->c_str());
             return 0;
         }
+        case WM_PLAYER_BROWSER:
+        {
+            const std::unique_ptr<std::string> address(reinterpret_cast<std::string*>(l));
+            player::Backend().browser(*address);
+            return 0;
+        }
         case WM_PLAYER_FATAL:
         {
             std::unique_ptr<std::wstring> why(reinterpret_cast<std::wstring*>(l));

@@ -231,6 +231,8 @@ void Presenter::SetForeground(bool foreground)
 {
     if (_player)
         _player->SetForeground(foreground);
+    if (foreground)
+        OfferCopied();
 }
 
 void Presenter::Placement(int x, int y, int width, int height, bool maximised)
@@ -287,6 +289,7 @@ void Presenter::OpenFile(const std::string& file)
     CloseFile();
     DropLink();
     _file = file;
+    ++_videos;
     double at = 0;
     for (const player::Recent& r : _recent)
         if (r.path == file)
@@ -302,6 +305,8 @@ void Presenter::DropLink()
     _links->Cancel();
     _step = LinkStep::None;
     _link.clear();
+    _next.clear();
+    _forSearch = false;
     _linkProblem.clear();
     _dirty = true;
 }
@@ -332,8 +337,145 @@ void Presenter::OpenLink(const std::string& pageLink)
     _step = LinkStep::Ask;
 }
 
+void Presenter::Follow(const std::string& pageLink)
+{
+    if (_file.empty() || _addOnFolder.empty())
+        return OpenLink(pageLink);
+    _links->Cancel();
+    _next = pageLink;
+    _installFailed = _forSearch = false;
+    Event("next " + LinkName());
+    const youtube::AddOn a = _backend.state(_addOnFolder);
+    _addOnBytes = static_cast<double>(a.downloadBytes);
+    if (a.installed || youtube::DirectFile(pageLink))
+        return Resolve();
+    _step = LinkStep::Ask;
+    _dirty = true;
+}
+
+// Asks once for a key; what came in the last 15 minutes is shown again without asking. Neither the key nor what comes is logged.
+void Presenter::Look(Lookup& l, const std::string& key)
+{
+    if (l.key == key)
+        return;
+    l.links->Cancel();
+    l.key = key;
+    l.loading = false;
+    l.error.clear();
+    l.found.clear();
+    _dirty = true;
+    if (key.empty())
+        return;
+    std::erase_if(_listed, [now = Clock::Qpc()](const auto& old) { return now - old.second.first > 15 * 60; });
+    if (const auto at = _listed.find(key); at != _listed.end())
+    {
+        l.found = at->second.second;
+        std::erase_if(l.found, [this](const youtube::Found& f) { return f.link == _file; });
+        return;
+    }
+    l.loading = true;
+    Event(key[0] == 'c' ? "list channel" : "list search");
+    l.links->Start(player::Links::Job::List, key);
+}
+
+bool Presenter::LookupNews(Lookup& l)
+{
+    auto news = l.links->Take();
+    if (!news || !news->done || !l.loading)
+        return false;
+    l.loading = false;
+    l.error = news->needsAddOn ? std::string(text::ListNeedsAddOn) : news->error;
+    if (l.error.empty())
+        _listed[l.key] = { Clock::Qpc(), news->found };
+    l.found = std::move(news->found);
+    std::erase_if(l.found, [this](const youtube::Found& f) { return f.link == _file; });
+    Event("listed " + std::to_string(l.found.size()) + (l.error.empty() ? "" : ": " + l.error));
+    return true;
+}
+
+void Presenter::Lists()
+{
+    // the channel's list only when the end card shows it; a failed one is asked for again at the next end, not by itself
+    Look(_channel, AtEnd() && !_resolved.channelId.empty() ? "c" + _resolved.channelId : std::string());
+    const bool changed = LookupNews(_channel) | LookupNews(_search);
+    if (changed || _pictures->News())
+        _dirty = true;
+    std::vector<std::string> links;
+    for (const Lookup* l : { &_search, &_channel })
+        for (const youtube::Found& f : l->found)
+            links.push_back(f.link);
+    _pictures->Want(links);
+}
+
+void Presenter::Search(const std::string& typed)
+{
+    const std::string words = youtube::SearchWords(typed);
+    if (words.empty() || _addOnFolder.empty())
+        return;
+    if (!_search.error.empty()) // Enter again is the user's own second try
+        _search.key.clear();
+    if (const youtube::AddOn a = _backend.state(_addOnFolder); !a.installed)
+    {
+        _links->Cancel();
+        _addOnBytes = static_cast<double>(a.downloadBytes);
+        _wantedWords = words;
+        _forSearch = true;
+        _step = LinkStep::Ask;
+        _dirty = true;
+        return;
+    }
+    Look(_search, "s" + words);
+}
+
+void Presenter::OpenSite(int site)
+{
+    _site = site;
+    _copies = _backend.copies();
+    _siteNote = Replace(text::SiteOpened, "{address}", std::string(text::Sites[site].shown));
+    _dirty = true;
+    Event(std::string("site ") + text::Sites[site].name);
+    PostMessageW(_window, WM_PLAYER_BROWSER, 0, reinterpret_cast<LPARAM>(new std::string(text::Sites[site].address)));
+}
+
+// The clipboard is read once after a site was opened from here, and only if something was copied since
+void Presenter::OfferCopied()
+{
+    if (_site < 0 || !_file.empty() || _step != LinkStep::None || _backend.copies() == _copies)
+        return;
+    const player::Given given = player::Classify(player::CleanText(_backend.clipboard()));
+    if (given.kind == player::Given::Link)
+    {
+        _offered = given.link;
+        _step = LinkStep::Offer;
+        Event("offer");
+    }
+    else
+        _site = -1;
+    _siteNote.clear();
+    _dirty = true;
+}
+
+UiList Presenter::Show(const Lookup& l) const
+{
+    UiList out;
+    out.loading = l.loading;
+    out.done = !l.key.empty() && !l.loading;
+    out.error = l.error;
+    for (const youtube::Found& f : l.found)
+    {
+        const long long t = std::llround(f.duration);
+        char length[32] = "";
+        if (t >= 3600)
+            snprintf(length, sizeof(length), "%lld:%02lld:%02lld", t / 3600, t / 60 % 60, t % 60);
+        else if (t > 0)
+            snprintf(length, sizeof(length), "%lld:%02lld", t / 60, t % 60);
+        out.rows.push_back({ f.title, f.channel, f.live ? text::Live : length, _pictures->Get(f.link) });
+    }
+    return out;
+}
+
 // For the log, which may be shown to others: of other sites the name only, an address there may hold somebody's key
-std::string Presenter::LinkName() const { return youtube::SiteOf(_link) == youtube::Site::Other ? youtube::Service(_link) : _link; }
+std::string Presenter::LinkName() const { return youtube::SiteOf(Asked()) == youtube::Site::Other ? youtube::Service(Asked()) : Asked(); }
 
 void Presenter::Install()
 {
@@ -350,7 +492,7 @@ void Presenter::Resolve()
     _step = LinkStep::Resolve;
     _dirty = true;
     Event("resolve " + LinkName());
-    _links->Start(player::Links::Job::Resolve, _link, _decodes);
+    _links->Start(player::Links::Job::Resolve, Asked(), _decodes);
 }
 
 void Presenter::LinkFailed(const std::string& why)
@@ -408,7 +550,13 @@ void Presenter::LinkNews()
         if (_installFailed)
             return LinkFailed(news->error);
         Event("add-on installed");
-        if (_link.empty()) // an update
+        if (_forSearch)
+        {
+            _step = LinkStep::None;
+            _forSearch = false;
+            Look(_search, "s" + _wantedWords);
+        }
+        else if (Asked().empty() || (_next.empty() && !_file.empty())) // an update
             _step = LinkStep::None;
         else
             Resolve();
@@ -419,6 +567,14 @@ void Presenter::LinkNews()
     {
         _step = LinkStep::Ask;
         return;
+    }
+    if (!_next.empty())
+    {
+        if (!news->error.empty())
+            return LinkFailed(news->error);
+        const std::string link = _next;
+        CloseFile();
+        _link = link;
     }
     if (Live() && (player::StreamOver(news->error) || (news->error.empty() && !news->video.live && !_over)))
         return LiveOver();
@@ -453,6 +609,7 @@ void Presenter::PlayQuality(int quality, double at, bool paused)
     if (_file.empty())
     {
         _file = link;
+        ++_videos;
         _linkTitle = _resolved.title.empty() ? LinkName() : _resolved.title;
         _subs = std::make_unique<SubtitleFeed>(link); // a link has none beside it
         PostMessageW(_window, WM_PLAYER_TITLE, 0, reinterpret_cast<LPARAM>(new std::wstring(Wide(_linkTitle))));
@@ -483,13 +640,27 @@ void Presenter::CardAnswer(bool yes)
     if (!yes)
     {
         Event("card no");
-        if (_file.empty())
+        _site = -1;
+        if (_forSearch || !_next.empty()) // what was there before stays
+        {
+            _links->Cancel();
+            _next.clear();
+            _forSearch = _installFailed = false;
+            _step = LinkStep::None;
+            _dirty = true;
+        }
+        else if (_file.empty())
             DropLink();
         else
             CloseFile();
         return;
     }
     Event("card yes");
+    if (_step == LinkStep::Offer)
+    {
+        _site = -1;
+        return OpenLink(std::exchange(_offered, {}));
+    }
     if (_step == LinkStep::Ask || (_step == LinkStep::Failed && _installFailed))
         Install();
     else if (_step == LinkStep::Failed)
@@ -698,7 +869,7 @@ UiState Presenter::State(const PlayerStatus& status)
         s.cardNo = text::NotNow;
         break;
     case LinkStep::Install:
-        s.cardHead = _link.empty() ? text::UpdateHead : text::InstallHead;
+        s.cardHead = Asked().empty() && !_forSearch ? text::UpdateHead : text::InstallHead;
         s.cardText = text::Looking;
         s.cardShare = static_cast<float>(_share);
         if (!_what.empty())
@@ -709,12 +880,24 @@ UiState Presenter::State(const PlayerStatus& status)
         s.cardNo = text::Cancel;
         break;
     case LinkStep::Resolve:
-        s.cardHead = youtube::Service(_link);
-        s.cardText = Replace(text::Resolving, "{service}", youtube::Service(_link));
+        s.cardHead = youtube::Service(Asked());
+        s.cardText = Replace(text::Resolving, "{service}", youtube::Service(Asked()));
         s.cardNo = text::Cancel;
+        break;
+    case LinkStep::Offer:
+        s.cardHead = text::OfferHead;
+        s.cardLink = youtube::Secret(_offered) ? youtube::Service(_offered) : _offered.substr(_offered.find("://") + 3);
+        s.cardText = Replace(text::OfferWhy, "{site}", std::string(text::Sites[(std::max)(_site, 0)].name));
+        s.cardYes = text::PlayLink;
+        s.cardNo = text::NotNow;
         break;
     case LinkStep::Failed:
         s.cardHead = _over ? text::LiveOver : text::LinkFailed;
+        if (Refused())
+        {
+            s.cardHead = Replace(text::RefusedHead, "{service}", youtube::Service(Asked()));
+            s.cardMore = text::OpenInBrowser;
+        }
         s.cardText = _linkError;
         s.cardYes = text::TryAgain;
         s.cardNo = text::Close;
@@ -775,9 +958,20 @@ UiState Presenter::State(const PlayerStatus& status)
         s.shownSize = size == player::Shown::Enlarged ? 1 : size == player::Shown::Full ? 0 : -1;
     }
     s.notice = _notice;
-    if (!s.open)
+    s.ended = AtEnd() && status.error.empty();
+    s.started = _videos;
+    s.siteNote = _siteNote;
+    s.found = Show(_search);
+    if (s.ended && !_channel.key.empty())
+    {
+        s.channel = _resolved.channel.empty() ? text::ThisChannel : _resolved.channel;
+        s.more = Show(_channel);
+    }
+    if (!s.open || s.ended)
         for (const player::Recent& r : _recent)
         {
+            if (r.path == _file)
+                continue;
             auto [at, added] = _thumbnails.try_emplace(r.thumbnail);
             if (added && !r.thumbnail.empty())
                 at->second = LoadThumbnail(fs::path(_options.data) / r.thumbnail);
@@ -830,6 +1024,29 @@ void Presenter::Commands()
         case UiCommand::LinkEdited: _linkProblem.clear(), _dirty = true; break;
         case UiCommand::CardYes: CardAnswer(true); break;
         case UiCommand::CardNo: CardAnswer(false); break;
+        case UiCommand::CardMore:
+            if (Refused())
+            {
+                Event("browser " + LinkName());
+                PostMessageW(_window, WM_PLAYER_BROWSER, 0, reinterpret_cast<LPARAM>(new std::string(Asked())));
+                CardAnswer(false);
+            }
+            break;
+        case UiCommand::Search: Search(c.text); break;
+        case UiCommand::CancelSearch: Look(_search, {}); break;
+        case UiCommand::ListAgain: _channel.key.clear(); break;
+        case UiCommand::PlayListed:
+        case UiCommand::PlayFound:
+        {
+            const std::vector<youtube::Found>& rows = c.type == UiCommand::PlayListed ? _channel.found : _search.found;
+            if (k >= 0 && k < static_cast<int>(rows.size()) && _step == LinkStep::None)
+                Follow(std::string(rows[k].link));
+            break;
+        }
+        case UiCommand::OpenSite:
+            if (k >= 0 && k < static_cast<int>(std::size(text::Sites)))
+                OpenSite(k);
+            break;
         case UiCommand::SetQuality:
             if (k >= 0 && k < static_cast<int>(_resolved.qualities.size()) && k != _quality && _step == LinkStep::None)
             {
@@ -891,7 +1108,10 @@ void Presenter::Commands()
         case UiCommand::OpenRecent:
         {
             const std::string file = c.text;
-            Open(file);
+            if (const player::Given given = player::Classify(file); given.kind == player::Given::Link && !_file.empty())
+                Follow(given.link);
+            else
+                Open(file);
             break;
         }
         case UiCommand::GoHome: CloseFile(); break;
@@ -1200,6 +1420,9 @@ void Presenter::Loop()
     const fs::path data(_options.data);
     _addOnFolder = data.is_absolute() ? data / L"youtube" : fs::path();
     _links = std::make_unique<player::Links>(_backend, _addOnFolder);
+    for (Lookup* l : { &_channel, &_search })
+        l->links = std::make_unique<player::Links>(_backend, _addOnFolder);
+    _pictures = std::make_unique<player::Pictures>(_backend);
     ReadAddOn();
     RunPosted(); // the window's size, scale and screen
     CreateSwapChain();
@@ -1239,6 +1462,7 @@ void Presenter::Loop()
             }
         }
         Control(_status);
+        Lists();
 
         if (!_visible)
         {
@@ -1291,6 +1515,9 @@ void Presenter::Loop()
     }
     CloseHandle(timer);
     _links.reset(); // cancels what runs
+    _channel.links.reset();
+    _search.links.reset();
+    _pictures.reset();
     _trouble.Trying("", false); // closed by the user
     RunPosted(); // the window's place
     Remember(true);

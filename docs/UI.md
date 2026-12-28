@@ -6,10 +6,14 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 
 | State | What shows |
 |---|---|
-| Nothing open | Home: "Open a video" card, link field (YouTube, Twitch, other sites), recent files or "Files you open appear here." |
+| Nothing open | Home: "Open a video" card with link field (YouTube, Twitch, other sites) and "Search YouTube", buttons that open sites in the computer's browser, recent files or "Files you open appear here." |
 | Playing | Video with title bar, footer; all controls and the cursor hide after 3 s without input |
 | Paused | Controls stay |
 | Loading | "Loading..." above the footer, controls stay |
+| Ended | End card over the last picture: Play again, Search YouTube; for a YouTube video its channel's other videos (asked for once, when the card shows), else the recent files. Nothing plays by itself |
+| Search YouTube | Column at the right, over Home or beside the video: field, up to 20 results. One request per search; the words are in no log |
+| Refused video | Card: the reason, Try again, Open in browser, Close. What was open stays open |
+| Copied link | Card on Home: "Play the link you copied?" Only after a site was opened from Home, only if something was copied since, and once |
 | Error | Card: "This video cannot be played", the player's reason, "Open another file" |
 | Generator unavailable | Its button is greyed with the reason as its second line; multipliers above its limit are struck through |
 | Generation stopped | Line in the panel: "Frame generation is off: <reason>"; the fps button shows the source rate |
@@ -34,7 +38,9 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Volume | Slider | Up / Down, mouse wheel over the video |
 | Full screen | | F, F11, double-click the video |
 | Open file (Home) | The player shows the file dialog; files can also be dropped | O |
-| Escape | Closes menu, else panel, else leaves full screen | |
+| Search YouTube | Opens and closes the search | Y |
+| Lists (end card, search) | Pick a video | Up / Down, between the end card's columns Left / Right |
+| Escape | Closes menu, else search, else panel; on the end card: Home; else leaves full screen | |
 
 Tab / Shift+Tab reach every enabled control; Enter or Space presses the focused one; the focus is a cyan frame, shown
 after keyboard use only. A click on the video plays / pauses. Icon buttons have a tip with their name and key.

@@ -81,7 +81,7 @@ inline constexpr const char* SharpenFailed = "OptiSharpen could not start. The n
 inline constexpr const char* OpenHead = "Open a video";
 inline constexpr const char* OpenHint = "Drop a file anywhere in this window, or choose one.";
 inline constexpr const char* ChooseFile = "Choose file";
-inline constexpr const char* LinkHint = "Paste a link: YouTube, Twitch or another site";
+inline constexpr const char* LinkHint = "Paste a link to a video";
 inline constexpr const char* PlayLink = "Play";
 inline constexpr const char* NotALink = "That is not a link to a video. Copy the whole address of its page, from https:// on.";
 inline constexpr const char* Quality = "Quality";
@@ -103,6 +103,7 @@ inline constexpr const char* Resolving = "Getting the video from {service}...";
 inline constexpr const char* LinkFailed = "That did not work";
 inline constexpr const char* LinkLost = "The connection to {service} was lost again.";
 inline constexpr const char* NoStreams = "This video has no streams the player can play.";
+inline constexpr const char* ListNeedsAddOn = "The link add-on is needed for this list.";
 inline constexpr const char* NoFolder = "Windows gave the player no folder of its own, so links cannot be used.";
 inline constexpr const char* Cancel = "Cancel";
 inline constexpr const char* TryAgain = "Try again";
@@ -111,6 +112,40 @@ inline constexpr const char* LiveRecent = "Live";
 inline constexpr const char* LiveOver = "The live stream has ended";
 inline constexpr const char* RecentHead = "Continue watching";
 inline constexpr const char* NoRecent = "Files you open appear here.";
+
+inline constexpr const char* FindTip = "Search YouTube in the player (Y)";
+inline constexpr const char* SearchYouTube = "Search YouTube";
+inline constexpr const char* FindHint = "Words to search for";
+inline constexpr const char* FindGo = "Search";
+inline constexpr const char* FindStart = "Type words and press Enter. The results open here, in the player.";
+inline constexpr const char* FindWait = "Searching YouTube...";
+inline constexpr const char* FindCount = "{n} videos";
+inline constexpr const char* FindFailed = "The search did not work.";
+inline constexpr const char* FindNone = "No videos found. Try other words.";
+inline constexpr const char* Finished = "Finished";
+inline constexpr const char* PlayAgain = "Play again";
+inline constexpr const char* PlayAgainTip = "Play again (Space)";
+inline constexpr const char* MoreFrom = "More from {channel}";
+inline constexpr const char* ThisChannel = "this channel";
+inline constexpr const char* ListFailed = "The list did not load.";
+inline constexpr const char* ListNone = "This channel shows no other videos.";
+inline constexpr const char* RefusedHead = "{service} did not play this video";
+inline constexpr const char* OpenInBrowser = "Open in browser";
+// Sites opened in the computer's own browser. Only ones whose videos were seen to play here
+struct Site
+{
+    const char *name, *shown, *address;
+};
+inline constexpr Site Sites[] = { { "YouTube", "youtube.com", "https://www.youtube.com/" },
+                                  { "Twitch", "twitch.tv", "https://www.twitch.tv/" },
+                                  { "Dailymotion", "dailymotion.com", "https://www.dailymotion.com/" },
+                                  { "TED", "ted.com", "https://www.ted.com/talks" } };
+inline constexpr const char* SitesHead = "Open in your browser";
+inline constexpr const char* SitesHint = "Copy a video's link there and come back. The player asks before it plays.";
+inline constexpr const char* SiteTip = "Opens {address} in your browser";
+inline constexpr const char* SiteOpened = "Opened {address} in your browser. Copy a video's link and come back.";
+inline constexpr const char* OfferHead = "Play the link you copied?";
+inline constexpr const char* OfferWhy = "You opened {site} from here, so the player looked at the clipboard once. Nothing plays unless you say so.";
 
 inline constexpr const char* ErrorHead = "This video cannot be played";
 inline constexpr const char* OpenAnother = "Open another file";

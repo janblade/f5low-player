@@ -151,7 +151,7 @@ def flow(work):
     check(p.count("command 18 ") == 1, "home")
 
     # opened again from the list, by paste and by drop: it goes on where it was, in the chosen quality
-    p.keys(*[TAB] * 9, then=0.2)  # minimise, maximise, close, choose, box, play, update, remove, first card
+    p.keys(*[TAB] * 14, then=0.2)  # minimise, maximise, close, choose, box, play, search, update, remove, four sites, first card
     p.keys(ENTER)
     p.until(r"^open at ", 3)
     last = p.opened()[-1]
@@ -194,15 +194,15 @@ def flow(work):
     check(r.count("^refused ") == 1 and not r.count("^open at"), "any other link on the command line is refused")
     r.close()
 
-    # the add-on line: Tab: minimise, maximise, close, choose, box, play, update, remove
+    # the add-on line: Tab: minimise, maximise, close, choose, box, play, search, update, remove
     s = Run(work, "flow_addon", installed=True)
     s.wait(1.5)
-    s.keys(*[TAB] * 7)
+    s.keys(*[TAB] * 8)
     s.keys(ENTER)
     s.until("add-on installed")
     check(not s.calls() and not s.count("^resolve"), "Update downloads and plays nothing")
     s.keys(ESC)
-    s.keys(*[TAB] * 8)
+    s.keys(*[TAB] * 9)
     s.keys(ENTER)
     s.until("add-on remove")
     s.wait(1)
@@ -239,7 +239,8 @@ def sites(work):
     q.close()
     for n, bad in enumerate(("https://192.168.1.1/film.mp4", "https://router.local/film.mp4", "http://localhost:32400/film.mp4", "https://me:pass@example.org/film.mp4")):
         r = Run(work, "sites_no%d" % n, [bad])
-        r.wait(1.5)
+        r.until("^refused ")  # a busy computer starts slowly
+        r.wait(0.5)
         check(r.count("^refused ") == 1 and not r.count("^link |^open at|^resolve"), "refused: " + bad)
         r.close()
     for run in (p, q):
@@ -380,6 +381,148 @@ def cancel(work):
         check(took < 2 and p.process.poll() == 0, "closing during %s: gone after %.2f s" % (name[6:], took))
 
 
+def lines(p, name):
+    path = os.path.join(p.data, name)
+    return open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
+
+
+def end(work):
+    """the end card: the channel's list, a refused row, a row that plays; and a local file's"""
+    p = Run(work, "end", ["https://youtu.be/shortaaaaa1"], installed=True)
+    p.until(r"^open at ")
+    p.wait(1)
+    check(not lines(p, "lists.txt"), "no list is asked for while the video plays")
+    p.until("^state ended")
+    p.until("^listed 8$")
+    check(lines(p, "lists.txt") == ["cUCaaaaaaaaaaaaaaaaaaaaaa"], "one list, of the video's channel: %s" % lines(p, "lists.txt"))
+    p.wait(2)
+    check(p.title() == "Fake film shortaaaaa1" and len(p.opened()) == 1, "nothing plays by itself")
+    p.keys(DOWN, RIGHT, DOWN, ENTER)  # Play again, the list, its second row
+    p.until("^link failed: This video is private")
+    check(p.title() == "Fake film shortaaaaa1", "a refused row leaves the video where it is")
+    p.keys(TAB, TAB, ENTER, then=0.5)  # Try again, Open in browser
+    check(lines(p, "browser.txt") == [WATCH + "failrowaaa2"], "Open in browser: %s" % lines(p, "browser.txt"))
+    p.keys(ENTER)  # the same row has the focus again; this time it works
+    p.until(r"^open at .*failrowaaa2 ")
+    p.wait(1)
+    check(p.title() == "Fake film failrowaaa2" and len(lines(p, "lists.txt")) == 1, "the row plays: " + p.title())
+    p.close()
+
+    p = Run(work, "end_again", ["https://youtu.be/shortaaaaa1"], installed=True)
+    p.until("^listed 8$", timeout=15)
+    p.keys(SPACE, then=1)
+    p.until("^state ended", 2)
+    p.wait(1.5)
+    check(len(lines(p, "lists.txt")) == 1, "Play again: the list comes from memory")
+    p.keys(DOWN, RIGHT, ENTER, then=0.4)
+    p.keys(ESC, then=0.5)
+    check(p.title() == "Fake film shortaaaaa1" and p.count("^card no") == 1, "Cancel while a row is looked up: the end card is still there")
+    p.keys(ESC, then=1)
+    check(p.title() == "F5Low Player", "Escape goes home: " + p.title())
+    p.close()
+
+    p = Run(work, "end_nolist", ["https://youtu.be/shortnolist"], installed=True)
+    p.until("^listed 0: YouTube did not answer", timeout=15)
+    p.wait(2)
+    check(len(lines(p, "lists.txt")) == 1, "a failed list is not asked for again by itself")
+    p.close()
+
+    p = Run(work, "end_file", ["fake:fps=24,dur=3"], installed=True)
+    p.until("^state ended", timeout=12)
+    p.wait(1)
+    check(not lines(p, "lists.txt"), "a local file asks nobody for anything")
+    p.keys(DOWN, ENTER, then=1)
+    check(p.count("^state playing") == 2, "and plays again")
+    p.close()
+
+
+def search(work):
+    p = Run(work, "search")
+    p.wait(1.5)
+    p.keys(ord("Y"))
+    p.type("HIDDENWORDS")
+    p.keys(ENTER, then=0.5)
+    check(not lines(p, "lists.txt") and not p.installed(), "a search without the add-on asks first")
+    p.yes()
+    p.until("add-on installed")
+    p.until("^listed 8$")
+    check(lines(p, "lists.txt") == ["sHIDDENWORDS"], "then searches: %s" % lines(p, "lists.txt"))
+    p.keys(ord("Y"), then=0.2)
+    p.keys(ord("Y"), then=0.2)
+    p.ctrl("A")
+    p.type("slow")
+    p.keys(ENTER, then=0.5)
+    p.ctrl("A")
+    p.type("cats")
+    p.keys(ENTER)
+    p.until("^listed 8$", 2)
+    p.ctrl("A")
+    p.type("HIDDENWORDS")
+    p.keys(ENTER, then=1.5)
+    check(lines(p, "lists.txt") == ["sHIDDENWORDS", "sslow", "scats"], "the newest search wins, the same words come from memory: %s" % lines(p, "lists.txt"))
+    p.keys(DOWN, ENTER)
+    p.until(r"^open at .*rowaaaaaaa1 ")
+    p.wait(1)
+    check(p.title() == "Fake film rowaaaaaaa1", "a result plays: " + p.title())
+    p.keys(ord("Y"), then=0.3)
+    p.keys(DOWN, DOWN, ENTER)
+    p.until("^link failed: This video is private")
+    p.keys(ESC, then=0.5)
+    check(p.title() == "Fake film rowaaaaaaa1" and p.count("^state ended") == 0, "a refused result leaves the playing video alone")
+    p.close()
+    log = open(p.log, encoding="utf-8").read() + open(os.path.join(p.data, "log.txt"), encoding="utf-8").read()
+    check("HIDDENWORDS" not in log and "cats" not in log, "the words are not in the log")
+
+    p = Run(work, "search_no")
+    p.wait(1.5)
+    drop(p, "fake:fps=24")
+    p.wait(1)
+    p.keys(ord("Y"))
+    p.type("cats")
+    p.keys(ENTER, then=0.5)
+    p.keys(ESC, then=0.5)
+    check(p.title() == "fake:fps=24" and not p.installed(), "Not now leaves the playing file alone: " + p.title())
+    p.close()
+
+
+def browser(work):
+    """the sites on Home, and the link copied there"""
+    ACTIVATE = 6
+    p = Run(work, "browser", installed=True)
+    p.clipboard("https://youtu.be/oldaaaaaaa1")
+    p.wait(1.5)
+    p.post(ACTIVATE, 1, 0, 0.3)
+    check(not p.count("^offer"), "no look at the clipboard before a site was opened")
+    p.keys(*[TAB] * 7, then=0.2)  # minimise, maximise, close, choose, box, play, search
+    p.keys(TAB, TAB, TAB, ENTER, then=0.5)  # update, remove, the first site
+    check(lines(p, "browser.txt") == ["https://www.youtube.com/"], "the site opens in the browser: %s" % lines(p, "browser.txt"))
+    p.post(ACTIVATE, 0, 0, 0.2)
+    p.post(ACTIVATE, 1, 0, 0.3)
+    check(not p.count("^offer"), "nothing copied since: no offer")
+    p.clipboard("https://youtu.be/newaaaaaaa1")
+    p.post(ACTIVATE, 1, 0, 0.3)
+    check(p.count("^offer") == 1 and not p.count("^link"), "a copied link is offered, not played")
+    p.keys(ESC, then=0.3)
+    p.clipboard("https://youtu.be/newaaaaaaa2")
+    p.post(ACTIVATE, 1, 0, 0.3)
+    check(p.count("^offer") == 1, "after No the clipboard is left alone")
+    p.keys(ENTER, then=0.4)  # the site's button has the focus again
+    p.clipboard("https://www.youtube.com/watch?v=newaaaaaaa3 ")
+    p.post(ACTIVATE, 1, 0, 0.3)
+    p.yes()
+    p.until(r"^open at .*newaaaaaaa3 ")
+    p.wait(0.5)
+    check(p.title() == "Fake film newaaaaaaa3", "Yes plays it: " + p.title())
+    p.keys(BACK, then=0.8)
+    p.keys(*[TAB] * 10, ENTER, then=0.4)
+    p.clipboard("my PASSWORDHIDDEN")
+    p.post(ACTIVATE, 1, 0, 0.3)
+    p.clipboard("https://youtu.be/newaaaaaaa4")
+    p.post(ACTIVATE, 1, 0, 0.3)
+    check(p.count("^offer") == 2, "other words are not offered, and it looks once only")
+    p.close()
+
+
 def secrets(work):
     """the stand-in's stream addresses hold "googlevideo" and SECRET: neither may be in anything the player wrote"""
     files, found = 0, []
@@ -446,7 +589,7 @@ def shots(work, out, *only):
         p.close()
 
         p = start("slow", installed=True, marks=["slow-install"])
-        p.keys(*[TAB] * 7)
+        p.keys(*[TAB] * 8)
         p.keys(ENTER, then=0.8)
         picture(p, "updating")
         p.close()

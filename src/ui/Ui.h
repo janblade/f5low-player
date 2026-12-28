@@ -15,6 +15,19 @@ struct UiRecent
     std::shared_ptr<const Image> thumbnail; // R8G8B8A8, or none
 };
 
+struct UiRow // a video in a list
+{
+    std::string title, detail, length;
+    std::shared_ptr<const Image> picture; // R8G8B8A8, or none (yet)
+};
+
+struct UiList
+{
+    std::vector<UiRow> rows;
+    bool loading = false, done = false; // done: it was asked for, rows or none
+    std::string error;
+};
+
 struct UiGenerator
 {
     std::string name;
@@ -56,11 +69,17 @@ struct UiState // all texts UTF-8
     int videoHeight = 0, shownHeight = 0; // pixels; 0: no picture yet
     int shownSize = 0;                    // against the video's own: -1 smaller, 0 the same, 1 enlarged
     std::string notice; // one short message
-    std::vector<UiRecent> recent;
+    std::vector<UiRecent> recent; // on Home and on the end card
+    bool ended = false;     // the open video is at its end: the end card shows
+    std::string channel;    // whose videos `more` has; empty: no such list
+    UiList more, found;     // the end card's, and the search's
+    int started = 0;        // counts the videos opened: the search closes when one starts
+    std::string siteNote;   // instead of the line beside the sites' heading
     std::string linkProblem; // under the link box
     std::string addOn;       // the installed link add-on's versions; empty: none
     // a message with buttons over everything; none while cardHead is empty. An empty label: no such button
-    std::string cardHead, cardText, cardYes, cardNo;
+    std::string cardHead, cardText, cardYes, cardNo, cardMore;
+    std::string cardLink; // shown in a box over cardText
     float cardShare = -1; // done of a download, 0..1; below 0: no bar
     std::vector<std::string> qualities; // of a link; empty for a file
     int quality = -1;
@@ -99,6 +118,13 @@ struct UiCommand
         SetQuality, // number: index
         UpdateAddOn,
         RemoveAddOn,
+        CardMore,     // the third button: open in the browser
+        Search,       // text: the words
+        CancelSearch,
+        ListAgain,    // the end card's list failed: once more
+        PlayListed,   // number: row
+        PlayFound,    // number: row
+        OpenSite,     // number: text::Sites
         LinkEdited // the link box changed while a sentence about it shows
     };
     Type type;
@@ -132,7 +158,7 @@ class Ui
     void MouseLeave();
     void Key(int key, bool ctrl, bool shift);
     void Text(uint32_t codepoint);
-    bool Typing() const; // the link box has the focus (its caret blinks)
+    bool Typing() const; // a text box has the focus (its caret blinks)
 
     std::vector<UiCommand> TakeCommands();
     bool CursorHidden() const;

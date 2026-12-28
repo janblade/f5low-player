@@ -21,7 +21,8 @@ struct LinkBackend
     // key: 'c' and a channel's id, or 's' and words to search for
     std::vector<youtube::Found> (*list)(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel);
     std::string (*picture)(const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
-    void (*browser)(const std::string& pageLink); // opens it in the computer's own browser
+    void (*browser)(const std::string& address); // opens it in the computer's own browser
+    unsigned (*copies)(); // changes with every copy, without a look at what it is
     std::string (*clipboard)(); // UTF-8, as it is there: CleanText it
 };
 LinkBackend Backend();

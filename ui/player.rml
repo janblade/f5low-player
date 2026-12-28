@@ -25,6 +25,7 @@
                 <div id="herorow">
                     <button id="choose" data-cmd="open"/>
                     <div id="linkbox"><input type="text" id="linkfield" maxlength="20000"/><button id="linkplay" data-cmd="link"/></div>
+                    <button id="findbtn" data-cmd="find"><img src="icon:search" class="i18"/><span id="findbtnwords"/></button>
                 </div>
                 <p id="linkwhy"/>
                 <div id="addon">
@@ -35,12 +36,32 @@
             </div>
             <div id="art"><figure/></div>
         </div>
+        <div id="sitesline"><span id="siteshead"/><span id="siteshint"/></div>
+        <div id="sites"/>
         <h2 id="recenthead"/>
         <div id="norecent"/>
         <div id="recent"/>
     </div>
 
     <div id="middle" data-cmd="video">
+        <div id="end">
+            <div id="endleft">
+                <div id="endfin"/>
+                <div id="endtitle"/>
+                <div id="endchan"/>
+                <button id="again" data-cmd="play"><img src="icon:again" class="i22"/><span id="againwords"/></button>
+                <button id="endfind" class="line" data-cmd="find"><img src="icon:search" class="i18"/><span id="endfindwords"/></button>
+                <button id="endopen" class="line" data-cmd="open"/>
+                <div id="minihead"/>
+                <div id="minis"/>
+            </div>
+            <div id="endright">
+                <div id="morehead"/>
+                <div id="morenote" class="note"/>
+                <button id="moreagain" class="line" data-cmd="listagain"/>
+                <div id="more"/>
+            </div>
+        </div>
         <div id="panel">
             <h1 id="panelhead"/>
             <div id="rate"><span id="srcfps"/><img src="icon:arrow" class="arrow"/><span id="outfps"/><span id="unit"/></div>
@@ -109,12 +130,22 @@
         </div>
     </div>
 
+    <div id="findshade"/>
+    <div id="find">
+        <div id="findtop"><div id="findhead"/><button id="findclose" data-cmd="find"><img src="icon:close" class="win"/></button></div>
+        <div id="findbox"><input type="text" id="findfield" maxlength="100"/><button id="findgo" data-cmd="search"/></div>
+        <div id="findnote" class="note"/>
+        <button id="findcancel" class="line" data-cmd="cancelsearch"/>
+        <div id="found"/>
+    </div>
+
     <div id="shade">
         <div id="card">
             <h1 id="cardhead"/>
+            <div id="cardlink"/>
             <p id="cardtext"/>
             <div id="cardbar"><div id="cardfill" class="fill"/></div>
-            <div id="cardrow"><button id="cardyes" data-cmd="yes"/><button id="cardno" data-cmd="no"/></div>
+            <div id="cardrow"><button id="cardyes" data-cmd="yes"/><button id="cardmore" data-cmd="more"/><button id="cardno" data-cmd="no"/></div>
         </div>
     </div>
 

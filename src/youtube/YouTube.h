@@ -82,6 +82,7 @@ struct Found // one line of a list
     double duration = 0;              // seconds; 0: unknown
     bool live = false;
 };
+std::string SearchWords(const std::string& typed); // no control characters, at most 100 bytes
 constexpr int kListed = 20; // at most
 // A channel's newest videos (its id), or with an empty one what YouTube finds for the words. About 4 s. Throws as Resolve does.
 std::vector<Found> List(const std::filesystem::path& folder, const std::string& channel, const std::string& words, const std::atomic<bool>& cancel);

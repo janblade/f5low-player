@@ -412,7 +412,7 @@ std::string ErrorSentence(const std::string& stderrText, const std::string& serv
     if (Has(e, { "confirm your age", "age-restricted", "inappropriate for some users" }))
         return "This video is age-restricted, and the player does not sign in to " + service + ".";
     if (Has(e, { "not a bot" }))
-        return service + " wants a sign-in from this connection right now. Try again later.";
+        return service + " asked to confirm that you are not a bot. This often passes after a while. The browser may still play it.";
     if (Has(e, { "members-only", "join this channel" }))
         return "This video is for members of the channel only.";
     if (Has(e, { "in your country", "from your location", "geo restrict", "geo-restrict" }))

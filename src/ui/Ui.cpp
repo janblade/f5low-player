@@ -18,6 +18,12 @@ const double Speeds[] = { 0.5, 0.75, 1, 1.25, 1.5, 2 };
 
 std::string Escape(const std::string& s) { return Rml::StringUtilities::EncodeRml(s); }
 
+std::string With(std::string s, const char* mark, const std::string& words)
+{
+    if (const size_t at = s.find(mark); at != std::string::npos)
+        s.replace(at, strlen(mark), words);
+    return s;
+}
 std::string With(std::string s, const char* mark, int value)
 {
     const size_t at = s.find(mark);
@@ -110,10 +116,15 @@ struct Ui::Impl : Rml::EventListener
     UiState s;
     std::vector<UiCommand> commands;
     std::map<std::string, std::string> cache; // what an element was last given
-    std::vector<std::shared_ptr<const Image>> thumbnails;
-    std::vector<std::string> thumbnailNames;
-    unsigned nextThumbnail = 0;
+    std::map<std::shared_ptr<const Image>, std::string> pictures; // shown now: the renderer's names for them
+    unsigned nextPicture = 0;
 
+    bool find = false; // the search shows
+    int started = 0;
+    bool atEnd = false;
+    std::string beforeCard, beforeFind; // what had the focus
+    bool beforeKeys = false; // and whether the keyboard put it there
+    bool eaten = false;      // the key that opened the search types nothing into it
     bool panel = false, keyboard = false, activity = true, hidden = false, wasOpen = false;
     std::string menu; // "tracks", "speed", "quality" or none
     std::string drag; // the slider being dragged
@@ -291,6 +302,173 @@ struct Ui::Impl : Rml::EventListener
         Content("speedmenu", speeds);
     }
 
+    // The pictures of this state, each uploaded once while it is in one of the lists
+    void TakePictures()
+    {
+        std::set<std::shared_ptr<const Image>> now_;
+        for (const UiRecent& r : s.recent)
+            now_.insert(r.thumbnail);
+        for (const UiList* list : { &s.more, &s.found })
+            for (const UiRow& r : list->rows)
+                now_.insert(r.picture);
+        now_.erase(nullptr);
+        for (auto at = pictures.begin(); at != pictures.end();)
+        {
+            if (now_.contains(at->first))
+            {
+                ++at;
+                continue;
+            }
+            Rml::ReleaseTexture("thumb:" + at->second);
+            render->SetImage(at->second, nullptr);
+            at = pictures.erase(at);
+        }
+        for (const auto& picture : now_)
+            if (auto [at, added] = pictures.try_emplace(picture); added)
+                render->SetImage(at->second = std::to_string(nextPicture++), picture);
+    }
+
+    struct Line
+    {
+        const char* cmd;
+        std::string title, detail, length;
+        std::shared_ptr<const Image> picture;
+        float progress = -1;
+    };
+    // Pictures come in later one by one: they are set on their rows, which are not built anew under the user's hands
+    void Rows(const char* id, const char* kind, const std::vector<Line>& lines)
+    {
+        const std::string name = kind;
+        std::string rml;
+        for (size_t k = 0; k < lines.size(); ++k)
+        {
+            const Line& l = lines[k];
+            const std::string n = std::to_string(k);
+            rml += "<button class=\"" + name + "\" id=\"" + id + n + "\" data-cmd=\"" + l.cmd + "\" data-arg=\"" + n + "\"><span class=\"" + name + "pic\"><img id=\"" + id + "pic" + n +
+                   "\" class=\"none\" src=\"icon:play\"/>" + (l.length.empty() ? "" : "<span class=\"length\">" + Escape(l.length) + "</span>") +
+                   (l.progress < 0 ? "" : "<span class=\"progress\"><div style=\"width: " + Number(std::clamp(l.progress, 0.0f, 1.0f) * 100) + "%;\"/></span>") +
+                   "</span><span class=\"words\"><span class=\"name\">" + Escape(l.title) + "</span>" +
+                   (l.detail.empty() ? "" : "<span class=\"info\">" + Escape(l.detail) + "</span>") + "</span></button>";
+        }
+        const auto at = cache.find(id);
+        const bool rebuilt = at == cache.end() || at->second != rml;
+        Content(id, rml);
+        for (size_t k = 0; k < lines.size(); ++k)
+        {
+            const std::string picture = id + std::string("pic") + std::to_string(k);
+            if (rebuilt)
+                cache.erase(picture + " src");
+            if (lines[k].picture)
+            {
+                Attribute(picture.c_str(), "src", "thumb:" + pictures[lines[k].picture]);
+                El(picture)->SetClass("none", false);
+            }
+        }
+    }
+    static std::vector<Line> Lines(const UiList& list, const char* cmd)
+    {
+        std::vector<Line> lines;
+        for (const UiRow& r : list.rows)
+            lines.push_back({ cmd, r.title, r.detail, r.length, r.picture });
+        return lines;
+    }
+
+    void FillEnd()
+    {
+        document->SetClass("ended", s.ended);
+        Show("end", s.ended, "flex");
+        if (!s.ended)
+            return;
+        const bool channel = !s.channel.empty();
+        Words("endfin", text::Finished);
+        Words("endtitle", s.title);
+        Show("endchan", channel);
+        Words("endchan", s.channel);
+        Words("againwords", text::PlayAgain);
+        Words("endfindwords", text::SearchYouTube);
+        Attribute("endfind", "data-tip", text::FindTip);
+        Show("endopen", !channel);
+        Words("endopen", text::ChooseFile);
+        std::vector<Line> recent;
+        for (const UiRecent& r : s.recent)
+            recent.push_back({ "recent", r.title, r.detail, "", r.thumbnail, r.progress });
+        std::vector<Line> few(recent.begin(), recent.begin() + (std::min<size_t>)(recent.size(), document->IsClassSet("short") ? 0 : document->IsClassSet("compact") ? 2 : 3));
+        Show("minihead", channel && !few.empty());
+        Words("minihead", text::RecentHead);
+        Rows("minis", "mini", channel ? few : std::vector<Line>());
+        Words("morehead", channel ? With(text::MoreFrom, "{channel}", s.channel) : text::RecentHead);
+        const std::string note = !channel ? (recent.empty() ? text::NoRecent : "")
+                                 : s.more.loading           ? text::Loading
+                                 : !s.more.error.empty()    ? std::string(text::ListFailed) + " " + s.more.error
+                                 : s.more.rows.empty()      ? text::ListNone
+                                                            : "";
+        Show("morenote", !note.empty());
+        Words("morenote", note);
+        Show("moreagain", channel && !s.more.error.empty());
+        Words("moreagain", text::TryAgain);
+        Rows("more", "row", channel ? Lines(s.more, "listed") : recent);
+    }
+
+    std::string Sought() const { return static_cast<Rml::ElementFormControl*>(El("findfield"))->GetValue(); }
+
+    void FillFind()
+    {
+        Show("find", find, "flex");
+        Show("findshade", find && !s.open);
+        document->SetClass("covered", find && !s.open);
+        Style("findfield", "tab-index", Card() ? "none" : "auto");
+        if (!find)
+            return;
+        Style("find", "bottom", s.open ? Number(El("foot")->GetBox().GetSize(Rml::BoxArea::Border).y) + "px" : "0px");
+        Words("findhead", text::SearchYouTube);
+        Attribute("findclose", "data-tip", text::Close);
+        Attribute("findfield", "placeholder", text::FindHint);
+        Words("findgo", text::FindGo);
+        El("findgo")->SetClass("on", Sought().find_first_not_of(' ') != std::string::npos);
+        Show("findnote", true);
+        Words("findnote", s.found.loading           ? std::string(text::FindWait)
+                          : !s.found.error.empty()  ? std::string(text::FindFailed) + " " + s.found.error
+                          : !s.found.done           ? std::string(text::FindStart)
+                          : s.found.rows.empty()    ? std::string(text::FindNone)
+                                                    : With(text::FindCount, "{n}", static_cast<int>(s.found.rows.size())));
+        Show("findcancel", s.found.loading || !s.found.error.empty());
+        Words("findcancel", s.found.loading ? text::Cancel : text::TryAgain);
+        Rows("found", "row", Lines(s.found, "found"));
+    }
+
+    void OpenFind(bool on)
+    {
+        if (find == on)
+            return;
+        const Rml::Element* focus = context->GetFocusElement();
+        if (on)
+            beforeFind = focus ? focus->GetId() : "", panel = false, menu.clear();
+        find = on;
+        FillFind();
+        context->Update();
+        if (on)
+            El("findfield")->Focus(keyboard);
+        else if (Rml::Element* back = keyboard && !beforeFind.empty() ? El(beforeFind) : nullptr; back && back->IsVisible(true))
+            back->Focus(true);
+        else
+            Unfocus();
+    }
+
+    void SubmitSearch()
+    {
+        if (Sought().find_first_not_of(' ') != std::string::npos)
+            Emit(UiCommand::Search, 0, Sought());
+    }
+
+    // The list a focused element is in, for the arrow keys: they stay in it
+    const char* Column(const Rml::Element* e) const
+    {
+        for (const char* id : { "endleft", "endright", "found" })
+            if (Within(e, id))
+                return id;
+        return nullptr;
+    }
+
     void FillHome()
     {
         Words("openhead", text::OpenHead);
@@ -308,29 +486,21 @@ struct Ui::Impl : Rml::EventListener
         Words("recenthead", text::RecentHead);
         Words("norecent", text::NoRecent);
         Show("norecent", s.recent.empty());
-        std::vector<std::shared_ptr<const Image>> pictures;
-        for (const UiRecent& r : s.recent)
-            pictures.push_back(r.thumbnail);
-        if (pictures != thumbnails)
-        {
-            for (const std::string& name : thumbnailNames)
-            {
-                Rml::ReleaseTexture("thumb:" + name);
-                render->SetImage(name, nullptr);
-            }
-            thumbnails = pictures;
-            thumbnailNames.clear();
-            for (const auto& picture : pictures)
-            {
-                thumbnailNames.push_back(std::to_string(nextThumbnail++));
-                render->SetImage(thumbnailNames.back(), picture);
-            }
-        }
+        Words("siteshead", text::SitesHead);
+        Words("siteshint", s.siteNote.empty() ? text::SitesHint : s.siteNote);
+        std::string sites;
+        for (size_t k = 0; k < std::size(text::Sites); ++k)
+            sites += "<button class=\"site\" id=\"site" + std::to_string(k) + "\" data-cmd=\"site\" data-arg=\"" + std::to_string(k) + "\" data-tip=\"" +
+                     With(text::SiteTip, "{address}", text::Sites[k].shown) + "\"><span><span class=\"name\">" + text::Sites[k].name + "</span><span class=\"info\">" +
+                     text::Sites[k].shown + "</span></span><img src=\"icon:out\"/></button>";
+        Content("sites", sites);
+        Words("findbtnwords", text::SearchYouTube);
+        Attribute("findbtn", "data-tip", text::FindTip);
         std::string cards;
         for (size_t k = 0; k < s.recent.size(); ++k)
         {
             const UiRecent& r = s.recent[k];
-            const std::string picture = r.thumbnail ? "<img src=\"thumb:" + thumbnailNames[k] + "\"/>" : "<img src=\"icon:play\" class=\"none\"/>";
+            const std::string picture = r.thumbnail ? "<img src=\"thumb:" + pictures[r.thumbnail] + "\"/>" : "<img src=\"icon:play\" class=\"none\"/>";
             cards += "<button class=\"card\" id=\"rec" + std::to_string(k) + "\" data-cmd=\"recent\" data-arg=\"" + std::to_string(k) +
                      "\"><div><span class=\"picture\">" + picture + "</span><span class=\"progress\"><div style=\"width: " +
                      Number(std::clamp(r.progress, 0.0f, 1.0f) * 100) + "%;\"/></span><span class=\"name\">" + Escape(r.title) +
@@ -341,7 +511,8 @@ struct Ui::Impl : Rml::EventListener
 
     Rml::ElementFormControl* Field() const { return static_cast<Rml::ElementFormControl*>(El("linkfield")); }
     std::string Link() const { return Field()->GetValue(); }
-    bool Typing() const { return context->GetFocusElement() == El("linkfield"); }
+    bool Seeking() const { return context->GetFocusElement() == El("findfield"); }
+    bool Typing() const { return Seeking() || context->GetFocusElement() == El("linkfield"); }
     bool Card() const { return !s.cardHead.empty(); }
 
     void FillCard()
@@ -349,7 +520,11 @@ struct Ui::Impl : Rml::EventListener
         document->SetClass("asking", Card()); // not "card": that is a recent entry's class
         Show("shade", Card(), "flex");
         // RmlUi gives a text box its tab-index on the element itself, which no style sheet rule overrides
-        Style("linkfield", "tab-index", Card() ? "none" : "auto");
+        Style("linkfield", "tab-index", Card() || find ? "none" : "auto");
+        Show("cardlink", !s.cardLink.empty());
+        Words("cardlink", s.cardLink);
+        Show("cardmore", !s.cardMore.empty());
+        Words("cardmore", s.cardMore);
         Words("cardhead", s.cardHead);
         Words("cardtext", s.cardText);
         Show("cardbar", s.cardShare >= 0);
@@ -382,8 +557,16 @@ struct Ui::Impl : Rml::EventListener
         const bool changed = Changed("cardkind", s.cardHead + '\n' + s.cardYes);
         const Rml::Element* focus = context->GetFocusElement();
         const bool inCard = Within(focus, "shade");
+        const bool leaves = changed && !Card(), keys = keyboard;
+        if (Card() && focus && !inCard && focus != document)
+            beforeCard = focus->GetId(), beforeKeys = keyboard;
         if (switched || (changed && (Card() || inCard)) || (Card() && focus != document && !inCard))
             Unfocus();
+        if (find && (switched || s.started != started) && Within(context->GetFocusElement(), "find"))
+            Unfocus();
+        if (switched || s.started != started)
+            find = false, started = s.started, beforeCard.clear();
+        TakePictures();
         if (Card())
             menu.clear(), panel = false;
 
@@ -400,6 +583,25 @@ struct Ui::Impl : Rml::EventListener
 
         if (!s.open)
             FillHome();
+        FillEnd();
+        FillFind();
+        if (atEnd != s.ended)
+        {
+            atEnd = s.ended;
+            const bool within = Within(context->GetFocusElement(), "end");
+            context->Update();
+            if (atEnd && !Card() && !find)
+                El("again")->Focus(keyboard);
+            else if (!atEnd && within)
+                Unfocus();
+        }
+        if (leaves && !beforeCard.empty())
+        {
+            context->Update();
+            if (Rml::Element* back = El(beforeCard); back && back->IsVisible(true))
+                back->Focus(keyboard = keys || beforeKeys);
+            beforeCard.clear();
+        }
         const bool hours = s.duration >= 3600;
         document->SetClass("live", s.live);
         Words("now", s.live ? text::Live : Clock(s.position, hours));
@@ -411,8 +613,8 @@ struct Ui::Impl : Rml::EventListener
         Words("detail", s.detail);
         Attribute("back10", "data-tip", text::Back10);
         Attribute("fwd30", "data-tip", text::Forward30);
-        Attribute("playimg", "src", s.paused ? "icon:play" : "icon:pause");
-        Attribute("playbtn", "data-tip", s.paused ? text::Play : text::Pause);
+        Attribute("playimg", "src", s.ended ? "icon:again" : s.paused ? "icon:play" : "icon:pause");
+        Attribute("playbtn", "data-tip", s.ended ? text::PlayAgainTip : s.paused ? text::Play : text::Pause);
         Words("fpsbtn", std::to_string(OutputFps()) + " " + text::Fps);
         El("fpsbtn")->SetClass("on", panel);
         Attribute("fpsbtn", "data-tip", text::Smoothness);
@@ -443,7 +645,7 @@ struct Ui::Impl : Rml::EventListener
         Words("toast", toast);
 
         const bool overControls = Within(context->GetHoverElement(), "head") || Within(context->GetHoverElement(), "foot") ||
-                                  Within(context->GetHoverElement(), "panel");
+                                  Within(context->GetHoverElement(), "panel") || find;
         hidden = s.open && !s.paused && !s.buffering && !Card() && s.error.empty() && s.notice.empty() && !panel && menu.empty() && drag.empty() &&
                  !(keyboard && focused) && !overControls &&
                  now - lastActivity > HideAfter;
@@ -573,6 +775,7 @@ struct Ui::Impl : Rml::EventListener
         else if (cmd == "panel")
         {
             panel = !panel;
+            find = false;
             menu.clear();
         }
         else if (cmd == "tracks" || cmd == "speed" || cmd == "quality")
@@ -588,6 +791,27 @@ struct Ui::Impl : Rml::EventListener
         }
         else if (cmd == "link")
             SubmitLink();
+        else if (cmd == "find")
+            OpenFind(!find);
+        else if (cmd == "search")
+            SubmitSearch();
+        else if (cmd == "cancelsearch")
+        {
+            if (s.found.loading)
+                Emit(UiCommand::CancelSearch);
+            else
+                SubmitSearch();
+        }
+        else if (cmd == "listagain")
+            Emit(UiCommand::ListAgain);
+        else if (cmd == "listed" && k < static_cast<int>(s.more.rows.size()))
+            Emit(UiCommand::PlayListed, k);
+        else if (cmd == "found" && k < static_cast<int>(s.found.rows.size()))
+            Emit(UiCommand::PlayFound, k);
+        else if (cmd == "site" && k < static_cast<int>(std::size(text::Sites)))
+            Emit(UiCommand::OpenSite, k);
+        else if (cmd == "more")
+            Emit(UiCommand::CardMore);
         else if (cmd == "yes")
             Emit(UiCommand::CardYes);
         else if (cmd == "no")
@@ -719,6 +943,7 @@ struct Ui::Impl : Rml::EventListener
     void Key(int key, bool ctrl, bool shift)
     {
         activity = true;
+        eaten = false;
         if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU)
             return;
         if (hidden) // any key brings the controls back, so that Tab can reach them
@@ -737,7 +962,9 @@ struct Ui::Impl : Rml::EventListener
             if (key == VK_ESCAPE)
                 Unfocus();
             else if (key == VK_RETURN)
-                SubmitLink();
+                Seeking() ? SubmitSearch() : SubmitLink();
+            else if (key == VK_DOWN && Seeking() && !s.found.rows.empty())
+                keyboard = true, El("found0")->Focus(true);
             else
                 Edit(key, ctrl, shift);
             return;
@@ -751,19 +978,20 @@ struct Ui::Impl : Rml::EventListener
         {
             if (!menu.empty())
                 OpenMenu(menu);
+            else if (find)
+                OpenFind(false);
             else if (panel)
             {
                 panel = false;
                 if (keyboard)
                     El("fpsbtn")->Focus(true);
             }
+            else if (s.ended)
+                Emit(UiCommand::GoHome);
             else if (s.fullscreen)
                 Emit(UiCommand::SetFullscreen, 0);
-            else if (Rml::Element* focus = context->GetFocusElement(); focus && focus != document)
-            {
-                focus->Blur();
-                keyboard = false;
-            }
+            else
+                Unfocus();
             return;
         }
         Rml::Element* focus = keyboard ? context->GetFocusElement() : nullptr;
@@ -787,6 +1015,28 @@ struct Ui::Impl : Rml::EventListener
             MoveFocus(key == VK_UP);
             return;
         }
+        if (s.ended && !Card() && !find && !focus && (key == VK_UP || key == VK_DOWN || key == VK_RETURN))
+        {
+            keyboard = true;
+            El("again")->Focus(true);
+            if (key == VK_RETURN)
+                Press("play", 0);
+            return;
+        }
+        if (const char* column = arrow && !Card() ? Column(focus) : nullptr)
+        {
+            if (key == VK_UP || key == VK_DOWN)
+            {
+                MoveFocus(key == VK_UP);
+                if (!Within(context->GetFocusElement(), column))
+                    El(id)->Focus(true);
+            }
+            else if (key == VK_RIGHT && std::string(column) == "endleft" && El("more0"))
+                El("more0")->Focus(true);
+            else if (key == VK_LEFT && std::string(column) == "endright")
+                El("again")->Focus(true);
+            return;
+        }
         if ((key == VK_RETURN || key == VK_SPACE) && focus && focus != document && !focus->IsClassSet("slider"))
         {
             context->ProcessKeyDown(KeyId(key), 0);
@@ -798,6 +1048,8 @@ struct Ui::Impl : Rml::EventListener
             return;
         if (key == 'O')
             Press("open", 0);
+        if (key == 'Y' && !Card())
+            Press("find", 0), eaten = true;
         if (!s.open || (Card() && key != VK_BACK))
             return;
         switch (key)
@@ -912,6 +1164,11 @@ void Ui::Update(const UiState& state, double seconds)
     for (const std::string* text : { &state.title, &state.detail, &state.error, &state.notice, &state.cardText })
         i.Fonts(*text);
     i.Fonts(i.Link());
+    i.Fonts(i.Sought());
+    i.Fonts(state.channel);
+    for (const UiList* list : { &state.more, &state.found })
+        for (const UiRow& r : list->rows)
+            i.Fonts(r.title), i.Fonts(r.detail);
     for (const auto* list : { &state.audioTracks, &state.subtitleTracks })
         for (const std::string& text : *list)
             i.Fonts(text);
@@ -974,7 +1231,7 @@ void Ui::MouseWheel(float notches)
     Impl& i = *_impl;
     i.activity = true;
     const Rml::Element* hover = i.context->GetHoverElement();
-    if (!i.s.open || Impl::Within(hover, "panel") || Impl::Within(hover, "tracksmenu") || Impl::Within(hover, "speedmenu"))
+    if (!i.s.open || Impl::Within(hover, "panel") || Impl::Within(hover, "tracksmenu") || Impl::Within(hover, "speedmenu") || Impl::Within(hover, "find") || Impl::Within(hover, "end"))
         i.context->ProcessMouseWheel(Rml::Vector2f(0, -notches), 0);
     else
         i.Volume(i.s.volume + 0.05 * notches);
@@ -992,6 +1249,8 @@ bool Ui::Typing() const { return _impl->Typing(); }
 
 void Ui::Text(uint32_t codepoint)
 {
+    if (std::exchange(_impl->eaten, false))
+        return;
     if (codepoint < 32 || (codepoint >= 127 && codepoint < 160) || (codepoint >= 0xD800 && codepoint < 0xE000) || !_impl->Typing())
         return;
     _impl->activity = true;

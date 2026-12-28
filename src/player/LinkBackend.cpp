@@ -29,15 +29,18 @@ std::vector<youtube::Found> List(const std::filesystem::path& folder, const std:
     return key.starts_with('c') ? youtube::List(folder, what, "", cancel) : youtube::List(folder, "", what, cancel);
 }
 
-void Browser(const std::string& pageLink)
+unsigned CopyCount() { return GetClipboardSequenceNumber(); }
+
+void Browser(const std::string& address)
 {
-    if (youtube::PageLink(pageLink) == pageLink) // an https page and nothing else: ShellExecute would also start programs
-        ShellExecuteW(nullptr, L"open", Wide(pageLink).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    // ShellExecute would also start programs: an https address and nothing else
+    if (address.starts_with("https://") && std::all_of(address.begin(), address.end(), [](unsigned char c) { return c > 32 && c < 127 && c != '"'; }))
+        ShellExecuteW(nullptr, L"open", Wide(address).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 } // namespace
 
 LinkBackend Backend()
 {
-    return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, List, youtube::FetchPicture, Browser, Clipboard };
+    return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, List, youtube::FetchPicture, Browser, CopyCount, Clipboard };
 }
 } // namespace player

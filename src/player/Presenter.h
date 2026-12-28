@@ -2,6 +2,7 @@
 // The presenter's thread: the swap chain, one picture per vblank, and everything that must not be shared between
 // threads (the Player, the Ui). The window thread talks to it through Post.
 #include "Links.h"
+#include "Pictures.h"
 #include "Logic.h"
 #include "SubtitleFeed.h"
 #include "Video.h"
@@ -24,6 +25,7 @@ enum : UINT
     WM_PLAYER_CURSOR,     // wParam: hidden
     WM_PLAYER_KEEP_AWAKE, // wParam: on
     WM_PLAYER_TITLE,      // lParam: new std::wstring
+    WM_PLAYER_BROWSER,    // lParam: new std::string, an https address
     WM_PLAYER_FATAL,      // lParam: new std::wstring
     // test switch only (--test-window): posted by the test script
     WM_TEST_DPI = WM_APP + 100, // wParam: DPI
@@ -106,9 +108,30 @@ class Presenter
         Ask,     // may the add-on be downloaded?
         Install, // for the link _link, or an update if that is empty
         Resolve,
-        Failed
+        Failed,
+        Offer // the link copied in the browser
     };
     void OpenLink(const std::string& pageLink);
+    void Follow(const std::string& pageLink); // the open video stays until this one can start
+    const std::string& Asked() const { return _next.empty() ? _link : _next; } // the link the message is about
+    // Lists of videos (youtube::List): the ended video's channel, and a search
+    struct Lookup
+    {
+        std::unique_ptr<player::Links> links;
+        std::string key; // LinkBackend::list; empty: nothing asked
+        bool loading = false;
+        std::string error;
+        std::vector<youtube::Found> found;
+    };
+    bool Refused() const { return _step == LinkStep::Failed && !_over && !_installFailed && !Asked().empty() && !youtube::DirectFile(Asked()); }
+    void Look(Lookup& lookup, const std::string& key);
+    bool LookupNews(Lookup& lookup);
+    void Lists();
+    void Search(const std::string& typed);
+    void OpenSite(int site);
+    void OfferCopied();
+    UiList Show(const Lookup& lookup) const;
+    bool AtEnd() const { return !_file.empty() && !Live() && _status.state == PlayerStatus::Ended; }
     std::string LinkName() const;
     void Install();
     void Resolve();
@@ -171,6 +194,16 @@ class Presenter
     youtube::Decodes _decodes;
     LinkStep _step = LinkStep::None;
     bool _installFailed = false; // what "Try again" does
+    int _site = -1;              // opened in the browser; until the window comes back to the front
+    unsigned _copies = 0;        // LinkBackend::copies then
+    std::string _offered, _siteNote;
+    int _videos = 0;             // opened in this run
+    std::string _wantedWords; // of a search that waits for the add-on
+    std::string _next; // Follow's link until it plays; empty: none
+    bool _forSearch = false; // the add-on is wanted for a search
+    Lookup _channel, _search;
+    std::map<std::string, std::pair<double, std::vector<youtube::Found>>> _listed; // by key: when, and what came
+    std::unique_ptr<player::Pictures> _pictures;
     std::string _link, _linkError, _linkProblem, _addOn, _what;
     bool _over = false; // Failed: a live stream has ended
     double _pausedAt = 0; // a live stream; 0: not paused

@@ -457,7 +457,7 @@ void Parse()
     };
     says("ERROR: [youtube] x: Private video. Sign in if you've been granted access", "private");
     says("ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate", "age-restricted");
-    says("ERROR: [youtube] x: Sign in to confirm you're not a bot", "sign-in from this connection");
+    says("ERROR: [youtube] x: Sign in to confirm you're not a bot", "asked to confirm that you are not a bot");
     says("ERROR: [youtube] x: Video unavailable. The uploader has not made this video available in your country", "country");
     says("ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader", "removed");
     says("ERROR: [youtube] x: This video is not available", "removed");

@@ -342,7 +342,7 @@ std::optional<Links::News> Wait(Links& links)
 
 void Worker()
 {
-    const LinkBackend backend { nullptr, nullptr, Deaf, SlowResolve, nullptr, nullptr, nullptr, nullptr };
+    const LinkBackend backend { nullptr, nullptr, Deaf, SlowResolve, nullptr, nullptr, nullptr, nullptr, nullptr };
     {
         Links links(backend, L"x");
         links.Start(Links::Job::Resolve, "first");

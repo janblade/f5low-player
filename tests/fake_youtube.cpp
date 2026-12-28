@@ -1,8 +1,9 @@
 // The fake player's add-on and resolver (src/player/Links.h): no internet, no programs. tests/player_links.py steers it
 // with files beside the add-on folder, that is in the test's data folder:
 //   fail-install   the next download fails (the file is taken away)      slow-install   a download takes a minute
+//   lists.txt, browser.txt   written: the lists asked for, the addresses opened in the browser      picture.jpg  the rows' picture
 //   clipboard.txt  what Ctrl+V pastes                                    calls.txt      written: one line a resolve
-// The video's id says the rest: slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
+// The video's id says the rest: short.. is 3 s long, shortnolist.. has a channel without a list; slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
 // twice.. every time; gone.. is refused at every open; live.. is a live stream, liveend.. one that ends after 4 s; host.. has a title made of markup.
 // A link to a file with "page" in it turns out to be a page: it needs the add-on.
 #include "player/Links.h"
@@ -82,8 +83,9 @@ youtube::Video Resolve(const fs::path& folder, const std::string& link, const yo
                                        : "Fake film " + id;
     v.live = live;
     if (youtube::SiteOf(link) == youtube::Site::YouTube && !live)
-        v.channel = "Fake channel", v.channelId = id.rfind("nolist", 0) == 0 ? "UCnolistaaaaaaaaaaaaaaaa" : "UCaaaaaaaaaaaaaaaaaaaaaa";
-    v.duration = live ? 0 : 600;
+        v.channel = "Fake channel", v.channelId = id.find("nolist") != std::string::npos ? "UCnolistaaaaaaaaaaaaaaaa" : "UCaaaaaaaaaaaaaaaaaaaaaa";
+    const int length = id.rfind("short", 0) == 0 ? 3 : 600;
+    v.duration = live ? 0 : length;
     const std::string lost = (id.rfind("once", 0) == 0 && call == 1) || id.rfind("twice", 0) == 0 || ends ? ",lost=4,leak=1" : "";
     const std::string refused = id.rfind("gone", 0) == 0 ? ",atopen=1" : "";
     for (const auto& [width, height, fps] : { std::tuple { 3840, 2160, 30 }, { 2560, 1440, 60 }, { 1920, 1080, 30 }, { 1280, 720, 30 } })
@@ -91,7 +93,7 @@ youtube::Video Resolve(const fs::path& folder, const std::string& link, const yo
         youtube::Quality q;
         q.width = width, q.height = height, q.fps = fps, q.codec = "AV1";
         const std::string address = "https://rr1---sn-fake.googlevideo.com/videoplayback?sig=SECRET&fake:fps=" + std::to_string(fps) +
-                                    ",size=" + std::to_string(width) + "x" + std::to_string(height) + ",dur=600" + lost + refused;
+                                    ",size=" + std::to_string(width) + "x" + std::to_string(height) + ",dur=" + std::to_string(length) + lost + refused;
         q.source = { address, address + "&sound", "fake agent", true, v.duration };
         if (live)
             q.source.sound.clear(), q.source.playlist = q.source.live = true;
@@ -126,6 +128,12 @@ std::string Picture(const std::string&, const std::atomic<bool>&)
 
 void Browser(const std::string& link) { std::ofstream(data / L"browser.txt", std::ios::app) << link << '\n'; } // never the user's own
 
+unsigned Copies()
+{
+    std::error_code none;
+    return fs::exists(data / L"clipboard.txt") ? static_cast<unsigned>(fs::last_write_time(data / L"clipboard.txt", none).time_since_epoch().count() >> 10) : 0;
+}
+
 std::string Clipboard()
 {
     std::ifstream in(data / L"clipboard.txt", std::ios::binary);
@@ -133,4 +141,4 @@ std::string Clipboard()
 }
 } // namespace
 
-player::LinkBackend player::Backend() { return { State, Install, Remove, Resolve, List, Picture, Browser, Clipboard }; }
+player::LinkBackend player::Backend() { return { State, Install, Remove, Resolve, List, Picture, Browser, Copies, Clipboard }; }

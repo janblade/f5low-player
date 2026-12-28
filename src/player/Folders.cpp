@@ -20,6 +20,31 @@ bool IsVideo(std::wstring_view name)
     return std::any_of(std::begin(kEnds), std::end(kEnds), [&](const wchar_t* e) { return CompareStringOrdinal(end.data(), static_cast<int>(end.size()), e, -1, TRUE) == CSTR_EQUAL; });
 }
 
+std::string PlainName(std::string_view name)
+{
+    std::string out;
+    for (size_t k = 0; k < name.size(); ++k)
+    {
+        const auto byte = [&](size_t at) { return at < name.size() ? static_cast<unsigned char>(name[at]) : static_cast<unsigned char>(0); };
+        const unsigned char c = byte(k), b = byte(k + 1), a = byte(k + 2);
+        if (c < 32 || c == 127)
+            continue;
+        if (c == 0xC2 && b >= 0x80 && b < 0xA0) // more control characters
+        {
+            ++k;
+            continue;
+        }
+        // U+200B-F, U+202A-E, U+2066-9 and U+FEFF: no width, or they turn the writing around
+        if ((c == 0xE2 && b == 0x80 && ((a >= 0x8B && a <= 0x8F) || (a >= 0xAA && a <= 0xAE))) || (c == 0xE2 && b == 0x81 && a >= 0xA6 && a <= 0xA9) || (c == 0xEF && b == 0xBB && a == 0xBF))
+        {
+            k += 2;
+            continue;
+        }
+        out += static_cast<char>(c);
+    }
+    return out;
+}
+
 FolderVideos VideosIn(const std::wstring& folder, size_t limit)
 {
     FolderVideos out;

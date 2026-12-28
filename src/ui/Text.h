@@ -78,8 +78,33 @@ inline constexpr const char* Sharpened = ": sharpened";
 inline constexpr const char* NotSharpened = ": not sharpened";
 inline constexpr const char* SharpenFailed = "OptiSharpen could not start. The next start of the player tries again.";
 
-inline constexpr const char* OpenHead = "Open a video";
-inline constexpr const char* OpenHint = "Drop a file anywhere in this window, or choose one.";
+// Home: the sources by player::Source, and what they show
+inline constexpr const char* SourceNames[] = { "Local", "YouTube", "Twitch", "Crunchyroll" };
+inline constexpr const char* SourceTip = "{name} (Ctrl+{n})";
+inline constexpr const char* TabNames[] = { "Recents", "Browse" };
+inline constexpr const char* TabTip = "{name} (Ctrl+Tab)";
+inline constexpr const char* RemoveRecent = "Remove";
+inline constexpr const char* RemoveTip = "Remove from this list (Delete)";
+inline constexpr const char* ClearList = "Clear this list";
+inline constexpr const char* ClearHead = "Clear this list?";
+inline constexpr const char* ClearText = "The videos themselves are not deleted.";
+inline constexpr const char* Clear = "Clear";
+inline constexpr const char* NoRecentOf[] = { "Files you open appear here. Open one in Browse.",
+                                              "YouTube videos you play appear here. Find one in Browse.",
+                                              "Twitch videos and channels you play appear here. Find one in Browse.", "" };
+inline constexpr const char* OpenFile = "Open a file...";
+inline constexpr const char* OpenFileTip = "Open a file (O)";
+inline constexpr const char* DropHint = "or drop a video anywhere on this window";
+inline constexpr const char* FoldersHead = "Folders you opened videos from";
+inline constexpr const char* FoldersNone = "Folders you open videos from appear here.";
+inline constexpr const char* FolderTip = "Show its videos";
+inline constexpr const char* BackToFolders = "Back to the folders";
+inline constexpr const char* BackTip = "{name} (Escape)";
+inline constexpr const char* FolderEmpty = "This folder has no videos the player knows.";
+inline constexpr const char* FolderGone = "This folder cannot be read. It may have been moved or its drive is not connected.";
+inline constexpr const char* FolderFirst = "The first {n} of {all} videos";
+inline constexpr const char* LinkHead = "Play a link";
+inline constexpr const char* LinkNote = "A link to a video on any site. YouTube and Twitch links work here too.";
 inline constexpr const char* ChooseFile = "Choose file";
 inline constexpr const char* LinkHint = "Paste a link to a video";
 inline constexpr const char* PlayLink = "Play";
@@ -87,6 +112,8 @@ inline constexpr const char* NotALink = "That is not a link to a video. Copy the
 inline constexpr const char* Quality = "Quality";
 inline constexpr const char* OnlyQuality = "Original"; // a link that does not say its height
 inline constexpr const char* AddOnLine = "Link add-on: yt-dlp {y}, Deno {d}";
+inline constexpr const char* AddOnNone = "Link add-on: not on this PC yet";
+inline constexpr const char* AddOnGet = "Download the add-on";
 inline constexpr const char* AddOnUpdate = "Update";
 inline constexpr const char* AddOnRemove = "Remove";
 inline constexpr const char* AskHead = "Play videos from links?";
@@ -110,14 +137,17 @@ inline constexpr const char* TryAgain = "Try again";
 inline constexpr const char* Live = "LIVE";
 inline constexpr const char* LiveRecent = "Live";
 inline constexpr const char* LiveOver = "The live stream has ended";
-inline constexpr const char* RecentHead = "Continue watching";
-inline constexpr const char* NoRecent = "Files you open appear here.";
+inline constexpr const char* EndRecents = "{source} recents";
+inline constexpr const char* NoRecent = "Files you open appear here."; // on the end card
 
 inline constexpr const char* FindTip = "Search YouTube or Twitch in the player (Y)";
 inline constexpr const char* SearchVideos = "Search videos";
 inline constexpr const char* TabYouTube = "YouTube";
 inline constexpr const char* TabTwitch = "Twitch";
 inline constexpr const char* FindHint = "Words to search for";
+inline constexpr const char* YouTubeHint = "Words to search for, or a link";
+inline constexpr const char* YouTubeStart = "Type words and press Enter, or paste a link to play it. Nothing is asked of YouTube until you do. Your searches are not kept.";
+inline constexpr const char* OpenYouTube = "Open youtube.com in your browser";
 inline constexpr const char* FindGo = "Search";
 inline constexpr const char* FindStart = "Type words and press Enter. The results open here, in the player.";
 inline constexpr const char* FindWait = "Searching YouTube...";
@@ -147,8 +177,8 @@ inline constexpr Site Sites[] = { { "YouTube", "youtube.com", "https://www.youtu
                                   { "Twitch", "twitch.tv", "https://www.twitch.tv/" },
                                   { "Dailymotion", "dailymotion.com", "https://www.dailymotion.com/" },
                                   { "TED", "ted.com", "https://www.ted.com/talks" } };
-inline constexpr const char* SitesHead = "Open in your browser";
-inline constexpr const char* SitesHint = "Copy a video's link there and come back. The player asks before it plays.";
+inline constexpr const char* OtherSites = "Other sites";
+inline constexpr const char* OtherSitesHint = "They open in your browser. Copy a video's link there and come back. The player asks before it plays.";
 inline constexpr const char* SiteTip = "Opens {address} in your browser";
 inline constexpr const char* SiteOpened = "Opened {address} in your browser. Copy a video's link and come back.";
 inline constexpr const char* OfferHead = "Play the link you copied?";
@@ -160,8 +190,14 @@ inline constexpr const char* AcctOffer = "Connect Twitch to search it here and t
 inline constexpr const char* ConnectTwitch = "Connect Twitch...";
 inline constexpr const char* ConnectedAs = "Connected to Twitch as {name}";
 inline constexpr const char* SignOut = "Sign out";
+inline constexpr const char* TwitchPane = "Connect Twitch to search it here and to see which channels you follow are live. Optional. No password is typed in the player. It does not unlock subscriber-only videos.";
+inline constexpr const char* TwitchBlocked = "Twitch cannot be searched in this build of the player. Twitch links still play: paste one under Local.";
+inline constexpr const char* CrunchyBlockedHead = "Crunchyroll cannot be used on this PC";
+inline constexpr const char* CrunchyBlockedBuild = "This build of the player is not registered with Crunchyroll. Local files, YouTube and Twitch still work.";
 inline constexpr const char* LiveWait = "Asking Twitch...";
 inline constexpr const char* LiveFirst = "The first {n} that are live.";
+inline constexpr const char* LiveHead = "Live now";
+inline constexpr const char* LiveHint = "Channels you follow. The first {n} that are live.";
 inline constexpr const char* LiveNone = "None of them is live right now.";
 // Its search. Twitch has none in the titles of videos: nothing here may promise one
 inline constexpr const char* TwitchHint = "A channel or a game";
@@ -186,7 +222,7 @@ inline constexpr const char* Copied = "Copied";
 inline constexpr const char* SignStep3 = "Twitch shows what the player asks for. Say yes there.";
 inline constexpr const char* SignFact1 = "No password here. You type it only on twitch.tv. The player never sees it.";
 inline constexpr const char* SignFact2 = "Twitch tells the player your account's name and the channels you follow, and sees what you search for and open here. The player cannot chat, post, buy or change anything.";
-inline constexpr const char* SignFact3 = "Sign out any time in Search, under Twitch. That deletes the player's key from this PC.";
+inline constexpr const char* SignFact3 = "Sign out any time on Home, under Twitch. That deletes the player's key from this PC.";
 inline constexpr const char* SignWaiting = "Waiting for Twitch... The code works for {n} more min.";
 inline constexpr const char* SignNewCode = "Get a new code";
 

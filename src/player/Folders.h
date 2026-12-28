@@ -11,6 +11,9 @@ namespace player
 // By the name's end, as in the Open dialog.
 bool IsVideo(std::wstring_view name);
 
+// A name from the disk (UTF-8) as the window shows it: without what cannot be seen and could pass it off as another.
+std::string PlainName(std::string_view name);
+
 struct FolderVideos
 {
     bool read = false;               // not: the folder is gone or may not be read

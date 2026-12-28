@@ -3,6 +3,7 @@
 //   ui_test input                             mouse and keys in, commands out
 //   ui_test debug                             1000 frames in flight with resizes, under the D3D12 debug layer
 //   ui_test bench                             CPU and GPU time per frame at 2560x1440 with the panel open
+#include "player/Logic.h"
 #include "ui/Ui.h"
 
 #include <wincodec.h>
@@ -106,6 +107,35 @@ UiState Home(bool recent)
                      { "b", "Paper Mountains, episode 4", "7 min left, plays at 120 fps", 0.72f, Thumbnail(1) },
                      { "c", "Sunday lap, onboard", "14 min left, plays at 120 fps", 0.18f, Thumbnail(2) },
                      { "d", "Noodles in ten minutes <draft> & \"notes\" with a very long name that has to be cut", "5 min left", 0.55f, nullptr } };
+    return s;
+}
+
+UiState On(player::Source source, player::Tab tab, bool recent = false)
+{
+    UiState s = Home(recent);
+    s.source = source;
+    s.tab = tab;
+    return s;
+}
+
+UiState Folders()
+{
+    UiState s = On(player::SourceLocal, player::TabBrowse);
+    s.addOn = "Link add-on 2026.12.20 (yt-dlp and Deno)";
+    s.folders = { { "D:\\Films\\Harbour", "14 videos", "", nullptr, "D:\\Films\\Harbour" },
+                  { "E:\\Recordings\\2026\\A folder with a very long name\\and one more inside it <b>&amp;</b>\\that has to be cut", "203 videos", "", nullptr, "E:\\long" },
+                  { "\\\\attic\\video", "", "", nullptr, "\\\\attic\\video" } };
+    return s;
+}
+
+UiState InFolder()
+{
+    UiState s = Folders();
+    s.folder = s.folders[0].link;
+    s.files.done = true;
+    for (int k = 1; k <= 14; ++k)
+        s.files.rows.push_back({ "Harbour Light, part " + std::to_string(k) + (k == 3 ? " <i>&lt;</i> with a very long name that somebody gave it because nobody stopped them from doing so.mkv" : ".mkv"), "", "",
+                                 nullptr, "file " + std::to_string(k) });
     return s;
 }
 
@@ -349,6 +379,21 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     live.quality = 0;
     UiState moving = Home(true);
     moving.animate = true;
+    UiState resting = Home(true);
+    resting.still = true;
+    UiState first = On(player::SourceLocal, player::TabBrowse);
+    UiState refusedLink = Folders();
+    refusedLink.linkProblem = "This does not look like a link to a video. Copy it from the browser's address bar.";
+    refusedLink.siteNote = "Dailymotion opened in your browser. Copy a video's link there and come back.";
+    UiState emptyFolder = InFolder();
+    emptyFolder.files.rows.clear();
+    UiState goneFolder = emptyFolder;
+    goneFolder.files.error = "This folder cannot be read. It may have been moved or its drive is not connected.";
+    UiState clearing = Home(true);
+    clearing.cardHead = "Clear this list?", clearing.cardText = "The files stay where they are.", clearing.cardYes = "Clear", clearing.cardNo = "Cancel";
+    UiState youtube = On(player::SourceYouTube, player::TabBrowse);
+    UiState youtubeResults = youtube;
+    youtubeResults.found = Videos(20, true);
     UiState refused = AtEnd(true);
     refused.cardHead = "YouTube did not play this video";
     refused.cardText = "YouTube asked to confirm that you are not a bot. This often passes after a while. The browser may still play it.";
@@ -368,7 +413,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     counting.upNext = 3.2f, counting.upTitle = "Paper Mountains, episode 5: the long way down to the harbour";
     UiState inList = Sample();
     inList.inList = inList.next = true;
-    UiState connect = Home(true);
+    UiState connect = On(player::SourceTwitch, player::TabBrowse);
     connect.accountOffered = true;
     UiState connected = connect;
     connected.accountName = "moonjar_fan";
@@ -393,28 +438,51 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState signOver = sign;
     signOver.signCode.clear();
     signOver.cardText = "The code ran out. Nothing was connected.", signOver.cardYes = "Get a new code";
-    UiState failedSearch = Home(true);
+    const auto playingWith = [&](UiState search) { // the same search, in the column beside a video
+        search.open = true;
+        search.paused = false;
+        return search;
+    };
+    UiState failedSearch = youtube;
     failedSearch.found.error = "YouTube did not answer. Check the internet connection.";
     std::vector<State> states = {
         { "end", AtEnd(true), {} },              { "end-local", AtEnd(false), {} },
         { "end-nolist", noList, {} },            { "refused", refused, {} },
         { "offer", offer, {} },                  { "find", results, { 'Y', VK_DOWN, VK_DOWN } },
-        { "find-home", Home(true), { 'Y' } },    { "find-failed", failedSearch, { 'Y' } },
+        { "find-start", playing, { 'Y' } },      { "find-failed", playingWith(failedSearch), { 'Y' } },
         { "live", live, {} },
         { "upnext", counting, {} },              { "in-list", inList, {} },
-        { "acct", connect, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } }, { "acct-in", connected, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
-        { "find-tabs", connected, { 'Y', VK_UP } },
-        { "twitch", twitchFound, { 'Y', VK_UP, VK_RIGHT, VK_RETURN, -2, VK_DOWN } }, { "twitch-inside", inside, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
-        { "twitch-failed", insideFailed, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
-        { "sign", sign, { 'Y' } },              { "sign-over", signOver, { 'Y' } },
+        { "acct", playingWith(connect), { 'Y', VK_UP, VK_RIGHT, VK_RETURN } }, { "acct-in", playingWith(connected), { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "find-tabs", playingWith(connected), { 'Y', VK_UP } },
+        { "twitch", playingWith(twitchFound), { 'Y', VK_UP, VK_RIGHT, VK_RETURN, -2, VK_DOWN } }, { "twitch-inside", playingWith(inside), { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "twitch-failed", playingWith(insideFailed), { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "sign", sign, {} },                    { "sign-over", signOver, {} },
         { "panel", Sample(), { 'G' } },          { "playing", playing, {} },
         { "limited", limited, { 'G' } },         { "tracks", Sample(), { 'S' } },
         { "slowed", slowed, { 'G' } },          { "none", none, { 'G' } },
         { "speed", Sample(), { VK_TAB, -1 } },   { "focus", Sample(), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB } },
         { "error", error, {} },                  { "loading", loading, {} },
-        { "hidden", playing, {}, 10 },           { "home", Home(true), {} },
-        { "home-empty", Home(false), {} },       { "home-hawk", moving, {}, 3.0 },
-        { "home-turn", moving, {}, 4.8 },        { "home-man", moving, {}, 5.6 },
+        { "hidden", playing, {}, 10 },
+        { "local-recents", Home(true), {} },     { "local-recents-empty", Home(false), {} },
+        { "local-first", first, {} },            { "local-browse", Folders(), {} },
+        { "local-refused", refusedLink, {} },    { "local-folder", InFolder(), { VK_DOWN, VK_DOWN, VK_DOWN } },
+        { "local-folder-empty", emptyFolder, {} }, { "local-folder-gone", goneFolder, {} },
+        { "clear", clearing, {} },
+        { "focus-source", Home(true), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_RIGHT } },
+        { "focus-tab", Home(true), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_RIGHT } },
+        { "focus-card", Home(true), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_DOWN, VK_RIGHT } },
+        { "youtube-recents", On(player::SourceYouTube, player::TabRecents, true), {} },
+        { "youtube-browse", youtube, {} }, { "focus-field", youtube, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB } },  { "youtube-results", youtubeResults, { 'Y', VK_DOWN, VK_RIGHT } },
+        { "youtube-failed", failedSearch, {} },
+        { "twitch-connect", connect, {} },       { "twitch-browse", connected, {} },
+        { "twitch-results", twitchFound, { 'Y', VK_LEFT, -2, VK_DOWN } }, { "twitch-opened", inside, { 'Y' } },
+        { "twitch-opened-failed", insideFailed, { 'Y' } },
+        { "twitch-blocked", On(player::SourceTwitch, player::TabBrowse), {} },
+        { "crunchyroll-blocked", On(player::SourceCrunchyroll, player::TabBrowse), {} },
+        // the cheetah starts at 0.6 s: sprint, gathering, the boom, easing off, leaving under the window buttons' edge
+        { "cheetah-sprint", moving, {}, 1.2 },   { "cheetah-gathering", moving, {}, 2.2 },
+        { "cheetah-boom", moving, {}, 2.7 },     { "cheetah-easing", moving, {}, 3.2 },
+        { "cheetah-leaving", moving, {}, 3.95 },  { "cheetah-still", resting, {}, 5 },
     };
     const struct
     {
@@ -718,6 +786,20 @@ void Inputs(Gpu& gpu)
         in.state.animate = true;
         in.Step();
         Expect(in.ui->Animating(), "Home's figure moves");
+        in.state.still = true;
+        in.Step();
+        Expect(!in.ui->Animating(), "not where Windows' animation effects are off");
+        in.state.still = false;
+        in.ui->Resize(640, 360, 1);
+        in.Step();
+        Expect(in.ui->Animating(), "also in a small window");
+        in.ui->Resize(1280, 800, 1);
+        in.Step();
+        Expect(in.ui->DragArea(700, 24) && in.ui->DragArea(400, 40), "the figure is the title bar, which drags the window");
+        in.ui->MouseMove(700, 24);
+        in.ui->MouseDown(0);
+        in.ui->MouseUp(0);
+        Expect(in.Take().empty(), "and takes no click");
         in.state.open = true;
         in.Step();
         Expect(!in.ui->Animating(), "but not behind a video");
@@ -725,13 +807,16 @@ void Inputs(Gpu& gpu)
     {
         UiState home = Home(true);
         Input in(gpu, home);
-        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "choose", "linkfield", "linkplay", "findbtn", "site0", "site1", "site2", "site3", "rec0", "rec1", "rec2", "rec3" }, "home");
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src0", "tab0", "rec0", "rec1", "rec2", "rec3", "clearlist" }, "Local, Recents");
         for (int k = 0; k < 20 && in.ui->Focused() != "rec1"; ++k)
             in.Key(VK_TAB);
         auto c = in.Key(VK_RETURN);
         Expect(c.size() == 1 && c[0].type == UiCommand::OpenRecent && c[0].text == "b", "Enter on a recent file");
         c = in.Click("rec2");
         Expect(c.size() == 1 && c[0].text == "c", "click on a recent file");
+        in.state = Folders();
+        in.Step();
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src0", "tab1", "choose", "folder0", "folder1", "folder2", "linkfield", "linkplay", "addonupdate", "addonremove", "site2", "site3" }, "Local, Browse");
         One(in.Click("choose"), UiCommand::OpenFileDialog, 0, "choose file");
         Expect(in.Click("linkplay").empty(), "an empty link box plays nothing");
     }
@@ -801,13 +886,26 @@ void Inputs(Gpu& gpu)
         int x = 0, y = 0;
         UiState home = Home(false);
         home.recent = { { "https://www.youtube.com/watch?v=abcdefghij1", hostile, hostile, 0.5f, nullptr } };
-        home.linkProblem = home.addOn = hostile;
+        home.linkProblem = home.addOn = home.siteNote = hostile;
         Input there(gpu, home);
-        Expect(!there.ui->Find("evil", x, y), "and on Home");
+        Expect(there.ui->Find("rec0", x, y) && !there.ui->Find("evil", x, y), "and on Home");
+        there.state.tab = player::TabBrowse;
+        there.state.folders = { { hostile, hostile, "", nullptr, hostile } };
+        there.Step();
+        Expect(there.ui->Find("folder0", x, y) && there.ui->Find("linkwhy", x, y) && !there.ui->Find("evil", x, y), "and in Browse: a folder's name, what is said about a link");
+        there.state.folder = hostile;
+        there.state.files.rows = { { hostile, "", hostile, nullptr, hostile } };
+        there.Step();
+        Expect(there.ui->Find("file0", x, y) && !there.ui->Find("evil", x, y), "and the names in a folder");
+        const auto c = there.Click("file0");
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFile && c[0].text == hostile, "which open what they stand for");
+        there.state.source = player::SourceTwitch, there.state.accountOffered = true, there.state.accountName = hostile;
+        there.Step();
+        Expect(there.ui->Find("homename", x, y) && !there.ui->Find("evil", x, y), "and an account's name");
     }
     {
         // the link box: typing, the keys that edit it, pasting, and no shortcut while it has the focus
-        Input in(gpu, Home(false));
+        Input in(gpu, On(player::SourceLocal, player::TabBrowse));
         const auto type = [&](const char* words) {
             for (const char* c = words; *c; ++c)
                 in.ui->Key(toupper(*c), false, false), in.ui->Text(*c);
@@ -929,12 +1027,176 @@ void Inputs(Gpu& gpu)
         One(in.Key(VK_SPACE), UiCommand::Pause, 0, "and the keys are the player's again");
     }
     {
-        // Home: the sites, and the search over it
-        Input in(gpu, Home(false));
-        One(in.Click("site1"), UiCommand::OpenSite, 1, "a site");
-        in.Click("findbtn");
-        Expect(in.ui->Typing(), "the button opens the search");
-        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "findclose", "findfield", "findgo" }, "search over Home");
+        // Home: the sites, and the search in YouTube's Browse
+        Input in(gpu, On(player::SourceLocal, player::TabBrowse));
+        One(in.Click("site2"), UiCommand::OpenSite, 2, "a site");
+        const auto c = in.Key('Y');
+        in.ui->Text('y');
+        Expect(c.size() == 2 && c[0].type == UiCommand::PickSource && int(c[0].number) == player::SourceYouTube && c[1].type == UiCommand::PickTab && int(c[1].number) == player::TabBrowse, "Y on Home");
+        in.state.source = player::SourceYouTube;
+        in.Step();
+        Expect(in.ui->Typing() && in.ui->Focused() == "findfield", "opens the search: " + in.ui->Focused());
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src1", "tab1", "findfield", "findgo", "openyt" }, "the search on Home");
+        One(in.Click("openyt"), UiCommand::OpenSite, 0, "YouTube in the browser");
+    }
+    {
+        // the sources and the two tabs, with the mouse and with the keys
+        int x = 0, y = 0;
+        Input in(gpu, Home(true));
+        One(in.Click("src2"), UiCommand::PickSource, player::SourceTwitch, "a click on a source");
+        One(in.Click("tab1"), UiCommand::PickTab, player::TabBrowse, "a click on a tab");
+        const auto lands = [&](int source, int tab, const std::string& id, const std::string& what) { // the player did as it was told
+            in.state.source = source, in.state.tab = tab;
+            in.Step();
+            Expect(in.ui->Focused() == id, what + ": " + in.ui->Focused());
+        };
+        for (int k = 0; k < player::Sources; ++k)
+        {
+            in.ui->Key('1' + k, true, false);
+            const auto c = in.ui->TakeCommands();
+            if (k == player::SourceLocal)
+                Expect(c.empty(), "the source that shows is not picked again");
+            else
+                One(c, UiCommand::PickSource, k, "Ctrl and a number");
+            in.state.accountOffered = true;
+            lands(k, player::TabRecents, k == player::SourceCrunchyroll ? "src3" : "rec0", "the focus goes into the view");
+        }
+        Expect(in.ui->Find("blockedhead", x, y) && !in.ui->Find("tab0", x, y) && !in.ui->Find("rec0", x, y), "a source that cannot work: a sentence, no tabs");
+        in.ui->Key(VK_TAB, true, false);
+        Expect(in.ui->TakeCommands().empty(), "and none to change");
+        lands(player::SourceLocal, player::TabRecents, "src3", "the focus stays on the bar");
+        in.Key(VK_LEFT), in.Key(VK_LEFT), in.Key(VK_LEFT);
+        Expect(in.ui->Focused() == "src0" && in.Key(VK_LEFT).empty() && in.ui->Focused() == "src0", "Left on the bar moves, and stops at its end");
+        in.Key(VK_RIGHT);
+        One(in.Key(VK_RETURN), UiCommand::PickSource, player::SourceYouTube, "only Enter picks");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "tab0", "Down to the tabs: " + in.ui->Focused());
+        in.Key(VK_RIGHT);
+        One(in.Key(VK_SPACE), UiCommand::PickTab, player::TabBrowse, "Space picks a tab");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "rec0", "Down to the first card: " + in.ui->Focused());
+        in.Key(VK_RIGHT), in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "rec2", "Right along the cards: " + in.ui->Focused());
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "tab0", "Up from the first row: " + in.ui->Focused());
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "src0", "and to the bar: " + in.ui->Focused());
+        in.ui->Key(VK_TAB, true, false);
+        One(in.ui->TakeCommands(), UiCommand::PickTab, player::TabBrowse, "Ctrl+Tab");
+        lands(player::SourceLocal, player::TabBrowse, "tab1", "the focus is on the new tab");
+        in.Click("linkfield");
+        in.Key(VK_ESCAPE);
+        Expect(in.ui->Focused() == "tab1" && in.Key(VK_ESCAPE).empty() && in.Key(VK_BACK).empty(), "Escape leaves a field for the tabs, and then does nothing: " + in.ui->Focused());
+        in.state.fullscreen = true;
+        in.Step();
+        One(in.Key(VK_ESCAPE), UiCommand::SetFullscreen, 0, "but it leaves full screen");
+        One(in.Click("src1"), UiCommand::PickSource, player::SourceYouTube, "in full screen too");
+        in.state.cardHead = "?", in.state.cardNo = "No";
+        in.Step();
+        in.ui->Key('2', true, false);
+        in.ui->Key(VK_TAB, true, false);
+        Expect(in.ui->TakeCommands().empty(), "nothing behind a message");
+    }
+    {
+        // Recents: an entry goes away, the focus stays near; the whole list
+        int x = 0, y = 0;
+        Input in(gpu, Home(true));
+        const auto removed = [&](const std::vector<UiCommand>& c, const std::string& path) {
+            Expect(c.size() == 1 && c[0].type == UiCommand::RemoveRecent && c[0].text == path, "Remove " + path + (c.empty() ? "" : ", got " + c[0].text));
+            std::erase_if(in.state.recent, [&](const UiRecent& r) { return r.path == path; });
+            in.Step();
+        };
+        Expect(!in.ui->Find("recremove", x, y) && in.Key(VK_DELETE).empty(), "nothing in focus, nothing to remove");
+        in.Point("rec2");
+        in.Step();
+        removed(in.Click("recremove"), "c");
+        in.ui->MouseMove(2, 700);
+        for (int k = 0; k < 20 && in.ui->Focused() != "rec1"; ++k)
+            in.Key(VK_TAB);
+        Expect(in.ui->Find("recremove", x, y), "Remove shows on the card in focus");
+        removed(in.Key(VK_DELETE), "b");
+        Expect(in.ui->Focused() == "rec1", "the next one has the focus: " + in.ui->Focused());
+        removed(in.Key(VK_DELETE), "d");
+        Expect(in.ui->Focused() == "rec0", "or the one before: " + in.ui->Focused());
+        One(in.Click("clearlist"), UiCommand::ClearRecent, 0, "Clear this list");
+        in.Key(VK_TAB, true);
+        Expect(in.ui->Focused() == "rec0", "back on the card: " + in.ui->Focused());
+        removed(in.Key(VK_DELETE), "a");
+        Expect(in.ui->Focused() == "tab0" && in.ui->Find("norecent", x, y) && !in.ui->Find("clearlist", x, y), "or the tab: " + in.ui->Focused());
+    }
+    {
+        // Browse of Local: a folder and back
+        int x = 0, y = 0;
+        Input in(gpu, Folders());
+        for (int k = 0; k < 20 && in.ui->Focused() != "folder0"; ++k)
+            in.Key(VK_TAB);
+        in.Key(VK_DOWN);
+        auto c = in.Key(VK_RETURN);
+        Expect(in.ui->Focused() == "folder1" && c.size() == 1 && c[0].type == UiCommand::OpenFolder && c[0].text == "E:\\long", "Enter opens a folder");
+        in.state.folder = "E:\\long", in.state.files = {}, in.state.files.loading = true;
+        in.Step();
+        Expect(in.ui->Focused() == "folderback" && !in.ui->Find("choose", x, y), "inside, waiting: " + in.ui->Focused());
+        in.state.files = InFolder().files;
+        in.Step();
+        Expect(in.ui->Focused() == "file0", "its first video: " + in.ui->Focused());
+        in.Key(VK_DOWN);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFile && c[0].text == "file 2", "Enter plays it");
+        One(in.Key(VK_ESCAPE), UiCommand::LeaveFolder, 0, "Escape goes back");
+        One(in.Key(VK_BACK), UiCommand::LeaveFolder, 0, "Backspace too");
+        One(in.Click("folderback"), UiCommand::LeaveFolder, 0, "and the button");
+        in.Key(VK_TAB);
+        in.state.folder.clear(), in.state.files = {};
+        in.Step();
+        Expect(in.ui->Focused() == "folder1", "the folder it came from has the focus: " + in.ui->Focused());
+        // a link that was pasted
+        in.state.fill = "https://example.org/v", ++in.state.fills;
+        in.Step();
+        Expect(in.ui->Focused() == "linkfield", "a pasted link waits in its box: " + in.ui->Focused());
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenLink && c[0].text == "https://example.org/v", "Enter plays it");
+    }
+    {
+        // Twitch's Browse on Home
+        int x = 0, y = 0;
+        UiState s = On(player::SourceTwitch, player::TabBrowse);
+        s.accountOffered = true;
+        Input in(gpu, s);
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src2", "tab1", "connect" }, "Twitch, not connected");
+        One(in.Click("connect"), UiCommand::ConnectAccount, 0, "Connect");
+        in.state.accountName = "me", in.state.onAir.done = true;
+        in.state.onAir.rows = { { "a", "a", "LIVE", nullptr, "a" }, { "b", "b", "LIVE", nullptr, "b" } };
+        in.Step();
+        in.ui->TakeCommands(); // it asks who is live
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src2", "tab1", "homeout", "findfield", "findgo", "onair0", "onair1" }, "Twitch, connected");
+        One(in.Click("homeout"), UiCommand::SignOut, 0, "Sign out");
+        in.Click("findfield");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "onair0", "Down from the field: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::PlayLive, 0, "a live channel");
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "findfield", "Up from the first row: " + in.ui->Focused());
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "tab1", "Up from the field: " + in.ui->Focused());
+        // each source keeps the words of its own field
+        in.Click("findfield");
+        in.ui->Text('k');
+        in.state.source = player::SourceYouTube;
+        in.Step();
+        in.Click("findfield");
+        Expect(in.Key(VK_RETURN).empty(), "YouTube's field is empty");
+        in.ui->Text('v');
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::Search && c[0].text == "v", "a search of YouTube");
+        in.state.source = player::SourceTwitch;
+        in.Step();
+        in.Click("findfield");
+        in.ui->TakeCommands(); // it asks who is live
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "k", "Twitch's words are still there");
+        in.state.accountOffered = false, in.state.accountName.clear();
+        in.Step();
+        Expect(in.ui->Find("blockedtext", x, y) && !in.ui->Find("tab0", x, y) && !in.ui->Find("findfield", x, y), "a build without Twitch says so");
     }
     {
         // what is hidden is not pressed by Space or Enter
@@ -1018,9 +1280,9 @@ void Inputs(Gpu& gpu)
     {
         // the connection to Twitch, in the search only
         int x = 0, y = 0;
-        UiState s = Home(false);
+        UiState s = playing;
         Input in(gpu, s);
-        in.Click("findbtn");
+        in.Key('Y'), in.ui->Text('y');
         Expect(!in.ui->Find("acct", x, y), "no sign-in without the player's registration");
         in.state.accountOffered = true;
         in.Step();
@@ -1067,10 +1329,10 @@ void Inputs(Gpu& gpu)
     {
         // the same with the mouse: a click puts the focus on what is inside the row, which has no name of its own
         int x = 0, y = 0;
-        UiState s = Home(false);
+        UiState s = playing;
         s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
         Input in(gpu, s);
-        in.Click("findbtn"), in.Click("findtw"), in.Click("findfield");
+        in.Key('Y'), in.Click("findtw"), in.Click("findfield");
         in.ui->Key('K', false, false), in.ui->Text('k');
         in.Click("findgo");
         in.state.twitch.done = true;
@@ -1113,7 +1375,7 @@ void Inputs(Gpu& gpu)
     {
         // Twitch's search: rows that play, rows that open a list, and back
         int x = 0, y = 0;
-        UiState s = Home(false);
+        UiState s = playing;
         s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
         Input in(gpu, s);
         in.Key('Y'), in.ui->Text('y');
@@ -1171,7 +1433,7 @@ void Inputs(Gpu& gpu)
         Expect(in.ui->Focused() == "again" && in.Key(VK_LEFT).empty(), "Left on the end card leaves the opened list alone: " + in.ui->Focused());
         in.state = search;
         in.Step();
-        in.Click("findbtn");
+        in.Key('Y');
         Expect(in.ui->Find("findback", x, y) && in.ui->Focused() == "findback", "opened again while the list is on its way: " + in.ui->Focused());
         in.state.accountName.clear(), in.state.opened = false, in.state.twitch = in.state.inside = {};
         in.Step();
@@ -1238,6 +1500,10 @@ void Debug(Gpu& gpu)
             ui->Resize(size[0], size[1], frame / 50 % 3 == 2 ? 1.5f : 1.0f);
         }
         UiState s = frame / 100 % 3 == 2 ? Home(frame % 200 < 100) : Sample(); // new thumbnails each time
+        s.animate = true;
+        s.source = frame / 25 % 4, s.tab = frame / 50 % 2, s.accountOffered = frame / 200 % 2 == 0;
+        if (s.source == player::SourceYouTube)
+            s.found = Videos(20, true);
         s.position = frame;
         s.paused = frame / 100 % 2 == 0;
         if (frame % 90 == 0)

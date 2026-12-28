@@ -341,6 +341,9 @@ void FolderFiles()
     for (const wchar_t* name : { L"a.mkv ", L"a.mkv:stream", L"a.exe", L"mkv", L"" })
         CHECK(!IsVideo(name));
 
+    CHECK(PlainName("a \xE2\x80\xAEgnp.mov") == "a gnp.mov" && PlainName("a\tb\n\x7F\xC2\x85.mkv") == "ab.mkv" && PlainName("\xEF\xBB\xBFx\xE2\x81\xA6y") == "xy");
+    CHECK(PlainName("\xC4\x85 \xE2\x80\x93 <b>.mkv") == "\xC4\x85 \xE2\x80\x93 <b>.mkv" && PlainName("\xE2").size() == 1);
+
     // the worker gives the same answer
     Folders worker;
     const std::wstring path = folder.wstring();

@@ -286,6 +286,13 @@ void Presenter::Start(const MediaSource& source, double at)
 
 void Presenter::OpenFile(const std::string& file)
 {
+    if (const size_t cut = file.find_last_of('\\'); cut != std::string::npos)
+    {
+        const std::vector<std::string> before = _folders;
+        player::RememberFolder(_folders, file.substr(0, cut == 2 ? 3 : cut)); // a drive keeps its last one
+        if (_folders != before)
+            WriteFile(fs::path(_options.data) / L"folders.txt", player::WriteFolders(_folders));
+    }
     CloseFile();
     DropLink();
     LeaveSite();
@@ -462,6 +469,7 @@ void Presenter::UpNext()
 void Presenter::Lists()
 {
     AccountNews();
+    LookIntoFolders();
     if (_file.empty() && _step == LinkStep::None)
         Look(_playlist, {});
     UpNext();
@@ -485,6 +493,15 @@ void Presenter::Lists()
 
 void Presenter::Search(const std::string& typed)
 {
+    if (_file.empty()) // YouTube's field on Home takes links too
+    {
+        const player::Given given = player::Classify(typed);
+        if (given.kind == player::Given::Link)
+            return OpenLink(given.link, given.list);
+        if (given.kind == player::Given::Refused)
+            return Problem(text::NotALink);
+        _linkProblem.clear();
+    }
     const std::string words = youtube::SearchWords(typed);
     if (words.empty() || _addOnFolder.empty())
         return;
@@ -781,6 +798,14 @@ void Presenter::CardAnswer(bool yes)
             yes ? _account->Connect() : _account->Cancel();
         return;
     }
+    if (_step == LinkStep::Clear)
+    {
+        _step = LinkStep::None;
+        _dirty = true;
+        if (yes)
+            Forget([this](const player::Recent& r) { return player::SourceOf(r.path) == _settings.source; });
+        return;
+    }
     if (!yes)
     {
         Event("card no");
@@ -858,6 +883,60 @@ void Presenter::Remember(bool withThumbnail)
         if (!old.thumbnail.empty())
             DeleteFileW((fs::path(_options.data) / old.thumbnail).c_str());
     WriteFile(fs::path(_options.data) / L"recent.txt", player::WriteRecent(_recent));
+}
+
+void Presenter::Forget(const std::function<bool(const player::Recent&)>& which)
+{
+    for (const player::Recent& old : player::Forget(_recent, which))
+        if (!old.thumbnail.empty())
+        {
+            _thumbnails.erase(old.thumbnail);
+            DeleteFileW((fs::path(_options.data) / old.thumbnail).c_str());
+        }
+    WriteFile(fs::path(_options.data) / L"recent.txt", player::WriteRecent(_recent));
+    _dirty = true;
+}
+
+bool Presenter::HasRecent(int source) const
+{
+    return std::any_of(_recent.begin(), _recent.end(), [&](const player::Recent& r) { return player::SourceOf(r.path) == source; });
+}
+
+std::string Presenter::InFolder(const std::string& name) const { return _folder + (_folder.ends_with('\\') ? "" : "\\") + name; }
+
+void Presenter::PickSource(int source)
+{
+    _settings.source = std::clamp(source, 0, player::Sources - 1);
+    _tab = player::OpensOn(_settings.tabs[_settings.source], !HasRecent(_settings.source));
+    SaveSettings();
+    _dirty = true;
+}
+
+void Presenter::PickTab(int tab)
+{
+    _settings.tabs[_settings.source] = _tab = tab == player::TabBrowse ? player::TabBrowse : player::TabRecents;
+    SaveSettings();
+    _dirty = true;
+}
+
+void Presenter::OpenFolder(const std::string& folder)
+{
+    _folder = std::find(_folders.begin(), _folders.end(), folder) != _folders.end() ? folder : std::string();
+    if (!_folder.empty())
+        _look.Look(Wide(_folder));
+    _dirty = true;
+}
+
+// The folders are read each time their list comes up, away from this thread
+void Presenter::LookIntoFolders()
+{
+    const bool show = _file.empty() && _settings.source == player::SourceLocal && _tab == player::TabBrowse;
+    if (show && !_foldersShow)
+        for (const std::string& f : _folders)
+            _look.Look(Wide(f));
+    _foldersShow = show;
+    if (_look.Take())
+        _dirty = true;
 }
 
 void Presenter::CloseFile()
@@ -986,6 +1065,36 @@ void Presenter::Control(const PlayerStatus& status)
         _notice.clear(), _noticeUntil = 0, _dirty = true;
 }
 
+void Presenter::FolderState(UiState& s) const
+{
+    constexpr size_t kRows = 500;
+    for (const std::string& f : _folders)
+    {
+        const player::FolderVideos* found = _look.Found(Wide(f));
+        s.folders.push_back({ player::PlainName(f), found && found->read ? Replace(text::FindCount, "{n}", static_cast<long long>(found->names.size())) : "", "", nullptr, f, true });
+    }
+    if (_folder.empty())
+        return;
+    s.folder = player::PlainName(_folder);
+    const player::FolderVideos* found = _look.Found(Wide(_folder));
+    s.files.loading = !found;
+    s.files.done = found != nullptr;
+    if (!found)
+        return;
+    if (!found->read)
+        s.files.error = text::FolderGone;
+    s.filesMore = static_cast<int>(found->names.size());
+    for (size_t k = 0; k < (std::min)(found->names.size(), kRows); ++k)
+    {
+        const std::string name = Utf8(found->names[k]), path = InFolder(name);
+        double length = 0; // known of those that were played
+        for (const player::Recent& r : _recent)
+            if (r.path == path)
+                length = r.duration;
+        s.files.rows.push_back({ player::PlainName(name), "", Length(length), nullptr, path });
+    }
+}
+
 UiState Presenter::State(const PlayerStatus& status)
 {
     UiState s;
@@ -1019,11 +1128,11 @@ UiState Presenter::State(const PlayerStatus& status)
     case LinkStep::Ask:
         s.cardHead = text::AskHead;
         s.cardText = Replace(text::AskText, "{n}", std::llround(_addOnBytes / 1e6));
-        s.cardYes = text::DownloadAndPlay;
+        s.cardYes = Asked().empty() && !_forSearch ? text::AddOnGet : text::DownloadAndPlay;
         s.cardNo = text::NotNow;
         break;
     case LinkStep::Install:
-        s.cardHead = Asked().empty() && !_forSearch ? text::UpdateHead : text::InstallHead;
+        s.cardHead = Asked().empty() && !_forSearch && !_addOn.empty() ? text::UpdateHead : text::InstallHead;
         s.cardText = text::Looking;
         s.cardShare = static_cast<float>(_share);
         if (!_what.empty())
@@ -1045,6 +1154,12 @@ UiState Presenter::State(const PlayerStatus& status)
         s.cardYes = text::PlayLink;
         s.cardNo = text::NotNow;
         break;
+    case LinkStep::Clear:
+        s.cardHead = text::ClearHead;
+        s.cardText = text::ClearText;
+        s.cardYes = text::Clear;
+        s.cardNo = text::Cancel;
+        break;
     case LinkStep::Failed:
         s.cardHead = _over ? text::LiveOver : text::LinkFailed;
         if (Refused())
@@ -1063,6 +1178,10 @@ UiState Presenter::State(const PlayerStatus& status)
     s.duration = status.duration;
     s.live = Live();
     s.animate = _figureMoves;
+    s.still = _figureStill;
+    s.source = _settings.source;
+    s.tab = _tab;
+    s.fill = _fill, s.fills = _fills;
     s.buffered = status.bufferedTo;
     s.volume = _settings.volume;
     s.muted = _settings.muted;
@@ -1140,10 +1259,13 @@ UiState Presenter::State(const PlayerStatus& status)
         s.channel = _resolved.channel.empty() ? text::ThisChannel : _resolved.channel;
         s.more = Show(_channel);
     }
+    s.endSource = player::SourceOf(_file);
+    if (_foldersShow)
+        FolderState(s);
     if (!s.open || s.ended)
         for (const player::Recent& r : _recent)
         {
-            if (r.path == _file)
+            if (r.path == _file || player::SourceOf(r.path) != (s.open ? s.endSource : s.source))
                 continue;
             auto [at, added] = _thumbnails.try_emplace(r.thumbnail);
             if (added && !r.thumbnail.empty())
@@ -1187,6 +1309,19 @@ void Presenter::Commands()
         case UiCommand::PasteLink:
         {
             const player::Given given = player::Classify(c.text);
+            if (c.type == UiCommand::PasteLink && _file.empty()) // into the box, to be looked at before it plays
+            {
+                if (given.kind != player::Given::Link && given.kind != player::Given::Refused)
+                    break;
+                PickSource(player::SourceLocal);
+                PickTab(player::TabBrowse);
+                OpenFolder({});
+                _linkProblem.clear();
+                _fill = c.text.substr(0, 20000), ++_fills;
+                if (given.kind == player::Given::Refused)
+                    Problem(text::NotALink);
+                break;
+            }
             if (given.kind == player::Given::Link)
                 OpenLink(given.link, given.list);
             // pasted outside the box: plain words are not ours to answer
@@ -1265,6 +1400,12 @@ void Presenter::Commands()
             DropLink();
             for (Lookup* l : { &_search, &_channel, &_playlist }) // what still runs yt-dlp
                 Look(*l, {});
+            if (_addOn.empty() && c.type == UiCommand::UpdateAddOn) // none yet: what it is, and how large
+            {
+                _addOnBytes = static_cast<double>(_backend.state(_addOnFolder).downloadBytes);
+                _step = LinkStep::Ask;
+                break;
+            }
             if (c.type == UiCommand::UpdateAddOn)
                 Install();
             else
@@ -1320,6 +1461,20 @@ void Presenter::Commands()
                 Open(file);
             break;
         }
+        case UiCommand::PickSource: PickSource(k); break;
+        case UiCommand::PickTab: PickTab(k); break;
+        case UiCommand::RemoveRecent: Forget([&](const player::Recent& r) { return r.path == c.text; }); break;
+        case UiCommand::ClearRecent:
+            if (_file.empty() && _step == LinkStep::None && !_twitch.signing)
+                _step = LinkStep::Clear;
+            break;
+        case UiCommand::OpenFolder: OpenFolder(c.text); break;
+        case UiCommand::LeaveFolder: OpenFolder({}); break;
+        case UiCommand::PlayFile:
+            if (const player::FolderVideos* found = _folder.empty() ? nullptr : _look.Found(Wide(_folder)))
+                if (std::any_of(found->names.begin(), found->names.end(), [&](const std::wstring& name) { return InFolder(Utf8(name)) == c.text; }))
+                    OpenFile(c.text);
+            break;
         case UiCommand::GoHome: CloseFile(); break;
         case UiCommand::Minimise: PostMessageW(_window, WM_PLAYER_MINIMISE, 0, 0); break;
         case UiCommand::ToggleMaximise: PostMessageW(_window, WM_PLAYER_MAXIMISE, 0, 0); break;
@@ -1709,6 +1864,8 @@ void Presenter::Loop()
         }();
         BOOL wanted = TRUE; // Windows' own setting: "Animation effects"
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &wanted, 0);
+        if (_figureStill != !wanted)
+            _figureStill = !wanted, _dirty = true;
         const bool front = wanted && _file.empty() && GetForegroundWindow() == _window; // not beside a game
         if (front != _figureMoves)
             _figureMoves = front, _dirty = true;
@@ -1771,8 +1928,11 @@ void Presenter::Run()
             if (!r.thumbnail.empty())
                 DeleteFileW((fs::path(_options.data) / r.thumbnail).c_str());
         DeleteFileW((fs::path(_options.data) / L"recent.txt").c_str());
+        DeleteFileW((fs::path(_options.data) / L"folders.txt").c_str());
     }
     _recent = player::ReadRecent(ReadFile(fs::path(_options.data) / L"recent.txt"));
+    _folders = player::ReadFolders(ReadFile(fs::path(_options.data) / L"folders.txt"));
+    _tab = player::OpensOn(_settings.tabs[_settings.source], !HasRecent(_settings.source));
     const fs::path trouble = fs::path(_options.data) / L"trouble.txt";
     // a second player beside this one: the first may be in the middle of a start
     const std::string mutex = "F5LowPlayer." + std::to_string(std::hash<std::wstring> {}(_options.data));

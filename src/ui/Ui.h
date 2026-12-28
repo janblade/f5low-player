@@ -41,7 +41,9 @@ struct UiGenerator
 struct UiState // all texts UTF-8
 {
     bool open = false; // a video is open (else Home)
-    bool animate = false; // Home's figure moves
+    int source = 0, tab = 0; // Home: which of player::Source and player::Tab shows
+    bool animate = false; // the title bar's cheetah runs
+    bool still = false;   // it is a still picture: Windows' animation effects are off
     bool paused = false, buffering = false, fullscreen = false, maximised = false;
     std::string error; // the open video cannot be played, and why
     std::string title, detail;
@@ -71,7 +73,14 @@ struct UiState // all texts UTF-8
     int videoHeight = 0, shownHeight = 0; // pixels; 0: no picture yet
     int shownSize = 0;                    // against the video's own: -1 smaller, 0 the same, 1 enlarged
     std::string notice; // one short message
-    std::vector<UiRecent> recent; // on Home and on the end card
+    std::vector<UiRecent> recent; // on Home: the source's; on the end card: those of the source below
+    int endSource = 0;
+    std::vector<UiRow> folders; // videos were opened from: title, how many are in it, its path as the link
+    std::string folder;         // one of them is open: its path; empty: none
+    UiList files;               // the videos in it
+    int filesMore = 0;          // how many there are, if that is more than the rows
+    std::string fill;           // a pasted link for the link box,
+    int fills = 0;              // each time this counts on
     bool ended = false;     // the open video is at its end: the end card shows
     std::string channel;    // whose videos `more` has; empty: no such list
     bool inList = false, previous = false, next = false; // the open video is in a playlist, and what it has beside it
@@ -154,7 +163,14 @@ struct UiCommand
         PlayLive,  // text: the row's link
         NextVideo,
         PreviousVideo,
-        CancelNext // the next one does not start by itself
+        CancelNext, // the next one does not start by itself
+        PickSource, // number: player::Source
+        PickTab,    // number: player::Tab, of the source that shows
+        RemoveRecent, // text: path
+        ClearRecent,  // the source's; asks first
+        OpenFolder,   // text: the row's link
+        LeaveFolder,
+        PlayFile // text: the row's link
     };
     Type type;
     double number = 0;
@@ -191,7 +207,7 @@ class Ui
 
     std::vector<UiCommand> TakeCommands();
     bool CursorHidden() const;
-    bool Animating() const; // Home's figure shows and moves: wants a new picture without input
+    bool Animating() const; // the title bar's cheetah shows and runs: wants a new picture without input
     bool DragArea(int x, int y) const; // the title bar outside its buttons (HTCAPTION)
 
     // For tests: where the element of this name is shown (its middle, client pixels), and the name of the one in focus.

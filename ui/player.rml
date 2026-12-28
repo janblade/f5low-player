@@ -10,6 +10,7 @@
             <span id="appname"/>
             <img src="icon:barcode" class="barcode"/>
         </div>
+        <div id="run"><figure/></div>
         <div id="winbuttons">
             <button id="minbtn" data-cmd="minimise"><img src="icon:minimise" class="win"/></button>
             <button id="maxbtn" data-cmd="maximise"><img id="maximg" src="icon:maximise" class="win"/></button>
@@ -18,29 +19,49 @@
     </div>
 
     <div id="home">
-        <div id="hero">
-            <div id="herotext">
-                <h1 id="openhead"/>
-                <p id="openhint"/>
-                <div id="herorow">
-                    <button id="choose" data-cmd="open"/>
-                    <div id="linkbox"><input type="text" id="linkfield" maxlength="20000"/><button id="linkplay" data-cmd="link"/></div>
-                    <button id="findbtn" data-cmd="find"><img src="icon:search" class="i18"/><span id="findbtnwords"/></button>
+        <div id="sources"/>
+        <div id="tabrow">
+            <div id="tabs"/>
+            <span id="homename"/>
+            <button id="homeout" class="line" data-cmd="signout"/>
+        </div>
+        <div id="view">
+            <div id="blocked"><h2 id="blockedhead"/><p id="blockedtext"/></div>
+            <div id="recents">
+                <div id="norecent" class="boxed"/>
+                <div id="rec"/>
+                <button id="clearlist" class="line" data-cmd="clearlist"/>
+                <button id="recremove" data-cmd="removerecent"><img src="icon:close" class="win"/><span id="recremovewords"/></button>
+            </div>
+            <div id="local">
+                <div id="localleft">
+                    <div id="openrow"><button id="choose" data-cmd="open"/><span id="drophint"/></div>
+                    <h2 id="foldershead"/>
+                    <div id="foldersnone" class="boxed"/>
+                    <div id="folder"/>
                 </div>
-                <p id="linkwhy"/>
-                <div id="addon">
-                    <span id="addontext"/>
-                    <button id="addonupdate" data-cmd="update"/>
-                    <button id="addonremove" data-cmd="remove"/>
+                <div id="localright">
+                    <h2 id="linkhead"/>
+                    <div id="linkbox"><input type="text" id="linkfield" maxlength="20000"/><button id="linkplay" data-cmd="link"/></div>
+                    <p id="linkwhy"/>
+                    <p id="linknote"/>
+                    <div id="addon">
+                        <span id="addontext"/>
+                        <button id="addonupdate" class="line" data-cmd="update"/>
+                        <button id="addonremove" class="line" data-cmd="remove"/>
+                    </div>
+                    <h2 id="siteshead"/>
+                    <p id="siteshint"/>
+                    <div id="sites"/>
                 </div>
             </div>
-            <div id="art"><figure/></div>
+            <div id="inside">
+                <button id="folderback" class="line" data-cmd="leavefolder"><img src="icon:back" class="i16"/><span id="folderbackwords"/></button>
+                <h2 id="foldername"/>
+                <p id="foldernote"/>
+                <div id="file"/>
+            </div>
         </div>
-        <div id="sitesline"><span id="siteshead"/><span id="siteshint"/></div>
-        <div id="sites"/>
-        <h2 id="recenthead"/>
-        <div id="norecent"/>
-        <div id="recent"/>
     </div>
 
     <div id="middle" data-cmd="video">
@@ -138,20 +159,22 @@
         </div>
     </div>
 
-    <div id="findshade"/>
     <div id="find">
         <div id="findtop"><div id="findhead"/><button id="findclose" data-cmd="find"><img src="icon:close" class="win"/></button></div>
         <div id="findtabs"><button id="findyt" data-cmd="side" data-arg="0"/><button id="findtw" data-cmd="side" data-arg="1"/></div>
         <div id="findbox"><input type="text" id="findfield" maxlength="100"/><button id="findgo" data-cmd="search"/></div>
         <button id="findback" class="line" data-cmd="leave"><img src="icon:back" class="i16"/><span id="findbackwords"/></button>
         <div id="findnote" class="note"/>
+        <button id="openyt" class="line" data-cmd="site" data-arg="0"><img src="icon:out" class="i16"/><span id="openytwords"/></button>
+        <div id="openytnote" class="note"/>
         <button id="findcancel" class="line" data-cmd="cancelsearch"/>
         <div id="found"/>
         <div id="acct">
-            <div id="accthead"/>
+            <div id="acctop"><div id="accthead"/><span id="accthint"/></div>
             <div id="acctline"><span id="acctname"/><button id="signout" class="line" data-cmd="signout"/></div>
             <div id="acctnote" class="note"/>
             <button id="connect" class="line" data-cmd="connect"/>
+            <div id="panefacts"><div><img src="icon:check"/><span id="pane1"/></div><div><img src="icon:check"/><span id="pane2"/></div><div><img src="icon:check"/><span id="pane3"/></div></div>
             <div id="onair"/>
         </div>
     </div>

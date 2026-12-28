@@ -2,6 +2,7 @@
 // The presenter's thread: the swap chain, one picture per vblank, and everything that must not be shared between
 // threads (the Player, the Ui). The window thread talks to it through Post.
 #include "Account.h"
+#include "Folders.h"
 #include "Links.h"
 #include "Pictures.h"
 #include "Logic.h"
@@ -111,7 +112,8 @@ class Presenter
         Install, // for the link _link, or an update if that is empty
         Resolve,
         Failed,
-        Offer // the link copied in the browser
+        Offer, // the link copied in the browser
+        Clear  // may the source's recent list be cleared?
     };
     // list: the playlist it is in
     void OpenLink(const std::string& pageLink, const std::string& list = {});
@@ -161,6 +163,14 @@ class Presenter
     PlayerStatus PlayerNow() const;
     bool Take(double media);
     void Remember(bool withThumbnail);
+    void Forget(const std::function<bool(const player::Recent&)>& which); // on the disk too, with their pictures
+    void PickSource(int source); // Home's, with the tab it opens on
+    void PickTab(int tab);
+    void OpenFolder(const std::string& folder); // of the list; empty: back to the list
+    void LookIntoFolders();
+    std::string InFolder(const std::string& name) const; // a file's path in the open one
+    bool HasRecent(int source) const;
+    void FolderState(UiState& s) const;
     void SaveSettings();
     void Statistics();
     void WriteRecord(const Record& r, const player::VblankTimer::Result* shown);
@@ -170,6 +180,13 @@ class Presenter
     Options _options;
     player::Settings _settings;
     std::vector<player::Recent> _recent;
+    int _tab = player::TabRecents;     // Home's; the settings hold what the user picked last
+    std::vector<std::string> _folders; // videos were opened from
+    std::string _folder;               // the open one
+    player::Folders _look;
+    bool _foldersShow = false;
+    std::string _fill;                 // for the link box
+    int _fills = 0;
     std::map<std::string, std::shared_ptr<const Image>> _thumbnails;
 
     std::mutex _postMutex;
@@ -247,7 +264,7 @@ class Presenter
     double _noticeUntil = 0, _activeUntil = 0, _savedAt = 0, _started = 0, _drawnAt = 0;
     std::string _lastState;
     bool _visible = true, _maximised = false, _fullscreen = false, _dirty = true, _shot = false;
-    bool _figureMoves = false; // Home's, while the window is in front
+    bool _figureMoves = false, _figureStill = false; // Home's: it runs while the window is in front, unless Windows' effects are off
     bool _cursorHidden = false, _awake = false;
     int _shots = 0;
 

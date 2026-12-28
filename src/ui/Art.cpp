@@ -106,6 +106,8 @@ std::map<std::string, Icon> Icons()
     i["again"] = { 22, 22, { Stroke(2.4f, "M4 4V9.5H9.5M4.6 9L7 5.8L11 4.4L15 5.6L17.6 9L17.6 13L15 16.5L11 17.8L7 16.6L4.6 13.8") } };
     i["next"] = { 18, 18, { Fill("M2 2L12 9L2 16ZM13 2H16V16H13Z") } };
     i["previous"] = { 18, 18, { Fill("M16 2L6 9L16 16ZM2 2H5V16H2Z") } };
+    i["folder"] = { 20, 20, { Stroke(1.5f, "M2 4H7.5L9.5 6.5H18V16.5H2Z") } };
+    i["chevron"] = { 10, 16, { Stroke(1.8f, "M2 3L7.5 8L2 13") } };
     return i;
 }
 

@@ -82,8 +82,16 @@ std::wstring Wide(const std::string& ascii) { return std::wstring(ascii.begin(),
 
 std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<bool>& cancel)
 {
-    std::string host, rest;
-    if (!SplitHttps(url, host, rest))
+    // another port than https's own: only a link to a file has one, the add-on's addresses are checked before
+    std::string host, rest, plain = url, port;
+    if (const size_t colon = url.find(':', 8), slash = url.find('/', 8); colon < slash && slash != std::string::npos)
+    {
+        port = url.substr(colon, slash - colon);
+        plain.erase(colon, port.size());
+        if (port.size() < 2 || port.size() > 6 || port.find_first_not_of("0123456789", 1) != std::string::npos || std::stoi(port.substr(1)) > 65535)
+            throw std::runtime_error(kNoConnection);
+    }
+    if (!SplitHttps(plain, host, rest))
         throw std::runtime_error(kNoConnection);
     if (cancel)
         throw Cancelled();
@@ -91,7 +99,7 @@ std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<
     r->session = WinHttpOpen(L"F5LowPlayer", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
                              WINHTTP_FLAG_ASYNC);
     if (r->session)
-        r->connect = WinHttpConnect(r->session, Wide(host).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
+        r->connect = WinHttpConnect(r->session, Wide(host).c_str(), port.empty() ? INTERNET_DEFAULT_HTTPS_PORT : (INTERNET_PORT) std::stoi(port.substr(1)), 0);
     if (r->connect)
         r->handle = WinHttpOpenRequest(r->connect, L"GET", Wide(rest).c_str(), nullptr, WINHTTP_NO_REFERER,
                                        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE | WINHTTP_FLAG_ESCAPE_DISABLE);
@@ -126,7 +134,7 @@ std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<
         for (const wchar_t* c = location; *c; ++c)
             next += *c > 32 && *c < 127 ? (char) *c : ' '; // a space is refused by SplitHttps
         if (next.rfind("/", 0) == 0 && next.rfind("//", 0) != 0)
-            next = "https://" + host + next;
+            next = "https://" + host + port + next;
         if (next.empty())
             throw std::runtime_error(kNoConnection);
         return next;

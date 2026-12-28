@@ -60,7 +60,7 @@ class Presenter
     LRESULT HitTest(int x, int y);
 
     // All below: on the presenter's thread, through Post.
-    // A file, or a link to YouTube or Twitch; any other "://" text is refused.
+    // A file, or a link to a video on the internet; any other "://" text is refused.
     void Open(const std::string& text);
     void Input(const std::function<void(Ui&)>& input);
     void Resize(int width, int height);
@@ -109,6 +109,7 @@ class Presenter
         Failed
     };
     void OpenLink(const std::string& pageLink);
+    std::string LinkName() const;
     void Install();
     void Resolve();
     void DropLink();

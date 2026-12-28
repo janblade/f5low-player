@@ -6,7 +6,7 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 
 | State | What shows |
 |---|---|
-| Nothing open | Home: "Open a video" card, link field (YouTube and Twitch), recent files or "Files you open appear here." |
+| Nothing open | Home: "Open a video" card, link field (YouTube, Twitch, other sites), recent files or "Files you open appear here." |
 | Playing | Video with title bar, footer; all controls and the cursor hide after 3 s without input |
 | Paused | Controls stay |
 | Loading | "Loading..." above the footer, controls stay |

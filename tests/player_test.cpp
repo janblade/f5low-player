@@ -251,14 +251,18 @@ void LinkTexts()
 {
     for (const char* good : { "https://www.youtube.com/watch?v=abcdefghij1", "youtu.be/abcdefghij1", " https://m.youtube.com/watch?t=4&v=abcdefghij1\r\n" })
         CHECK(Classify(good).kind == Given::Link && Classify(good).link == "https://www.youtube.com/watch?v=abcdefghij1");
-    for (const char* bad : { "https://example.com/watch?v=abcdefghij1", "file://C:/a.mp4", "rtsp://host/x", "https://youtube.com.evil.org/watch?v=abcdefghij1",
+    for (const char* bad : { "https://192.168.1.1/a.mp4", "file://C:/a.mp4", "rtsp://host/x", "https://user@example.com/a",
                              "https://rr1.googlevideo.com/videoplayback?sig=1", "https://www.youtube.com/playlist?list=x" })
         CHECK(Classify(bad).kind == Given::Refused);
     for (const char* other : { "C:\\v\\film.mkv", "\\\\server\\share\\a.mp4", "some words", "", "fake:fps=24" })
         CHECK(Classify(other).kind == Given::Other);
+    CHECK(Classify("http://example.com/watch?v=1").kind == Given::Link && Classify("http://example.com/watch?v=1").link == "https://example.com/watch?v=1");
+    CHECK(Classify("https://youtube.com.evil.org/watch?v=abcdefghij1").link == "https://youtube.com.evil.org/watch?v=abcdefghij1"); // another site, by its own name
+    const std::string signed_ = "https://example.org/a?v=" + std::string(9000, 'x'), endless = "https://example.org/a?v=" + std::string(60000, 'x');
+    CHECK(Classify(CleanText(signed_)).link == signed_ && Classify(CleanText(endless)).link.empty()); // whole or not at all
     CHECK(CleanText("a\r\nb\tc\x01\x7f\xc2\x85" "d\xc4\x85") == "abcd\xc4\x85");
-    CHECK(CleanText(std::string(5000, 'x')).size() == 2000);
-    CHECK(CleanText(std::string(1999, 'x') + "\xc4\x85") == std::string(1999, 'x')); // no half character
+    CHECK(CleanText(std::string(50000, 'x')).size() == 20000);
+    CHECK(CleanText(std::string(19999, 'x') + "\xc4\x85") == std::string(19999, 'x')); // no half character
     CHECK(WithoutAddress("This video is private.") == "This video is private.");
     CHECK(StreamOver("This channel is not live right now.") && StreamOver("This video has not started yet.") && !StreamOver("No connection to Twitch. Check the internet connection and try again."));
     CHECK(WithoutAddress("Failed to open x.hls.ttvnw.net").find("ttvnw") == std::string::npos);

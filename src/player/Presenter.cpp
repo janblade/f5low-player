@@ -324,13 +324,16 @@ void Presenter::OpenLink(const std::string& pageLink)
     if (_addOnFolder.empty())
         return Problem(text::NoFolder);
     _link = pageLink;
-    Event("link " + pageLink);
+    Event("link " + LinkName());
     const youtube::AddOn a = _backend.state(_addOnFolder);
-    if (a.installed)
-        return Resolve();
     _addOnBytes = static_cast<double>(a.downloadBytes);
+    if (a.installed || youtube::DirectFile(pageLink))
+        return Resolve();
     _step = LinkStep::Ask;
 }
+
+// For the log, which may be shown to others: of other sites the name only, an address there may hold somebody's key
+std::string Presenter::LinkName() const { return youtube::SiteOf(_link) == youtube::Site::Other ? youtube::Service(_link) : _link; }
 
 void Presenter::Install()
 {
@@ -346,7 +349,7 @@ void Presenter::Resolve()
 {
     _step = LinkStep::Resolve;
     _dirty = true;
-    Event("resolve " + _link);
+    Event("resolve " + LinkName());
     _links->Start(player::Links::Job::Resolve, _link, _decodes);
 }
 
@@ -412,6 +415,11 @@ void Presenter::LinkNews()
         return;
     }
     _installFailed = false;
+    if (news->needsAddOn)
+    {
+        _step = LinkStep::Ask;
+        return;
+    }
     if (Live() && (player::StreamOver(news->error) || (news->error.empty() && !news->video.live && !_over)))
         return LiveOver();
     if (!news->error.empty())
@@ -445,7 +453,7 @@ void Presenter::PlayQuality(int quality, double at, bool paused)
     if (_file.empty())
     {
         _file = link;
-        _linkTitle = _resolved.title.empty() ? link : _resolved.title;
+        _linkTitle = _resolved.title.empty() ? LinkName() : _resolved.title;
         _subs = std::make_unique<SubtitleFeed>(link); // a link has none beside it
         PostMessageW(_window, WM_PLAYER_TITLE, 0, reinterpret_cast<LPARAM>(new std::wstring(Wide(_linkTitle))));
     }
@@ -456,7 +464,7 @@ void Presenter::PlayQuality(int quality, double at, bool paused)
             if (r.path == link)
                 at = player::ResumeAt(r.position, r.duration);
     }
-    Event("open at " + std::to_string(at) + " " + link + " " + player::QualityName(q) + (paused ? " paused" : ""));
+    Event("open at " + std::to_string(at) + " " + LinkName() + " " + player::QualityName(q) + (paused ? " paused" : ""));
     MediaSource source = q.source;
     source.duration = _resolved.duration;
     Start(source, at);
@@ -516,7 +524,7 @@ void Presenter::Remember(bool withThumbnail)
 {
     // Status may still describe the file before: trusted once a picture of this one was shown
     if (_file.empty() || !_current || !_shown || (_status.state == PlayerStatus::Failed && !_status.sourceLost) || (_status.duration <= 0 && !Live()) ||
-        _file.find_first_of("\t\r\n") != std::string::npos)
+        _file.find_first_of("\t\r\n") != std::string::npos || (!_linkTitle.empty() && youtube::Secret(_file)))
         return;
     player::Recent entry;
     entry.path = _file;
@@ -646,7 +654,7 @@ void Presenter::Control(const PlayerStatus& status)
         else
         {
             _installFailed = false;
-            LinkFailed(Replace(text::LinkLost, "{service}", std::string(youtube::Service(_link))));
+            LinkFailed(Replace(text::LinkLost, "{service}", youtube::Service(_link)));
         }
     }
     Apply(status);
@@ -702,7 +710,7 @@ UiState Presenter::State(const PlayerStatus& status)
         break;
     case LinkStep::Resolve:
         s.cardHead = youtube::Service(_link);
-        s.cardText = Replace(text::Resolving, "{service}", std::string(youtube::Service(_link)));
+        s.cardText = Replace(text::Resolving, "{service}", youtube::Service(_link));
         s.cardNo = text::Cancel;
         break;
     case LinkStep::Failed:

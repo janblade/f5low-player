@@ -1,5 +1,5 @@
 #pragma once
-// YouTube and Twitch links for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the add-on's
+// Links to videos on the internet for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the add-on's
 // blocking calls (src/youtube). No GPU, no window.
 #include "youtube/YouTube.h"
 
@@ -29,7 +29,7 @@ struct Given
 {
     enum Kind
     {
-        Link,    // to a video or a live stream of YouTube or Twitch
+        Link,    // to a page with a video, a live stream or a video file
         Refused, // any other "://" text
         Other    // a path, or plain words
     } kind = Other;
@@ -79,6 +79,7 @@ class Links
     {
         Job job = Job::Resolve;
         bool done = false;
+        bool needsAddOn = false; // done: asked to resolve, and this link needs the add-on
         std::string error; // done: empty if it worked
         std::string what;  // Install: what is being fetched
         double share = 0;

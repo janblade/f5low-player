@@ -40,8 +40,13 @@ pushed can be read and copied by anyone, for good.
 ## Security rules of the code
 
 - Video files, subtitles, playlists and yt-dlp's answers are untrusted input: bound every size, refuse what is odd.
-- A local file never opens another file or an address. A link opens the video service's own servers only, over https.
-- Stream addresses are secrets: never in a log, a message, the window title or the recent list.
+- A local file never opens another file or an address. A link opens https addresses only: for YouTube and Twitch
+  their own servers, for other sites nothing is played from an address that
+  names this computer or the home network. That is no wall: names are not looked up, FFmpeg and yt-dlp follow redirects
+  themselves (where FFmpeg ended up is checked after), and what yt-dlp asks for on its way is not checked.
+- Stream addresses are secrets: never in a log, a message, the window title or the recent list. Of a link to
+  another site the log has the site's name only, and the recent list keeps no link to a file and none that looks as if
+  it had a key in it; the link to a page it does keep.
 - Programs are started without a shell, with checked arguments; downloaded ones are checked against their hash.
 
 ## Where things are

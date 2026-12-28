@@ -1200,6 +1200,54 @@ void Demux(const std::string& server, const std::string& secure)
         say("sent on to another host", r);
         CHECK(!r.ended && r.packets < 1400 && r.error.find("not the video service") != std::string::npos);
     }
+    // a link to another site: where its server sends it, but only to a public https server; 127.0.0.1 is let through for tests
+    {
+        MediaSource any = agent;
+        any.anySite = true;
+        any.referer = "https://video.example.org/";
+        any.cookies = "a=1; Domain=127.0.0.1; Path=/\nb=2; Domain=example.org; Path=/";
+        const auto open = [&](const std::string& address, bool playlist)
+        {
+            Result out;
+            any.playlist = playlist;
+            try
+            {
+                Demuxer demux(address, nullptr, &any);
+                PacketPtr packet = MakePacket();
+                while (demux.Read(packet.get()))
+                    ++out.packets;
+                out.ended = true;
+            }
+            catch (const std::exception& e)
+            {
+                out.error = e.what();
+            }
+            CHECK(out.error.find("://") == std::string::npos);
+            return out;
+        };
+        Result a = open(url("link_v60.mp4", "move=0.5&needs=1", server), false); // "needs": 403 without the referer and the right cookie
+        say("another site, its headers", a);
+        CHECK(a.ended && a.packets == 1800);
+        a = open(url("link_v60.mp4", "move=0&to=" + moved, server), false);
+        say("another site, sent home", a);
+        CHECK(!a.ended && a.packets == 0 && a.error.find("sent on") != std::string::npos);
+        a = open(url("odd.m3u8", "aes=1", server), true);
+        say("another site, encrypted, cookie", a);
+        CHECK(a.ended && a.packets > 500);
+        for (const char* how : { "away=1", "key=1" })
+        {
+            a = open(url("a0-a1-a2.m3u8", how, server), true);
+            say(how, a);
+            CHECK(!a.ended && a.packets < 200);
+        }
+        for (const char* bad : { "https://localhost/a.mp4", "https://192.168.1.1/a.mp4", "https://router.lan/a.mp4", "https://u:p@example.com/a.mp4", "http://example.com/a.mp4", "file:///C:/Windows/win.ini" })
+        {
+            const double start = Now();
+            CHECK(!open(bad, false).ended && !open(bad, true).ended && Now() - start < 0.5); // refused before anything is sent
+        }
+        any.referer = "x\r\nHost: y";
+        CHECK(open(url("link_v20.mp4", "", server), false).error.find("damaged") != std::string::npos);
+    }
     for (const char* file : { "link_v60.mp4", "link_v20.webm" })
     {
         Result r = read(url(file, "forbid=0.5", server));
@@ -1772,7 +1820,7 @@ void RealLink(const std::wstring& folder, const std::filesystem::path& addOn, co
 {
     const std::atomic<bool> cancel = false;
     double from = Now();
-    const youtube::Video video = youtube::Resolve(addOn, id, { true, true }, cancel);
+    const youtube::Video video = youtube::Resolve(addOn, youtube::PageLink(id).value_or(id), { true, true }, cancel);
     const int n = youtube::Choose(video.qualities, height);
     CHECK(n >= 0);
     if (n < 0)

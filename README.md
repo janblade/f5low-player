@@ -15,7 +15,8 @@ makes the pictures in between**, on your graphics card, while you watch.
 - **Up to 6x the frame rate.** 24 becomes 144. Press <kbd>G</kbd>, pick a multiplier, and the player tells you whether
   it fits your screen exactly.
 - **Plays your files.** The usual formats, with subtitles and sound tracks. Drop a file on the window.
-- **Plays links.** YouTube videos and live streams; Twitch channels, recordings and clips. Paste the link.
+- **Plays links.** YouTube and Twitch, live too, and many other sites; also plain links to a video file or a stream
+  (`.mp4`, `.m3u8`). Paste the link.
 - **Picks up where you left off.** Recent videos wait on the home screen with their place kept.
 - **Steps back when it is too much.** If your card cannot keep up, the player lowers the multiplier or tries another
   generator, and says so.
@@ -75,6 +76,8 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
 
 - **Links** need two free programs, [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com). The player
   asks before it downloads them, and can remove them again. Videos are streamed, not saved.
+- **Other sites** work as far as yt-dlp knows them, and change without notice. Copy-protected services (Netflix, Disney+
+  and the like) and videos behind a sign-in do not play. Links must work over https.
 - **Live streams** have no seeking. Advertisements are not blocked, and videos that need an account do not play.
 - **Generated pictures are a guess.** Fast or tangled movement can smear; <kbd>G</kbd> → Off shows the video as it was
   made.

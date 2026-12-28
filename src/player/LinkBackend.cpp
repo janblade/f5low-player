@@ -14,7 +14,7 @@ std::string Clipboard()
     if (const HANDLE data = GetClipboardData(CF_UNICODETEXT))
         if (const auto* text = static_cast<const wchar_t*>(GlobalLock(data)))
         {
-            out = Utf8(std::wstring(text, wcsnlen(text, (std::min<size_t>)(GlobalSize(data) / 2, 2000))));
+            out = Utf8(std::wstring(text, wcsnlen(text, (std::min<size_t>)(GlobalSize(data) / 2, 20000))));
             GlobalUnlock(data);
         }
     CloseClipboard();

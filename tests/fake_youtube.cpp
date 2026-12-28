@@ -4,6 +4,7 @@
 //   clipboard.txt  what Ctrl+V pastes                                    calls.txt      written: one line a resolve
 // The video's id says the rest: slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
 // twice.. every time; gone.. is refused at every open; live.. is a live stream, liveend.. one that ends after 4 s; host.. has a title made of markup.
+// A link to a file with "page" in it turns out to be a page: it needs the add-on.
 #include "player/Links.h"
 
 #include <windows.h>
@@ -57,8 +58,11 @@ void Remove(const fs::path& folder) { fs::remove(folder / L"fake-installed"); }
 
 youtube::Video Resolve(const fs::path& folder, const std::string& link, const youtube::Decodes&, const std::atomic<bool>& cancel)
 {
+    if (youtube::DirectFile(link) && link.find("page") != std::string::npos && !fs::exists(folder / L"fake-installed"))
+        throw youtube::NeedsAddOn();
     const size_t handle = link.find('@');
-    const std::string id = handle == std::string::npos ? link.substr(link.find_last_of("=/") + 1) : link.substr(handle + 1, link.rfind('/') - handle - 1);
+    const std::string path = link.substr(0, link.find('?'));
+    const std::string id = youtube::SiteOf(link) == youtube::Site::Other ? path.substr(path.rfind('/') + 1) : handle == std::string::npos ? link.substr(link.find_last_of("=/") + 1) : link.substr(handle + 1, link.rfind('/') - handle - 1);
     static std::map<std::string, int> calls;
     const int call = ++calls[id];
     std::ofstream(folder.parent_path() / L"calls.txt", std::ios::app) << id << '\n';

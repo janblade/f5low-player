@@ -69,6 +69,8 @@ std::string SingleFileFormats()
 // A link. One wait for the server may take kWait (then FFmpeg connects again, twice at most), one call kCall in all.
 constexpr int64_t kWait = 8'000'000, kCall = 15'000'000; // microseconds
 bool g_testHttp = false;
+constexpr const char* kSentOn = "the link was sent on to a server that is not the video service's";
+constexpr const char* kSentHome = "the link was sent on to an address that the player does not open";
 
 bool StreamAddress(const std::string& url)
 {
@@ -98,6 +100,20 @@ bool SameService(const std::string& link, const std::string& url)
     return false;
 }
 
+// An address of a link to any other site: on whatever public server, but nowhere else
+bool PublicAddress(const std::string& url)
+{
+    char scheme[16] = {}, user[8] = {}, host[256] = {};
+    int port = -1;
+    av_url_split(scheme, sizeof(scheme), user, sizeof(user), host, sizeof(host), &port, nullptr, 0, url.c_str());
+    if (g_testHttp && std::strcmp(host, "127.0.0.1") == 0)
+        return true;
+    std::string name = host;
+    for (char& c : name)
+        c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    return std::strcmp(scheme, "https") == 0 && !*user && name.size() < sizeof(host) - 1 && PublicHost(name);
+}
+
 bool Refused(int result)
 {
     return result == AVERROR_HTTP_BAD_REQUEST || result == AVERROR_HTTP_UNAUTHORIZED || result == AVERROR_HTTP_FORBIDDEN ||
@@ -111,8 +127,8 @@ void Quiet(void* from, int level, const char* format, va_list arguments)
     if (level > av_log_get_level())
         return;
     const AVClass* of = from ? *static_cast<const AVClass**>(from) : nullptr;
-    if (of && std::strcmp(of->class_name, "URLContext") == 0)
-        return;
+    if (of && (std::strcmp(of->class_name, "URLContext") == 0 || (of->item_name && std::strcmp(of->item_name(from), "hls") == 0)))
+        return; // the playlist reader prints lines of the playlist: an address without its server is one too
     char line[2048];
     va_list copy;
     va_copy(copy, arguments);
@@ -156,6 +172,11 @@ Demuxer::Demuxer(const std::string& file, const std::atomic<bool>* cancel, const
 
 Demuxer::~Demuxer() { avformat_close_input(&_format); }
 
+bool Demuxer::Allowed(const std::string& url) const
+{
+    return _anySite ? PublicAddress(url.starts_with("crypto+") ? url.substr(7) : url) : SameService(_files[0], url);
+}
+
 void Demuxer::CheckCancel() const
 {
     if (_cancel && _cancel->load())
@@ -170,7 +191,7 @@ void Demuxer::Check(int result, const char* what) const
     if (!_network)
         return CheckAv(result, what);
     if (_moved)
-        throw std::runtime_error("the link was sent on to a server that is not the video service's");
+        throw std::runtime_error(_anySite ? kSentHome : kSentOn);
     if (_lost)
         result = _lost;
     if (Refused(result))
@@ -195,8 +216,8 @@ void Demuxer::CheckMoved() const
         return;
     const std::string location = reinterpret_cast<const char*>(at);
     av_free(at);
-    if (location != _files[0] && !SameService(_files[0], location))
-        throw std::runtime_error("the link was sent on to a server that is not the video service's");
+    if (location != _files[0] && !Allowed(location))
+        throw std::runtime_error(_anySite ? kSentHome : kSentOn);
 }
 
 // The same for what a playlist opened, a piece or itself
@@ -205,7 +226,7 @@ bool Demuxer::Astray(AVIOContext* io)
     uint8_t* at = nullptr;
     if (!io || av_opt_get(io, "location", AV_OPT_SEARCH_CHILDREN, &at) < 0 || !at)
         return false;
-    const bool away = !SameService(_files[0], reinterpret_cast<const char*>(at));
+    const bool away = !Allowed(reinterpret_cast<const char*>(at));
     av_free(at);
     if (away)
         _moved = true, _lost = AVERROR(EPERM);
@@ -218,7 +239,7 @@ int Demuxer::OpenAddress(AVIOContext** io, const char* url, int flags, AVDiction
 {
     if (_lost)
         return AVERROR_EXIT;
-    if (!SameService(_files[0], url)) // FFmpeg would skip such a piece and go on
+    if (!Allowed(url)) // FFmpeg would skip such a piece and go on
     {
         _moved = true;
         return _lost = AVERROR(EPERM);
@@ -231,6 +252,10 @@ int Demuxer::OpenAddress(AVIOContext** io, const char* url, int flags, AVDiction
         av_dict_set(&own, "protocol_whitelist", _format->protocol_whitelist, 0);
         if (!_userAgent.empty())
             av_dict_set(&own, "user_agent", _userAgent.c_str(), 0);
+        if (!_referer.empty())
+            av_dict_set(&own, "referer", _referer.c_str(), 0);
+        if (!_cookies.empty()) // FFmpeg sends each to the servers it is for; for a piece it has these and the playlist's own
+            av_dict_set(&own, "cookies", _cookies.c_str(), AV_DICT_DONT_OVERWRITE);
         av_dict_set(&own, "tls_verify", "1", 0); // the default of this build; not to depend on that
         // one long request is held to about the speed of playing; pieces come as fast as the line is
         if (!_playlist)
@@ -284,15 +309,20 @@ void Demuxer::Open(const std::string& file, const MediaSource* link)
     AVDictionary* options = nullptr;
     if (_network)
     {
-        if (!StreamAddress(file))
+        _anySite = link->anySite;
+        if (!StreamAddress(file) || (_anySite && !Allowed(file)))
             throw std::runtime_error("this is not a stream of a link that the player opens");
-        for (const char c : link->userAgent) // a line break would add headers of the sender's choice
-            if (c < 0x20 || c > 0x7E)
-                throw std::runtime_error("the link came with a damaged user agent");
+        for (const std::string* words : { &link->userAgent, &link->referer, &link->cookies })
+            for (const char c : *words) // a line break would add headers of the sender's choice
+                if ((c < 0x20 || c > 0x7E) && !(c == '\n' && words == &link->cookies)) // there it parts one from the next
+                    throw std::runtime_error("the link came with a damaged user agent, referer or cookie");
         static std::once_flag once;
         std::call_once(once, [] { av_log_set_callback(Quiet); });
         _userAgent = link->userAgent;
-        OpenOnly(_format, nullptr, g_testHttp ? "http,https,tls,tcp" : "https,tls,tcp");
+        _referer = link->referer;
+        _cookies = link->cookies;
+        // crypto: a playlist whose pieces are encrypted with a key it names itself (no copy protection)
+        OpenOnly(_format, nullptr, (std::string(g_testHttp ? "http," : "") + (_anySite && _playlist ? "crypto," : "") + "https,tls,tcp").c_str());
         _format->opaque = this;
         _format->io_open = [](AVFormatContext* s, AVIOContext** io, const char* url, int flags, AVDictionary** o) -> int {
             return static_cast<Demuxer*>(s->opaque)->OpenAddress(io, url, flags, o);
@@ -302,8 +332,8 @@ void Demuxer::Open(const std::string& file, const MediaSource* link)
                 static_cast<Demuxer*>(s->opaque)->Astray(io);
                 return avio_close(io);
             };
-        // the two containers links come in, neither a list of other addresses; or a playlist and what its pieces are
-        _format->format_whitelist = av_strdup(_playlist ? "hls,mpegts,mov,aac" : "mov,matroska");
+        // the two containers YouTube's and Twitch's come in, neither a list of other addresses; or a playlist and what its pieces are
+        _format->format_whitelist = av_strdup(_playlist ? "hls,mpegts,mov,aac" : _anySite ? "mov,matroska,mp3,aac" : "mov,matroska");
         if (_playlist)
         {
             // every piece by OpenAddress, on a connection of its own
@@ -311,6 +341,11 @@ void Demuxer::Open(const std::string& file, const MediaSource* link)
             av_dict_set(&options, "http_multiple", "0", 0);
             if (!_live) // a recording begins at its beginning, also one that still grows
                 av_dict_set(&options, "live_start_index", "0", 0);
+            if (_anySite) // pieces may be called anything; what they are is held to the list above
+            {
+                av_dict_set(&options, "allowed_segment_extensions", "ALL", 0);
+                av_dict_set(&options, "extension_picky", "0", 0);
+            }
         }
     }
     else

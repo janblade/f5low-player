@@ -1,6 +1,6 @@
 # YouTube links in the window, driven as tests/player_run.py drives it: f5player_fake with its stand-in add-on and resolver
 # (tests/fake_youtube.cpp), posted messages to the test window only. No internet, no clipboard: paste reads clipboard.txt.
-#   python tests/player_links.py <work folder> flow | failure | lost | cancel | secrets | shots <picture folder> [size..]
+#   python tests/player_links.py <work folder> flow | sites | failure | lost | cancel | secrets | shots <picture folder> [size..]
 # "secrets" looks through everything the runs before it wrote in that work folder.
 import os, re, shutil, sys, time
 
@@ -210,6 +210,45 @@ def flow(work):
     s.close()
 
 
+def sites(work):
+    """other sites than YouTube and Twitch: the log has their names only, a link that holds a key is not kept"""
+    p = Run(work, "sites", ["http://www.example.org/watch/filmaaaaaa1?x=WATCHKEY#t"])
+    p.until("^link example.org$")
+    p.wait(1)
+    check(not p.installed() and not p.calls(), "another site's page asks for the add-on first")
+    p.yes()
+    p.until(r"^open at 0\.0+ example\.org \S+$")
+    p.wait(1.5)
+    check(p.title() == "Fake film filmaaaaaa1", "and plays: " + p.title())
+    p.close()
+    kept = [r.split("\t")[0] for r in open(os.path.join(p.data, "recent.txt"), encoding="utf-8").read().splitlines() if r.startswith("http")]
+    check(kept == ["https://www.example.org/watch/filmaaaaaa1?x=WATCHKEY"], "kept in the list, over https: %s" % kept)
+
+    q = Run(work, "sites_file", ["https://cdn.example.org:8443/a/film.mp4?key=FILESECRET"])
+    q.until(r"^open at 0\.0+ cdn\.example\.org ")
+    q.wait(1.5)
+    check(not q.installed() and not q.count("add-on"), "a link to a file does not ask for the add-on before it looks")
+    q.close()
+    q = Run(work, "sites_page", ["https://example.org/page.mp4"])
+    q.until("^resolve example.org$")
+    q.wait(1)
+    check(not q.count("^open at"), "a page that looks like a file")
+    q.yes()
+    q.until(r"^open at ")
+    check(q.installed(), "asks for the add-on, then plays")
+    q.close()
+    for n, bad in enumerate(("https://192.168.1.1/film.mp4", "https://router.local/film.mp4", "http://localhost:32400/film.mp4", "https://me:pass@example.org/film.mp4")):
+        r = Run(work, "sites_no%d" % n, [bad])
+        r.wait(1.5)
+        check(r.count("^refused ") == 1 and not r.count("^link |^open at|^resolve"), "refused: " + bad)
+        r.close()
+    for run in (p, q):
+        check("WATCHKEY" not in open(run.log, encoding="utf-8").read(), "no address in the log")
+    listed = open(os.path.join(work, "data_sites_file", "recent.txt"), encoding="utf-8").read() if os.path.exists(os.path.join(work, "data_sites_file", "recent.txt")) else ""
+    logs = open(os.path.join(work, "sites_file.log"), encoding="utf-8").read() if os.path.exists(os.path.join(work, "sites_file.log")) else "FILESECRET"
+    check("FILESECRET" not in listed + logs, "a link with a key in it: not in the list, not in the log")
+
+
 def failure(work):
     p = Run(work, "failure", marks=["fail-install"])
     p.wait(1.5)
@@ -375,7 +414,7 @@ def shots(work, out, *only):
         p = start("first")
         picture(p, "home")
         p.field()
-        p.type("https://example.com/video")
+        p.type("example.com/video")
         p.keys(ENTER)
         picture(p, "home_not_a_link")
         p.ctrl("A")
@@ -426,7 +465,7 @@ def shots(work, out, *only):
         p.keys(SPACE, then=0.5)
         picture(p, "hostile_title")
         check(p.title().startswith('<button data-cmd="close">{{x}}</button> & "quotes"'), "the title as it is: " + p.title())
-        drop(p, "https://example.com/x")
+        drop(p, "https://192.168.1.1/x")
         picture(p, "refused_while_playing")
         p.close()
 

@@ -1,4 +1,5 @@
 #include "Links.h"
+#include "ui/Text.h"
 
 #include <windows.h>
 
@@ -11,8 +12,9 @@ namespace player
 {
 std::string CleanText(const std::string& text)
 {
+    constexpr size_t kMost = 20000; // above what a link may have: one too long is refused, not cut
     std::string out;
-    for (size_t k = 0; k < text.size() && out.size() < 2000; ++k)
+    for (size_t k = 0; k < text.size() && out.size() < kMost; ++k)
     {
         const unsigned char c = text[k];
         if (c == 0xC2 && k + 1 < text.size() && static_cast<unsigned char>(text[k + 1]) < 0xA0) // U+0080..U+009F
@@ -59,6 +61,8 @@ bool StreamOver(const std::string& sentence)
 
 std::string QualityName(const youtube::Quality& q)
 {
+    if (q.height == 0)
+        return text::OnlyQuality;
     return std::to_string(q.height) + "p" + (q.fps > 30.5 ? std::to_string(std::lround(q.fps)) : "");
 }
 
@@ -118,6 +122,10 @@ struct Links::Shared
                                 news.what = what, news.share = share, fresh = true;
                         },
                         *r.cancel);
+            }
+            catch (const youtube::NeedsAddOn&)
+            {
+                end.needsAddOn = true;
             }
             catch (const std::exception& e) // a cancelled one too: its number is old by then
             {

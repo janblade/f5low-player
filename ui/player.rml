@@ -24,7 +24,7 @@
                 <p id="openhint"/>
                 <div id="herorow">
                     <button id="choose" data-cmd="open"/>
-                    <div id="linkbox"><input type="text" id="linkfield" maxlength="2000"/><button id="linkplay" data-cmd="link"/></div>
+                    <div id="linkbox"><input type="text" id="linkfield" maxlength="20000"/><button id="linkplay" data-cmd="link"/></div>
                 </div>
                 <p id="linkwhy"/>
                 <div id="addon">

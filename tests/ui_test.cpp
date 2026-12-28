@@ -541,6 +541,10 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     crunchySign.signing = true, crunchySign.signsTo = player::SourceCrunchyroll, crunchySign.cardHead = "Sign in to Crunchyroll", crunchySign.cardNo = "Cancel", crunchySign.signCode = "ABCD12", crunchySign.signMinutes = 5;
     crunchySign.cardText = "Shows what you watched on Crunchyroll and lets you look through its shows, here in the player. Its episodes do not play here yet.";
     notYet.cardHead = text::NotYetHead, notYet.cardText = text::CrunchyNoPlay, notYet.cardNo = "Close";
+    UiState twitchNoAnswer = connected, crunchyNoAnswer = crunchyBrowse, crunchyNoRecents = crunchyNone;
+    for (UiState* s : { &twitchNoAnswer, &crunchyNoAnswer })
+        s->onAir = {}, s->onAir.error = "It did not answer. Check the internet connection.";
+    crunchyNoRecents.recentFailed = true, crunchyNoRecents.recentNote = "The list did not load. Crunchyroll did not answer. Check the internet connection.";
     std::vector<State> states = {
         { "end", AtEnd(true), {} },              { "end-local", AtEnd(false), {} },
         { "end-nolist", noList, {} },            { "refused", refused, {} },
@@ -581,6 +585,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
         { "crunchyroll-blocked", On(player::SourceCrunchyroll, player::TabBrowse), {} }, { "crunchyroll-blocked-folder", crunchyBlocked, {} },
         { "crunchyroll-recents", crunchyRecents, {} }, { "crunchyroll-recents-empty", crunchyNone, {} }, { "crunchyroll-browse", crunchyBrowse, {} },
         { "crunchyroll-results", crunchyFound, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, -2, VK_DOWN } }, { "crunchyroll-show", crunchyShow, {} }, { "crunchyroll-show-noseason", crunchyNoSeason, {} },
+        { "twitch-noanswer", twitchNoAnswer, {} }, { "crunchyroll-noanswer", crunchyNoAnswer, {} }, { "crunchyroll-recents-noanswer", crunchyNoRecents, {} },
         { "crunchyroll-signin", crunchyConnect, {} }, { "crunchyroll-sign", crunchySign, {} }, { "crunchyroll-notyet", notYet, {} },
         // the cheetah starts at 0.6 s: sprint, gathering, the boom, easing off, leaving under the window buttons' edge
         { "cheetah-sprint", moving, {}, 1.2 },   { "cheetah-gathering", moving, {}, 2.2 },

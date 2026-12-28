@@ -679,6 +679,7 @@ def playlist(work):
     check(p.title() == "Fake film shortlista1", "the first one plays, then it waits")
     p.until(r"^open at .*shortlista2 ", timeout=15)
     p.until("^up next$", 2, timeout=15)
+    p.drawn()  # before that Escape goes home
     p.keys(ESC, then=6)
     check(p.title() == "Fake film shortlista2" and p.count("^open at") == 2, "Escape: nothing starts by itself")
     p.keys(PAGE_DOWN)
@@ -695,6 +696,7 @@ def playlist(work):
     p.until(r"^open at .*shortlista2 ")
     p.until("^listed 3$")
     p.until("^up next$", timeout=15)
+    p.drawn()
     p.keys(ENTER)
     p.until(r"^open at .*rowlistaaa3 ")
     check(p.calls() == ["shortlista2", "rowlistaaa3"], "a video in a playlist goes on from its place; Play now: %s" % p.calls())

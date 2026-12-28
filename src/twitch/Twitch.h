@@ -7,7 +7,7 @@
 namespace twitch
 {
 // The player's own registration at dev.twitch.tv: not a secret. Empty: the sign-in is not offered.
-inline constexpr const char* ClientId = "";
+inline constexpr const char* ClientId = "vkk8ha73heum703lsvfappx03qzy6f";
 
 struct Request
 {

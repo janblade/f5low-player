@@ -341,11 +341,7 @@ void Presenter::OpenLink(const std::string& pageLink, const std::string& list)
         return Problem(text::NoFolder);
     _link = pageLink;
     Event("link " + LinkName());
-    const youtube::AddOn a = _backend.state(_addOnFolder);
-    _addOnBytes = static_cast<double>(a.downloadBytes);
-    if (a.installed || youtube::DirectFile(pageLink))
-        return Resolve();
-    _step = LinkStep::Ask;
+    Begin();
 }
 
 void Presenter::Follow(const std::string& pageLink, const std::string& list)
@@ -357,12 +353,30 @@ void Presenter::Follow(const std::string& pageLink, const std::string& list)
     _next = pageLink;
     _installFailed = _forSearch = false;
     Event("next " + LinkName());
+    Begin();
+}
+
+void Presenter::Begin()
+{
+    const player::Source* const source = player::ClaimedBy(_backend.sources, Asked());
     const youtube::AddOn a = _backend.state(_addOnFolder);
-    _addOnBytes = static_cast<double>(a.downloadBytes);
-    if (a.installed || youtube::DirectFile(pageLink))
+    const player::Readiness ready = source ? source->ready(_addOnFolder, Asked())
+                                           : player::Readiness { a.installed || youtube::DirectFile(Asked()) ? player::Readiness::Ready : player::Readiness::NeedsAddOn, {} };
+    if (ready.state == player::Readiness::CannotWork)
+        return Cannot(player::CleanSentence(ready.why));
+    if (ready.state != player::Readiness::NeedsAddOn)
         return Resolve();
+    _addOnBytes = static_cast<double>(a.downloadBytes);
     _step = LinkStep::Ask;
     _dirty = true;
+}
+
+void Presenter::Cannot(const std::string& why)
+{
+    _step = LinkStep::Cannot;
+    _linkError = why;
+    _dirty = true;
+    Event("cannot play: " + why);
 }
 
 // Asks once for a key; what came in the last 15 minutes is shown again without asking. Neither the key nor what comes is logged.
@@ -383,12 +397,12 @@ void Presenter::Look(Lookup& l, const std::string& key)
     {
         l.found = at->second.second;
         if (key[0] == 'c')
-            std::erase_if(l.found, [this](const youtube::Found& f) { return f.link == _file; });
+            std::erase_if(l.found, [this](const player::Row& f) { return f.id == _file; });
         return;
     }
     l.loading = true;
     Event(key[0] == 'c' ? "list channel" : key[0] == 'p' ? "list playlist" : "list search");
-    l.links->Start(player::Links::Job::List, key);
+    l.links->Start(player::Links::Job::List, key, {}, player::SourceYouTube);
 }
 
 bool Presenter::LookupNews(Lookup& l)
@@ -399,10 +413,10 @@ bool Presenter::LookupNews(Lookup& l)
     l.loading = false;
     l.error = news->needsAddOn ? std::string(text::ListNeedsAddOn) : news->error;
     if (l.error.empty())
-        _listed[l.key] = { Clock::Qpc(), news->found };
-    l.found = std::move(news->found);
+        _listed[l.key] = { Clock::Qpc(), news->rows };
+    l.found = std::move(news->rows);
     if (l.key[0] == 'c')
-        std::erase_if(l.found, [this](const youtube::Found& f) { return f.link == _file; });
+        std::erase_if(l.found, [this](const player::Row& f) { return f.id == _file; });
     Event("listed " + std::to_string(l.found.size()) + (l.error.empty() ? "" : ": " + l.error));
     return true;
 }
@@ -432,7 +446,7 @@ void Presenter::AccountNews()
 int Presenter::InList() const
 {
     for (size_t k = 0; k < _playlist.found.size(); ++k)
-        if (_playlist.found[k].link == _file)
+        if (_playlist.found[k].id == _file)
             return static_cast<int>(k);
     return -1;
 }
@@ -440,7 +454,7 @@ int Presenter::InList() const
 void Presenter::PlayInList(int at)
 {
     if (at >= 0 && at < static_cast<int>(_playlist.found.size()) && _step == LinkStep::None)
-        Follow(std::string(_playlist.found[at].link), _playlist.key.substr(1));
+        Follow(std::string(_playlist.found[at].id), _playlist.key.substr(1));
 }
 
 // At the end of a playlist's video the next one starts after 5 s, unless the user says no. If it does not start, it is not tried again.
@@ -483,11 +497,13 @@ void Presenter::Lists()
         _dirty = true;
     std::vector<std::string> links;
     for (const Lookup* l : { &_search, &_channel })
-        for (const youtube::Found& f : l->found)
-            links.push_back(f.link);
+        for (const player::Row& f : l->found)
+            if (!f.picture.empty())
+                links.push_back(f.picture);
     if (AtEnd() && Neighbour(1))
-        for (const youtube::Found& f : Following())
-            links.push_back(f.link);
+        for (const player::Row& f : Following())
+            if (!f.picture.empty())
+                links.push_back(f.picture);
     _pictures->Want(links);
 }
 
@@ -507,10 +523,10 @@ void Presenter::Search(const std::string& typed)
         return;
     if (!_search.error.empty()) // Enter again is the user's own second try
         _search.key.clear();
-    if (const youtube::AddOn a = _backend.state(_addOnFolder); !a.installed)
+    if (player::ById(_backend.sources, player::SourceYouTube)->ready(_addOnFolder, "s" + words).state == player::Readiness::NeedsAddOn)
     {
         _links->Cancel();
-        _addOnBytes = static_cast<double>(a.downloadBytes);
+        _addOnBytes = static_cast<double>(_backend.state(_addOnFolder).downloadBytes);
         _wantedWords = words;
         _forSearch = true;
         _step = LinkStep::Ask;
@@ -566,7 +582,7 @@ void Presenter::OfferCopied()
 }
 
 // The end card's rows: what comes next in the playlist
-std::vector<youtube::Found> Presenter::Following() const
+std::vector<player::Row> Presenter::Following() const
 {
     const auto from = _playlist.found.begin() + InList() + 1;
     return { from, from + (std::min<ptrdiff_t>)(_playlist.found.end() - from, youtube::kListed) };
@@ -612,6 +628,14 @@ UiList Presenter::Show(const player::Account::Results& r) const
                 detail += (detail.empty() ? "" : " \xC2\xB7 ") + more;
         out.rows.push_back({ e.name, detail, "", nullptr, opens ? RowOf(e) : e.link, opens });
     }
+    return out;
+}
+
+std::vector<UiRow> Presenter::Rows(const std::vector<player::Row>& rows) const
+{
+    std::vector<UiRow> out;
+    for (const player::Row& r : rows)
+        out.push_back({ r.title, r.detail, r.live ? text::Live : Length(r.duration), _pictures->Get(r.picture), r.id, r.opens });
     return out;
 }
 
@@ -719,6 +743,8 @@ void Presenter::LinkNews()
         _step = LinkStep::Ask;
         return;
     }
+    if (!news->refused.empty())
+        return Cannot(news->refused);
     if (!_next.empty())
     {
         if (!news->error.empty())
@@ -727,9 +753,9 @@ void Presenter::LinkNews()
         CloseFile();
         _link = link;
     }
-    if (_file.empty() && news->error.empty() && !news->video.list.empty()) // the link was the playlist's
+    if (_file.empty() && news->error.empty() && !news->rows.empty()) // the link was the playlist's
     {
-        _listed["p" + _askedList] = { Clock::Qpc(), news->video.list };
+        _listed["p" + _askedList] = { Clock::Qpc(), news->rows };
         _link = news->video.link;
     }
     if (Live() && (player::StreamOver(news->error) || (news->error.empty() && !news->video.live && !_over)))
@@ -1159,6 +1185,11 @@ UiState Presenter::State(const PlayerStatus& status)
         s.cardText = text::ClearText;
         s.cardYes = text::Clear;
         s.cardNo = text::Cancel;
+        break;
+    case LinkStep::Cannot:
+        s.cardHead = text::ErrorHead;
+        s.cardText = _linkError;
+        s.cardNo = text::Close;
         break;
     case LinkStep::Failed:
         s.cardHead = _over ? text::LiveOver : text::LinkFailed;

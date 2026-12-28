@@ -7,7 +7,9 @@
 // The video's id says the rest: short.. is 3 s long, shortnolist.. has a channel without a list; slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
 // twice.. every time; gone.. is refused at every open; live.. is a live stream, liveend.. one that ends after 4 s; host.. has a title made of markup.
 // A link to a file with "page" in it turns out to be a page: it needs the add-on.
+#include "made_up_source.h"
 #include "player/Links.h"
+#include "player/Sources.h"
 
 #include <windows.h>
 
@@ -183,4 +185,7 @@ twitch::Answer Twitch(const twitch::Request& r, const char*, const std::atomic<b
 }
 } // namespace
 
-player::LinkBackend player::Backend() { return { State, Install, Remove, Resolve, List, Picture, Browser, Copies, Clipboard, Copy, { Twitch, "fake" } }; }
+player::LinkBackend player::Backend()
+{
+    return { State, Install, Remove, Resolve, List, Picture, Browser, Copies, Clipboard, Copy, { Twitch, "fake" }, { YouTubeSource({ State, Resolve, List }), made_up::Source() } };
+}

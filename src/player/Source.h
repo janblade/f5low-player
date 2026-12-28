@@ -95,4 +95,5 @@ Resolved Checked(const Source& source, const std::string& link, Resolved resolve
 std::string CleanTitle(const std::string& text, int most = 200);
 // Its sentences go on screen and into the log: one that holds an address is not repeated.
 std::string WithoutAddress(const std::string& sentence);
+std::string CleanSentence(const std::string& sentence); // both
 } // namespace player

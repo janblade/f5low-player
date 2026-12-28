@@ -212,7 +212,7 @@ add_custom_command(TARGET pipeline_test POST_BUILD COMMAND ${CMAKE_COMMAND} -E c
   ${FFMPEG}/bin/swresample-7.dll $<TARGET_FILE_DIR:pipeline_test>)
 
 # The sources of videos and what the player asks them (src/player/Source.h)
-add_library(sources STATIC src/player/Source.cpp)
+add_library(sources STATIC src/player/Source.cpp src/player/Sources.cpp)
 target_include_directories(sources PUBLIC src)
 target_link_libraries(sources PUBLIC youtube)
 target_compile_options(sources PRIVATE /W4)

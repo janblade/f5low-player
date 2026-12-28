@@ -31,6 +31,8 @@ std::string WithoutAddress(const std::string& sentence)
     return sentence;
 }
 
+std::string CleanSentence(const std::string& sentence) { return WithoutAddress(CleanTitle(sentence, 400)); }
+
 std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
 {
     std::erase_if(rows, [&](const Row& r) {
@@ -54,7 +56,7 @@ std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
 Resolved Checked(const Source& source, const std::string& link, Resolved r)
 {
     if (!r.refused.empty())
-        return { {}, {}, WithoutAddress(CleanTitle(r.refused, 400)) };
+        return { {}, {}, CleanSentence(r.refused) };
     r.video.title = CleanTitle(r.video.title);
     r.video.channel = CleanTitle(r.video.channel);
     const bool listed = !r.list.empty();

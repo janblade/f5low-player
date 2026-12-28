@@ -112,6 +112,7 @@ class Presenter
         Install, // for the link _link, or an update if that is empty
         Resolve,
         Failed,
+        Cannot,  // its source says it cannot be played here
         Offer, // the link copied in the browser
         Clear  // may the source's recent list be cleared?
     };
@@ -119,14 +120,16 @@ class Presenter
     void OpenLink(const std::string& pageLink, const std::string& list = {});
     void Follow(const std::string& pageLink, const std::string& list = {}); // the open video stays until this one can start
     const std::string& Asked() const { return _next.empty() ? _link : _next; } // the link the message is about
-    // Lists of videos (youtube::List): the ended video's channel, and a search
+    void Begin();                          // with the link asked for: resolve it, or say what is missing
+    void Cannot(const std::string& why);
+    // Lists of videos, all YouTube's: the ended video's channel, a playlist, and a search
     struct Lookup
     {
         std::unique_ptr<player::Links> links;
-        std::string key; // LinkBackend::list; empty: nothing asked
+        std::string key; // the page (Source::open); empty: nothing asked
         bool loading = false;
         std::string error;
-        std::vector<youtube::Found> found;
+        std::vector<player::Row> found;
     };
     bool Refused() const { return _step == LinkStep::Failed && !_over && (!_next.empty() || _file.empty()) && !_installFailed && !Asked().empty() && !youtube::DirectFile(Asked()); }
     void Look(Lookup& lookup, const std::string& key);
@@ -137,13 +140,14 @@ class Presenter
     int InList() const; // the open video's place in the playlist; -1: in none
     bool Neighbour(int by) const { const int at = InList(); return at >= 0 && at + by >= 0 && at + by < static_cast<int>(_playlist.found.size()); }
     void PlayInList(int at);
-    std::vector<youtube::Found> Following() const;
+    std::vector<player::Row> Following() const;
     void Search(const std::string& typed);
     void OpenSite(int site);
     void LeaveSite();
     void OfferCopied();
     UiList Show(const Lookup& lookup) const;
     UiList Show(const player::Account::Results& r) const;
+    std::vector<UiRow> Rows(const std::vector<player::Row>& rows) const;
     std::vector<UiRow> Rows(const std::vector<youtube::Found>& found) const;
     bool AtEnd() const { return !_file.empty() && !Live() && _status.state == PlayerStatus::Ended; }
     std::string LinkName() const;
@@ -236,7 +240,7 @@ class Presenter
     std::string _askedList;    // the playlist of the link being opened; it counts once that plays
     double _nextAt = 0;        // when the next one of the playlist starts; 0: it does not
     bool _nextOff = false;     // the user does not want it, or it was tried
-    std::map<std::string, std::pair<double, std::vector<youtube::Found>>> _listed; // by key: when, and what came
+    std::map<std::string, std::pair<double, std::vector<player::Row>>> _listed; // by key: when, and what came
     std::unique_ptr<player::Pictures> _pictures;
     std::unique_ptr<player::Account> _account; // Twitch
     player::Account::View _twitch; // its last news

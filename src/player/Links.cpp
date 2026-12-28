@@ -134,7 +134,7 @@ struct Links::Shared
             }
             catch (const std::exception& e) // a cancelled one too: its number is old by then
             {
-                end.error = WithoutAddress(CleanTitle(e.what(), 400));
+                end.error = CleanSentence(e.what());
             }
             lock.lock();
             if (r.number == newest)

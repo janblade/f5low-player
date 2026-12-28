@@ -1,6 +1,6 @@
 # YouTube links in the window, driven as tests/player_run.py drives it: f5player_fake with its stand-in add-on and resolver
 # (tests/fake_youtube.cpp), posted messages to the test window only. No internet, no clipboard: paste reads clipboard.txt.
-#   python tests/player_links.py <work folder> home | flow | sites | failure | lost | cancel | secrets | shots <picture folder> [size..]
+#   python tests/player_links.py <work folder> home | flow | sites | source | failure | lost | cancel | secrets | shots <picture folder> [size..]
 # "secrets" looks through everything the runs before it wrote in that work folder.
 import os, re, shutil, sys, time
 
@@ -329,6 +329,45 @@ def sites(work):
     listed = open(os.path.join(work, "data_sites_file", "recent.txt"), encoding="utf-8").read() if os.path.exists(os.path.join(work, "data_sites_file", "recent.txt")) else ""
     logs = open(os.path.join(work, "sites_file.log"), encoding="utf-8").read() if os.path.exists(os.path.join(work, "sites_file.log")) else "FILESECRET"
     check("FILESECRET" not in listed + logs, "a link with a key in it: not in the list, not in the log")
+
+
+def source(work):
+    """a source that does not exist and means no good (tests/made_up_source.h), through the window's own ways"""
+    SITE = "https://made-up.example/"
+    p = Run(work, "source")
+    p.wait(1.5)
+    drop(p, SITE + "refused")
+    p.until("^cannot play: Playing this is not set up yet.$")
+    check(p.count("^resolve made-up.example$") == 1 and not p.count("add-on|^link failed"), "it needs no add-on, and says why it does not play")
+    p.keys(TAB, ENTER, then=0.5)  # the card's one button
+    check(p.count("^card no") == 1 and p.count("^resolve ") == 1, "Close, and no second try")
+    drop(p, SITE + "nowhere")
+    p.until("^cannot play: This cannot work on this PC.$")
+    check(p.count("^resolve ") == 1, "one that cannot work here is not asked")
+    p.keys(ESC, then=0.3)
+    drop(p, SITE + "file")
+    p.until("^link failed: Made-up sent an answer")
+    p.keys(ESC, then=0.3)
+    check(p.title() == "F5Low Player" and not p.count("^open at"), "a file of this computer in its answer is not opened")
+    drop(p, SITE + "never")
+    p.until("^resolve made-up.example$", 3)
+    p.wait(1)
+    p.keys(ESC, then=0.5)
+    check(p.count("^card no") == 4, "Cancel while it does not answer")
+    drop(p, SITE + "film")
+    p.until("^open at .*made-up.example 720p")
+    p.wait(1.5)
+    check(p.title() == '<button data-cmd="close">{{x}}</button> &', "its title is text, without what cannot be seen: " + p.title())
+    p.keys(BACK, then=0.8)
+    p.ctrl("1")
+    recent = lines(p, "recent.txt")[1:]
+    check(len(recent) == 1 and recent[0].startswith(SITE + "film\t"), "only what played is kept: %s" % recent)
+    drop(p, SITE + "never")
+    p.wait(0.5)
+    start = time.time()
+    p.close()
+    check(time.time() - start < 2, "closed while it does not answer")
+    check("SECRET" not in open(p.log, encoding="utf-8").read(), "no stream address in the log")
 
 
 def failure(work):

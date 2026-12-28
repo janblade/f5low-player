@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <functional>
 #include <mutex>
 
 using namespace twitch;
@@ -18,6 +19,7 @@ std::mutex m;
 std::vector<Request> asked;
 std::string replies[5]; // device, token, validate, streams, revoke: "<status> <body>", "" = no connection
 const char* const Names[] = { "/oauth2/device", "/oauth2/token", "/oauth2/validate", "/helix/streams/followed", "/oauth2/revoke" };
+std::function<void(const Request&)> onAsk, onAskFree; // under the lock, and before it: may block
 enum { Device, Token, Validate, Streams, Gone };
 
 const std::string Good[] = {
@@ -31,6 +33,8 @@ Answer Fake(const Request& r, const char* clientId, const std::atomic<bool>& can
 {
     if (cancel)
         throw youtube::Cancelled();
+    if (onAskFree)
+        onAskFree(r);
     std::lock_guard lock(m);
     asked.push_back(r);
     CHECK(std::string(clientId) == "us");
@@ -39,7 +43,10 @@ Answer Fake(const Request& r, const char* clientId, const std::atomic<bool>& can
         {
             if (replies[k].empty())
                 throw std::runtime_error("Twitch did not answer. Check the internet connection.");
-            return { std::stoi(replies[k]), replies[k].substr(4) };
+            const Answer a { std::stoi(replies[k]), replies[k].substr(4) };
+            if (onAsk) // what it says next time
+                onAsk(r);
+            return a;
         }
     CHECK(!"an address nobody expects");
     return {};
@@ -50,6 +57,7 @@ void Reset()
 {
     std::lock_guard lock(m);
     asked.clear();
+    onAsk = nullptr;
     for (int k = 0; k < 5; ++k)
         replies[k] = Good[k];
 }
@@ -105,44 +113,55 @@ void Asking()
     Key key;
     Say(Token, R"(400 {"status":400,"message":"authorization_pending"})");
     CHECK(service.Ask(c, key, go) == Said::Waiting && key.access.empty());
+    Say(Token, R"(400 {"message":"slow_down"})");
+    CHECK(service.Ask(c, key, go) == Said::Slower);
     Say(Token, "500 oops");
     CHECK(service.Ask(c, key, go) == Said::Waiting);
     Say(Token, R"(400 {"status":400,"message":"invalid device code"})");
     CHECK(service.Ask(c, key, go) == Said::No);
+    Say(Token, R"(200 {"access_token":"a\u0000b","refresh_token":"r"})");
+    CHECK(!Why([&] { service.Ask(c, key, go); }).empty() && key.access.empty());
     Say(Token, Good[Token]);
     CHECK(service.Ask(c, key, go) == Said::Yes);
-    CHECK(key.access == "acc1" && key.refresh == "ref1" && key.login == "some_one" && key.id == "12345");
-    // a key that can do more than the card says, or was made for another program, is refused
-    for (const char* bad : { R"(200 {"client_id":"us","login":"a","scopes":["user:read:follows","chat:edit"],"user_id":"1"})", R"(200 {"client_id":"us","login":"a","scopes":["chat:edit"],"user_id":"1"})",
-                             R"(200 {"client_id":"other","login":"a","scopes":["user:read:follows"],"user_id":"1"})", R"(200 {"client_id":"us","login":"a b","scopes":["user:read:follows"],"user_id":"1"})",
-                             R"(200 {"client_id":"us","login":"a","scopes":["user:read:follows"],"user_id":"1&x"})", R"(200 {"client_id":"us","login":"a","user_id":"1"})" })
-    {
-        Say(Validate, bad);
-        CHECK(!Why([&] { service.Ask(c, key, go); }).empty());
-    }
+    CHECK(asked.back().form == "client_id=us&scopes=user%3Aread%3Afollows&device_code=devSECRET&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant%2Dtype%3Adevice%5Fcode");
+    CHECK(key.access == "acc1" && key.refresh == "ref1");
 }
 
 void Checking()
 {
     Reset();
     Key key { "acc0", "ref/0+", "", "" };
-    bool changed = true;
-    CHECK(service.Check(key, changed, go) && !changed && key.access == "acc0" && key.login == "some_one");
+    CHECK(service.Validate(key, go) && key.access == "acc0" && key.login == "some_one" && key.id == "12345");
+    CHECK(asked.back().key == "acc0" && asked.back().form.empty());
+    // a key that can do more than the card says, or was made for another program, is refused
+    for (const char* bad : { R"(200 {"client_id":"us","login":"a","scopes":["user:read:follows","chat:edit"],"user_id":"1"})", R"(200 {"client_id":"us","login":"a","scopes":["chat:edit"],"user_id":"1"})",
+                             R"(200 {"client_id":"other","login":"a","scopes":["user:read:follows"],"user_id":"1"})", R"(200 {"client_id":"us","login":"a b","scopes":["user:read:follows"],"user_id":"1"})",
+                             R"(200 {"client_id":"us","login":"a","scopes":["user:read:follows"],"user_id":"1&x"})", R"(200 {"client_id":"us","login":"a","user_id":"1"})", "503 x", "" })
+    {
+        Say(Validate, bad);
+        Key k = key;
+        CHECK(!Why([&] { service.Validate(k, go); }).empty());
+    }
     Say(Validate, "401 {}");
-    CHECK(service.Check(key, changed, go) && changed && key.access == "acc1" && key.refresh == "ref1");
-    CHECK(asked.back().form == "client_id=us&grant_type=refresh_token&refresh_token=ref%2F0%2B");
+    CHECK(!service.Validate(key, go));
+    key.login = "some_one", key.id = "12345";
+    CHECK(service.Renew(key, go) && key.access == "acc1" && key.refresh == "ref1" && key.id == "12345");
+    CHECK(asked.back().form == "client_id=us&grant_type=refresh_token&refresh_token=ref%2F0%2B" && asked.back().key.empty());
     Say(Token, R"(400 {"message":"Invalid refresh token"})");
-    CHECK(!service.Check(key, changed, go) && !changed);
+    CHECK(!service.Renew(key, go));
     Say(Token, ""); // no connection is not a no
-    CHECK(!Why([&] { service.Check(key, changed, go); }).empty());
+    CHECK(!Why([&] { service.Renew(key, go); }).empty() && key.refresh == "ref1");
 
-    const auto live = service.Live(key, go);
+    std::vector<youtube::Found> live;
+    CHECK(service.Live(key, live, go) && asked.back().key == "acc1" && asked.back().url.ends_with("user_id=12345"));
     CHECK(live.size() == 2 && live[0].link == "https://www.twitch.tv/a_b" && live[0].title == "A B" && live[0].live && live[1].title == "cc");
     CHECK(live[0].channel.find('\n') == std::string::npos);
-    for (const char* bad : { "200 {}", "200 x", "401 {}", "" })
+    Say(Streams, "401 {}");
+    CHECK(!service.Live(key, live, go));
+    for (const char* bad : { "200 {}", "200 x", "500 {}", "" })
     {
         Say(Streams, bad);
-        CHECK(!Why([&] { service.Live(key, go); }).empty());
+        CHECK(!Why([&] { service.Live(key, live, go); }).empty());
     }
 }
 
@@ -162,20 +181,37 @@ void Files(const fs::path& file)
     CHECK(Load(file).access.empty());
     fs::remove(file);
     CHECK(Load(file).access.empty());
+    std::ofstream(file.wstring() + L".new") << "left by a crash";
+    Save(file, key);
+    std::ofstream(file.wstring() + L".new") << "left by a crash";
+    CHECK(Delete(file) && !fs::exists(file) && !fs::exists(file.wstring() + L".new") && Delete(file));
     CHECK(!Why([&] { Save(file.parent_path() / L"no such folder" / L"x", key); }).empty());
 }
 
 template <typename Test> bool Until(player::Account& a, Test test)
 {
-    for (int k = 0; k < 900; ++k, Sleep(10))
+    for (int k = 0; k < 1500; ++k, Sleep(10))
         if (test(a.Now()))
             return true;
     return false;
 }
+using View = player::Account::View;
+bool Listed(const View& v) { return v.listed && !v.loading; }
+const char* const Renewed = R"(200 {"access_token":"acc2","refresh_token":"ref2"})";
+const Key Kept { "acc3", "ref3", "some_one", "1" };
+
+std::string Revoked() // the keys told to Twitch
+{
+    std::lock_guard lock(m);
+    std::string all;
+    for (const Request& r : asked)
+        if (r.url.ends_with("/revoke"))
+            all += r.form.substr(r.form.rfind('=') + 1) + " ";
+    return all;
+}
 
 void SignIn(const fs::path& file)
 {
-    using View = player::Account::View;
     Reset();
     {
         player::Account none({ Fake, "" }, file);
@@ -190,11 +226,12 @@ void SignIn(const fs::path& file)
         a.Look();
         CHECK(!a.Now().loading);
 
-        Say(Token, R"(400 {"message":"authorization_pending"})");
-        a.Connect();
+        a.Connect(); // Twitch would say yes at the first question
         CHECK(Until(a, [](const View& v) { return v.code == "ABCDEFGH" && v.signing; }) && a.News());
         a.Cancel();
-        CHECK(!a.Now().signing && a.Now().code.empty() && !fs::exists(file));
+        CHECK(!a.Now().signing && a.Now().code.empty());
+        Sleep(5500);
+        CHECK(a.Now().name.empty() && !fs::exists(file) && Count("/token") == 0);
 
         Say(Device, "");
         a.Connect();
@@ -206,10 +243,14 @@ void SignIn(const fs::path& file)
         CHECK(Until(a, [](const View& v) { return v.ended && v.problem.starts_with("Twitch says no"); }));
         CHECK(!fs::exists(file));
 
+        // Twitch gives out a key, but is gone before it says whose: tried again with the same key
         Say(Token, Good[Token]);
+        Say(Validate, "");
         a.Connect();
-        CHECK(Until(a, [](const View& v) { return v.name == "some_one" && !v.signing && v.listed && !v.loading; }));
-        CHECK(a.Now().live.size() == 2 && fs::exists(file) && a.Now().code.empty());
+        CHECK(Until(a, [](const View&) { return Count("/validate") == 1; }));
+        Say(Validate, Good[Validate]);
+        CHECK(Until(a, [](const View& v) { return v.name == "some_one" && !v.signing && Listed(v); }));
+        CHECK(a.Now().live.size() == 2 && fs::exists(file) && a.Now().code.empty() && Count("/token") == 2 && Revoked().empty());
         const int before = Count("");
         a.Look(); // within the minute: no new request
         Sleep(50);
@@ -222,34 +263,146 @@ void SignIn(const fs::path& file)
         Sleep(50);
         CHECK(a.Now().name == "some_one" && Count("") == before);
         Say(Validate, "401 {}");
-        Say(Token, R"(200 {"access_token":"acc2","refresh_token":"ref2"})");
+        Say(Token, Renewed);
+        onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate]; };
         a.Look();
-        CHECK(Until(a, [](const View& v) { return v.listed && !v.loading; }));
+        CHECK(Until(a, Listed));
         CHECK(Load(file).refresh == "ref2");
         a.SignOut();
-        CHECK(a.Now().name.empty() && a.Now().live.empty());
-        CHECK(Until(a, [&](const View&) { return Count("/oauth2/revoke") == 1; }));
-        CHECK(!fs::exists(file));
-        std::lock_guard lock(m);
-        CHECK(asked.back().form == "client_id=us&token=acc2");
+        CHECK(a.Now().name.empty() && a.Now().live.empty() && !fs::exists(file)); // at once
+        CHECK(Until(a, [&](const View&) { return Revoked() == "acc2 "; }));
     }
+    CHECK(!fs::exists(file));
+}
+
+// A key with more rights than asked for is not kept, and given back
+void TooMuch(const fs::path& file)
+{
+    Reset();
+    CHECK(Delete(file));
+    Say(Validate, R"(200 {"client_id":"us","login":"a","scopes":["user:read:follows","chat:edit"],"user_id":"1"})");
+    player::Account a(service, file);
+    a.Connect();
+    CHECK(Until(a, [](const View& v) { return v.ended; }) && Until(a, [](const View&) { return Revoked() == "acc1 "; }));
+    CHECK(a.Now().name.empty() && !fs::exists(file));
+}
+
+void Later(const fs::path& file)
+{
+    Reset();
+    Save(file, Kept);
+    {
+        // it ran out since it was looked at: the list is asked for again with a new one
+        player::Account a(service, file);
+        Say(Streams, "401 {}");
+        Say(Validate, "401 {}");
+        Say(Token, Renewed);
+        int looked = 0;
+        Say(Validate, Good[Validate]);
+        onAsk = [&](const Request& r) {
+            if (r.url.find("/followed") != std::string::npos)
+                replies[Validate] = ++looked == 1 ? "401 {}" : Good[Validate];
+            if (r.url.ends_with("/token"))
+                replies[Validate] = Good[Validate], replies[Streams] = Good[Streams];
+        };
+        a.Look();
+        CHECK(Until(a, Listed) && looked == 2 && Load(file).access == "acc2");
+        std::lock_guard lock(m);
+        CHECK(asked.back().key == "acc2");
+    }
+    Reset();
+    Save(file, Kept);
     {
         // Twitch takes the key no more: said so, and deleted
-        Save(file, { "acc3", "ref3", "some_one", "1" });
         player::Account a(service, file);
+        Say(Validate, "401 {}");
         Say(Token, R"(400 {"message":"Invalid refresh token"})");
         a.Look();
         CHECK(Until(a, [](const View& v) { return v.name.empty() && v.problem.starts_with("Twitch ended"); }));
         CHECK(!fs::exists(file));
-        // without a connection it is kept
-        Save(file, { "acc3", "ref3", "some_one", "1" });
     }
+    Save(file, Kept);
     {
         player::Account a(service, file);
-        Say(Validate, "");
+        Say(Validate, ""); // without a connection it is kept
         a.Look();
         CHECK(Until(a, [](const View& v) { return !v.loading && v.problem.starts_with("Twitch did not answer"); }));
         CHECK(a.Now().name == "some_one" && fs::exists(file));
+    }
+}
+
+// Sign out while the key is being renewed: neither the old nor the new one stays, whatever comes next
+void Races(const fs::path& file)
+{
+    for (const int next : { 0, 1, 2 }) // nothing, connect and cancel, close the player
+    {
+        Reset();
+        Save(file, Kept);
+        Say(Validate, "401 {}");
+        Say(Token, Renewed);
+        std::atomic<bool> asking { false }, answer { false };
+        onAskFree = [&](const Request& r) {
+            if (r.url.ends_with("/token") && r.form.find("refresh_token=ref3") != std::string::npos)
+                for (asking = true; !answer;)
+                    Sleep(1);
+        };
+        {
+            player::Account a(service, file);
+            a.Look();
+            while (!asking)
+                Sleep(1);
+            a.SignOut();
+            CHECK(!fs::exists(file) && a.Now().name.empty());
+            if (next == 1)
+                a.Connect(), a.Cancel();
+            std::thread later([&] { Sleep(100), answer = true; });
+            if (next != 2)
+                CHECK(Until(a, [](const View&) { const std::string r = Revoked(); return r.find("acc2") != std::string::npos && r.find("acc3") != std::string::npos; }));
+            if (next == 2)
+            {
+                later.detach();
+            }
+            else
+                later.join();
+        }
+        CHECK(!fs::exists(file));
+    }
+    onAskFree = nullptr;
+
+    // closed while it is renewed: the new key is in the file
+    Reset();
+    Save(file, Kept);
+    Say(Validate, "401 {}");
+    Say(Token, Renewed);
+    std::atomic<bool> asking { false };
+    onAskFree = [&](const Request& r) { if (r.url.ends_with("/token")) asking = true, Sleep(1500); };
+    {
+        player::Account a(service, file);
+        a.Look();
+        while (!asking)
+            Sleep(1);
+    }
+    onAskFree = nullptr;
+    CHECK(Load(file).refresh == "ref2");
+
+    // two players: one renews, the other takes the new key from the file; one signs out, the other does not bring it back
+    Reset();
+    Save(file, Kept);
+    {
+        player::Account a(service, file), b(service, file);
+        Say(Validate, "401 {}");
+        Say(Token, Renewed);
+        onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate], replies[Token] = R"(400 {"message":"Invalid refresh token"})"; };
+        a.Look();
+        CHECK(Until(a, Listed));
+        b.Look();
+        CHECK(Until(b, Listed) && b.Now().name == "some_one" && Load(file).access == "acc2" && Count("/token") == 1);
+    }
+    {
+        player::Account a(service, file), b(service, file);
+        a.SignOut();
+        b.Look();
+        CHECK(Until(b, [](const View& v) { return v.name.empty(); }) && !fs::exists(file));
     }
 }
 } // namespace
@@ -281,6 +434,9 @@ int main(int argc, char** argv)
     Checking();
     Files(folder / L"key");
     SignIn(folder / L"twitch.key");
+    Later(folder / L"twitch.key");
+    TooMuch(folder / L"twitch.key");
+    Races(folder / L"twitch.key");
     std::error_code none;
     fs::remove(folder / L"twitch.key", none);
     fs::remove(folder, none); // empty now

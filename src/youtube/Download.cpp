@@ -42,11 +42,12 @@ struct Request
     }
 
     // The answer to the call just made (`started`: what it returned)
+    ULONGLONG end = MAXULONGLONG; // for all of it together
     void Wait(BOOL started, const std::atomic<bool>& cancel)
     {
         if (!started)
             throw std::runtime_error(kNoConnection);
-        for (const ULONGLONG until = GetTickCount64() + 30000;;)
+        for (const ULONGLONG until = (std::min)(end, GetTickCount64() + 30000);;)
         {
             const bool signalled = WaitForSingleObject(done, 100) == WAIT_OBJECT_0;
             if (cancel)
@@ -126,6 +127,8 @@ std::string Exchange(const std::string& url, Extra* extra, const Sink& sink, con
         r->handle = nullptr;
         throw std::runtime_error(kNoConnection);
     }
+    if (extra) // a question with a short answer
+        r->end = GetTickCount64() + 30000;
     r->form = extra ? extra->form : std::string(); // WinHTTP reads it until the answer comes
     r->Wait(WinHttpSendRequest(r->handle, extra ? extra->headers.c_str() : WINHTTP_NO_ADDITIONAL_HEADERS, extra ? (DWORD) -1 : 0,
                                r->form.empty() ? WINHTTP_NO_REQUEST_DATA : r->form.data(), (DWORD) r->form.size(), (DWORD) r->form.size(), context), cancel);

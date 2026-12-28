@@ -39,8 +39,9 @@ Image DecodeJpeg(const std::string& data, uint32_t maxWidth, uint32_t maxHeight)
     const int row = frame->width * 4;
     // swscale may write some bytes past a row
     std::vector<uint8_t> room(size_t(row) * frame->height + 64);
-    uint8_t* out = room.data();
-    const int rows = sws_scale(scaler, frame->data, frame->linesize, 0, frame->height, &out, &row);
+    uint8_t* const out[4] = { room.data() }; // swscale reads four of each
+    const int strides[4] = { row };
+    const int rows = sws_scale(scaler, frame->data, frame->linesize, 0, frame->height, out, strides);
     sws_freeContext(scaler);
     if (rows != frame->height)
         return {};

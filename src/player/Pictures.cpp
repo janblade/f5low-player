@@ -41,7 +41,7 @@ struct Pictures::Shared
             lock.lock();
             if (*stopped)
                 continue;
-            if (have.size() >= 200) // some 40 MB
+            if (have.size() >= 200) // some 40 MB, YouTube's are 320x180
                 std::erase_if(have, [this](const auto& h) { return std::find(wanted.begin(), wanted.end(), h.first) == wanted.end(); });
             have[link] = std::move(image);
             news = true;

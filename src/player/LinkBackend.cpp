@@ -26,6 +26,8 @@ std::string Clipboard()
 std::vector<youtube::Found> List(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel)
 {
     const std::string what = key.substr((std::min<size_t>)(key.size(), 1));
+    if (key.starts_with('p'))
+        return youtube::Playlist(folder, what, cancel);
     return key.starts_with('c') ? youtube::List(folder, what, "", cancel) : youtube::List(folder, "", what, cancel);
 }
 
@@ -37,10 +39,10 @@ void Copy(void* window, const std::string& text)
     const size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
     if (const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes))
     {
-        if (void* p = GlobalLock(memory))
+        void* const p = GlobalLock(memory);
+        if (p)
             memcpy(p, wide.c_str(), bytes), GlobalUnlock(memory);
-        EmptyClipboard();
-        if (!SetClipboardData(CF_UNICODETEXT, memory)) // else it is Windows' own now
+        if (!p || !EmptyClipboard() || !SetClipboardData(CF_UNICODETEXT, memory)) // else it is Windows' own now
             GlobalFree(memory);
     }
     CloseClipboard();

@@ -49,6 +49,12 @@
                 <div id="endfin"/>
                 <div id="endtitle"/>
                 <div id="endchan"/>
+                <div id="upnext">
+                    <div id="upwords"/>
+                    <div id="uptitle"/>
+                    <div id="uptrack"><div id="upfill"/></div>
+                    <div id="uprow"><button id="playnow" data-cmd="next"/><button id="upcancel" class="line" data-cmd="cancelnext"/></div>
+                </div>
                 <button id="again" data-cmd="play"><img src="icon:again" class="i22"/><span id="againwords"/></button>
                 <button id="endfind" class="line" data-cmd="find"><img src="icon:search" class="i18"/><span id="endfindwords"/></button>
                 <button id="endopen" class="line" data-cmd="open"/>
@@ -114,9 +120,11 @@
         <div id="bar">
             <div id="titles"><div id="title"/><div id="detail"/></div>
             <div id="transport">
+                <button id="prevbtn" class="iconbtn" data-cmd="previous"><img src="icon:previous" class="i18"/></button>
                 <button id="back10" class="skip" data-cmd="skip" data-arg="-10">-10</button>
                 <button id="playbtn" data-cmd="play"><img id="playimg" src="icon:play"/></button>
                 <button id="fwd30" class="skip" data-cmd="skip" data-arg="30">+30</button>
+                <button id="nextbtn" class="iconbtn" data-cmd="next"><img src="icon:next" class="i18"/></button>
             </div>
             <div id="right">
                 <button id="fpsbtn" data-cmd="panel"/>

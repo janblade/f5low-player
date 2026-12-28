@@ -180,10 +180,26 @@ std::optional<std::string> VideoId(const std::string& text)
 
 std::string WatchLink(const std::string& id) { return "https://www.youtube.com/watch?v=" + id; }
 
+std::string PlaylistId(const std::string& text)
+{
+    const std::optional<Address> a = Split(text);
+    if (!a || text.size() > 2000 || !(a->host == "youtu.be" || (YouTubeHost(a->host) && (a->path == "/watch" || a->path == "/playlist"))))
+        return "";
+    const std::string query = "&" + a->query;
+    const size_t at = query.find("&list=");
+    if (at == std::string::npos)
+        return "";
+    const std::string id = query.substr(at + 6, query.find('&', at + 6) - at - 6);
+    // somebody's list, an album, a channel's uploads
+    return Name(id, 13, 64, "-") && (id.starts_with("PL") || id.starts_with("OLAK5uy_") || id.starts_with("UU")) ? id : "";
+}
+
 std::optional<std::string> PageLink(const std::string& text)
 {
     if (const auto id = VideoId(text))
         return WatchLink(*id);
+    if (const std::string list = PlaylistId(text); !list.empty() && text.find("/playlist?") != std::string::npos)
+        return "https://www.youtube.com/playlist?list=" + list;
     const std::optional<Address> a = Split(text);
     if (!a)
         return {};

@@ -19,7 +19,7 @@ struct LinkBackend
     void (*remove)(const std::filesystem::path& folder);
     youtube::Video (*resolve)(const std::filesystem::path& folder, const std::string& pageLink, const youtube::Decodes& gpu,
                               const std::atomic<bool>& cancel);
-    // key: 'c' and a channel's id, or 's' and words to search for
+    // key: 'c' and a channel's id, 'p' and a playlist's, or 's' and words to search for
     std::vector<youtube::Found> (*list)(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel);
     std::string (*picture)(const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
     void (*browser)(const std::string& address); // opens it in the computer's own browser
@@ -42,6 +42,7 @@ struct Given
         Other    // a path, or plain words
     } kind = Other;
     std::string link; // the page, built anew: youtube::PageLink
+    std::string list; // the playlist it is in, or is
 };
 Given Classify(const std::string& text);
 

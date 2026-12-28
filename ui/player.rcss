@@ -172,7 +172,7 @@ body.live #speedbtn { display: none; }
 #cardyes { color: #ffffff; decorator: cut(0dp 0dp 13dp 0dp 0dp #0d0c0c); }
 #cardno, #cardmore { line-height: 40dp; border: 2dp #0d0c0c; }
 /* what lies under it is out of the keyboard's reach */
-body.asking #head button, body.asking #home button, body.asking #foot button, body.asking #foot .slider, body.asking #end button, body.asking #find button, body.covered #home button { tab-index: none; }
+body.asking #head button, body.asking #home button, body.asking #foot button, body.asking #foot .slider, body.asking #end button, body.asking #find button, body.asking #error button, body.covered #home button, body.covered #end button { tab-index: none; }
 body.compact #card { padding: 16dp 20dp; }
 body.compact #card h1 { font-size: 20dp; }
 
@@ -200,6 +200,19 @@ body.ended #head { background-color: #000000b8; }
 #endtitle { margin-top: 2dp; font-family: "Chakra Petch"; font-weight: 600; font-size: 22dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #endchan { margin-top: 2dp; color: #b9afa8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #again { width: 300dp; height: 52dp; margin-top: 18dp; color: #0d0c0c; font-weight: 600; font-size: 16dp; decorator: cut(0dp 0dp 13dp 0dp 0dp #ff6a13); }
+#upnext { display: none; margin-top: 12dp; }
+#upwords { font-weight: 600; font-size: 15dp; }
+#uptitle { margin: 2dp 0 6dp 0; color: #b9afa8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#uptrack { height: 6dp; background-color: #4a413c; }
+#upfill { height: 6dp; background-color: #25e0f0; }
+#uprow { display: flex; justify-content: space-between; margin-top: 8dp; }
+#playnow { display: block; flex: 1 1 0; height: 44dp; line-height: 44dp; margin-right: 8dp; text-align: center; color: #0d0c0c; font-weight: 600; font-size: 15dp; decorator: cut(0dp 0dp 13dp 0dp 0dp #ff6a13); }
+#upcancel { flex: 0 0 auto; line-height: 40dp; text-align: center; }
+/* Play now is the orange one then */
+body.counting #again { margin-top: 8dp; height: 44dp; color: #f6f1ed; decorator: none; border: 2dp #f6f1ed; }
+body.counting #again img { image-color: #f6f1ed; }
+#prevbtn, #nextbtn { display: none; }
+#prevbtn.off, #nextbtn.off { visibility: hidden; }
 #again img { image-color: #0d0c0c; margin-right: 10dp; }
 #again span, #endfind span { display: block; }
 #endfind { display: flex; width: 300dp; margin-top: 8dp; }
@@ -233,14 +246,14 @@ body.ended #head { background-color: #000000b8; }
 #findcancel { flex: 0 0 auto; margin: 6dp 16dp 0 16dp; }
 #found { flex: 1 1 0; min-height: 0; overflow-y: auto; }
 /* the connection to Twitch, in the search */
-#acct { display: none; flex: 1 1 0; min-height: 0; flex-direction: column; margin-top: 10dp; padding-top: 12dp; border-top: 2dp #2b2522; }
+#acct { display: none; flex: 1 1 0; min-height: 0; overflow-y: auto; flex-direction: column; margin-top: 10dp; padding-top: 12dp; border-top: 2dp #2b2522; }
 #accthead { flex: 0 0 auto; margin: 0 16dp; font-family: "Chakra Petch"; font-weight: 600; font-size: 16dp; }
 #acctline { display: none; flex: 0 0 auto; align-items: center; justify-content: space-between; margin: 4dp 16dp 0 16dp; }
 #acctname { display: block; flex: 1 1 0; min-width: 0; margin-right: 12dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #signout { flex: 0 0 auto; }
 #acctnote { flex: 0 0 auto; margin: 6dp 16dp; }
 #connect { flex: 0 0 auto; width: 190dp; margin: 4dp 16dp 0 16dp; }
-#onair { flex: 1 1 0; min-height: 0; margin-top: 4dp; overflow-y: auto; }
+#onair { flex: 1 0 104dp; min-height: 0; margin-top: 4dp; overflow-y: auto; }
 .onair { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: 52dp; padding: 0 16dp 0 4dp; text-align: left; }
 .onair:hover { background-color: #2b2522; }
 .onairpic { display: none; }

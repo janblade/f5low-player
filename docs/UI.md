@@ -14,9 +14,10 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Search YouTube | Column at the right, over Home or beside the video: field, up to 20 results. One request per search; the words are in no log |
 | Twitch, not connected | In the search before a word is typed: what connecting does, "Connect Twitch...". Not shown while `twitch::ClientId` is empty |
 | Connecting | Card: Twitch's page in the browser, the code, what is shared and what not. Over or refused: the reason and "Get a new code" |
-| Twitch, connected | In the same place: the name, Sign out, the followed channels that are live. Asked for when the search opens, at most once a minute |
+| Twitch, connected | In the same place: the name, Sign out, the followed channels that are live. Asked for when the search opens, at most once a minute, after a failure again in 10 s. The first 20 |
+| In a playlist | A link that names a playlist (not YouTube's endless mixes): previous / next beside -10 / +30. At the end of a video "Up next in 5 s" with Play now and Cancel, and the rest of the playlist as the list. Nothing starts by itself outside a playlist |
 | Refused video | Card: the reason, Try again, Open in browser, Close. What was open stays open |
-| Copied link | Card on Home: "Play the link you copied?" Only after a site was opened from Home, only if something was copied since, and once |
+| Copied link | Card on Home: "Play the link you copied?" Only after a site was opened from Home (for 30 minutes, until something else is opened), only if something was copied since, and once |
 | Error | Card: "This video cannot be played", the player's reason, "Open another file" |
 | Generator unavailable | Its button is greyed with the reason as its second line; multipliers above its limit are struck through |
 | Generation stopped | Line in the panel: "Frame generation is off: <reason>"; the fps button shows the source rate |
@@ -33,6 +34,7 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Timeline | Click or drag to seek; buffered part lighter; the time under the pointer as a tip | with focus: Left / Right |
 | Play / pause | | Space, K |
 | -10 / +30 | Seek 10 s back / 30 s forward | Left / Right |
+| Previous / next | In a playlist | Page Up / Page Down, the keyboard's media keys |
 | "N fps" | Opens the Smoothness panel: generator, multiplier, Neural Rendering + strength | G |
 | Neural Rendering switch | On / off (off by default) | N |
 | Subtitles and sound | Menu with both track lists | S |
@@ -43,7 +45,7 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Open file (Home) | The player shows the file dialog; files can also be dropped | O |
 | Search YouTube | Opens and closes the search | Y |
 | Lists (end card, search) | Pick a video | Up / Down, between the end card's columns Left / Right |
-| Escape | Closes menu, else search, else panel; on the end card: Home; else leaves full screen | |
+| Escape | Closes menu, else search, else panel; stops "Up next"; on the end card: Home; else leaves full screen | |
 
 Tab / Shift+Tab reach every enabled control; Enter or Space presses the focused one; the focus is a cyan frame, shown
 after keyboard use only. A click on the video plays / pauses. Icon buttons have a tip with their name and key.
@@ -55,5 +57,5 @@ All texts are in `src/ui/Text.h` (one place to translate).
 1 state: fps button and panel show what the player reports, never what was asked. 3 escape: Escape closes everything.
 5 prevention: unusable multipliers cannot be pressed. 11 errors: reason plus next step. 12 colour: every state has a
 word or a line-through, not colour alone. 13 blocked by the machine: shown with the reason. 15 keys: listed in tips.
-Left out of the mockup on purpose (no function behind them yet): previous / next, compare, the Home side bar, "New in
+Left out of the mockup on purpose (no function behind them yet): compare, the Home side bar, "New in
 your folders".

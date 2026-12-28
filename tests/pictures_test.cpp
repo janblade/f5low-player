@@ -58,7 +58,7 @@ void Jpegs()
         for (const std::string& data : { good.substr(0, k), broken })
         {
             const Image i = DecodeJpeg(data, 640, 360);
-            if (i.pixels.size() != size_t(i.width) * i.height * 4 || i.width > 640 || i.height > 640)
+            if (i.pixels.size() != size_t(i.width) * i.height * 4 || i.width > 640 || i.height > 360)
                 CHECK(false);
         }
     }

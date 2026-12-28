@@ -27,7 +27,7 @@ JsonObject Read(const Answer& a)
 
 bool Plain(const std::string& s, size_t most, const char* more = "")
 {
-    return !s.empty() && s.size() <= most && std::all_of(s.begin(), s.end(), [&](unsigned char c) { return isalnum(c) || strchr(more, c); });
+    return !s.empty() && s.size() <= most && std::all_of(s.begin(), s.end(), [&](unsigned char c) { return isalnum(c) || (c && strchr(more, c)); });
 }
 std::string Word(const JsonObject& o, const wchar_t* key, size_t most, const char* more = "")
 {
@@ -89,10 +89,11 @@ Key Keys(const Answer& a)
     return key;
 }
 
-// Whose it is. False: Twitch does not take it.
-bool Validate(const Service& s, Key& key, const std::atomic<bool>& cancel)
+} // namespace
+
+bool Service::Validate(Key& key, const std::atomic<bool>& cancel) const
 {
-    const Answer a = s.call({ "https://id.twitch.tv/oauth2/validate", key.access, "" }, s.clientId, cancel);
+    const Answer a = call({ "https://id.twitch.tv/oauth2/validate", key.access, "" }, clientId, cancel);
     Refused(a);
     if (a.status == 401)
         return false;
@@ -101,7 +102,7 @@ bool Validate(const Service& s, Key& key, const std::atomic<bool>& cancel)
     const JsonObject root = Read(a);
     key.login = winrt::to_string(Text(root, L"login"));
     key.id = Word(root, L"user_id", 20);
-    if (!Login(key.login) || key.id.empty() || winrt::to_string(Text(root, L"client_id")) != s.clientId)
+    if (!Login(key.login) || key.id.empty() || winrt::to_string(Text(root, L"client_id")) != clientId)
         throw std::runtime_error(kOdd);
     // a key that can do more than the player says is not kept
     const IJsonValue scopes = Get(root, L"scopes", JsonValueType::Array);
@@ -110,7 +111,6 @@ bool Validate(const Service& s, Key& key, const std::atomic<bool>& cancel)
         throw std::runtime_error(kOdd);
     return true;
 }
-} // namespace
 
 Said Service::Ask(const Code& code, Key& key, const std::atomic<bool>& cancel) const
 {
@@ -123,19 +123,14 @@ Said Service::Ask(const Code& code, Key& key, const std::atomic<bool>& cancel) c
         // only "pending" is documented; everything else ends this code
     {
         const std::string why = winrt::to_string(Text(Read(a), L"message"));
-        return why == "authorization_pending" || why == "slow_down" ? Said::Waiting : Said::No;
+        return why == "authorization_pending" ? Said::Waiting : why == "slow_down" ? Said::Slower : Said::No;
     }
     key = Keys(a);
-    if (!Validate(*this, key, cancel))
-        throw std::runtime_error(kOdd);
     return Said::Yes;
 }
 
-bool Service::Check(Key& key, bool& changed, const std::atomic<bool>& cancel) const
+bool Service::Renew(Key& key, const std::atomic<bool>& cancel) const
 {
-    changed = false;
-    if (Validate(*this, key, cancel))
-        return true;
     const Answer a = call({ "https://id.twitch.tv/oauth2/token", "",
                             std::string("client_id=") + clientId + "&grant_type=refresh_token&refresh_token=" + Encoded(key.refresh) }, clientId, cancel);
     Refused(a);
@@ -145,17 +140,18 @@ bool Service::Check(Key& key, bool& changed, const std::atomic<bool>& cancel) co
         throw std::runtime_error(kOdd);
     const Key fresh = Keys(a);
     key.access = fresh.access, key.refresh = fresh.refresh;
-    changed = true;
     return true;
 }
 
-std::vector<Found> Service::Live(const Key& key, const std::atomic<bool>& cancel) const
+bool Service::Live(const Key& key, std::vector<Found>& found, const std::atomic<bool>& cancel) const
 {
     const Answer a = call({ "https://api.twitch.tv/helix/streams/followed?first=" + std::to_string(kListed) + "&user_id=" + Encoded(key.id), key.access, "" }, clientId, cancel);
     Refused(a);
+    if (a.status == 401)
+        return false;
     if (a.status != 200)
         throw std::runtime_error("Twitch did not hand out the list.");
-    std::vector<Found> found;
+    found.clear();
     try
     {
         const IJsonValue data = Get(Read(a), L"data", JsonValueType::Array);
@@ -177,7 +173,7 @@ std::vector<Found> Service::Live(const Key& key, const std::atomic<bool>& cancel
     {
         throw std::runtime_error(kOdd);
     }
-    return found;
+    return true;
 }
 
 void Service::Revoke(const Key& key, const std::atomic<bool>& cancel) const
@@ -211,6 +207,23 @@ void Save(const std::filesystem::path& file, const Key& key)
         DeleteFileW(fresh.c_str());
         throw std::runtime_error("Windows could not keep the connection to Twitch.");
     }
+}
+
+bool Delete(const std::filesystem::path& file)
+{
+    bool gone = true;
+    for (const std::filesystem::path& f : { file, std::filesystem::path(file.wstring() + L".new") })
+    {
+        std::error_code none;
+        for (int tries = 0; std::filesystem::exists(f, none) && !DeleteFileW(f.c_str()) && tries < 5; ++tries)
+            Sleep(20); // somebody reads it: a virus scanner
+        if (std::filesystem::exists(f, none))
+        {
+            std::ofstream(f, std::ios::binary | std::ios::trunc); // at least nothing in it
+            gone = gone && std::filesystem::file_size(f, none) == 0;
+        }
+    }
+    return gone;
 }
 
 Key Load(const std::filesystem::path& file)

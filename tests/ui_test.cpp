@@ -363,6 +363,11 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     offer.cardYes = "Play", offer.cardNo = "Not now";
     UiState results = playing;
     results.found = Videos(20, true);
+    UiState counting = AtEnd(true);
+    counting.inList = counting.previous = counting.next = true;
+    counting.upNext = 3.2f, counting.upTitle = "Paper Mountains, episode 5: the long way down to the harbour";
+    UiState inList = Sample();
+    inList.inList = inList.next = true;
     UiState connect = Home(true);
     connect.accountOffered = true;
     UiState connected = connect;
@@ -385,6 +390,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
         { "offer", offer, {} },                  { "find", results, { 'Y', VK_DOWN, VK_DOWN } },
         { "find-home", Home(true), { 'Y' } },    { "find-failed", failedSearch, { 'Y' } },
         { "live", live, {} },
+        { "upnext", counting, {} },              { "in-list", inList, {} },
         { "acct", connect, { 'Y' } },            { "acct-in", connected, { 'Y' } },
         { "sign", sign, { 'Y' } },              { "sign-over", signOver, { 'Y' } },
         { "panel", Sample(), { 'G' } },          { "playing", playing, {} },
@@ -915,6 +921,75 @@ void Inputs(Gpu& gpu)
         Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "findclose", "findfield", "findgo" }, "search over Home");
     }
     {
+        // what is hidden is not pressed by Space or Enter
+        UiState s = playing;
+        s.found.done = true;
+        s.found.rows = { { "a", "a", "1:00", nullptr, "link-a" }, { "b", "b", "1:00", nullptr, "link-b" } };
+        Input in(gpu, s);
+        in.Key('Y');
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "found0", "a result has the focus");
+        in.Key('G');
+        One(in.Key(VK_SPACE), UiCommand::Pause, 0, "after G Space pauses");
+        in.Key('G');
+        in.state = AtEnd(true);
+        in.state.more = {};
+        in.state.more.error = "no";
+        in.Step();
+        in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "moreagain", "Right goes to the list's side: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::ListAgain, 0, "Try again");
+        in.state.more = {};
+        in.state.more.loading = true;
+        in.Step();
+        for (const UiCommand& c : in.Key(VK_SPACE))
+            Expect(c.type == UiCommand::Play, "asked once, then Space plays again");
+        // another list comes under the focus: it stays with the video or goes
+        in.state.more = {};
+        in.state.more.done = true;
+        in.state.more.rows = s.found.rows;
+        in.Step();
+        in.Key(VK_RIGHT);
+        in.Key(VK_DOWN);
+        in.state.more.rows.insert(in.state.more.rows.begin(), { "new", "new", "1:00", nullptr, "link-new" });
+        in.Step();
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayListed && c[0].text == "link-b", "the same video in the new list: " + in.ui->Focused() + (c.empty() ? "" : " " + c[0].text));
+        in.state.more.rows.pop_back();
+        in.Step();
+        c = in.Key(VK_RIGHT);
+        Expect(c.empty() && in.ui->Focused() == "more0", "its video is gone: from the start, " + in.ui->Focused());
+        in.state.cardHead = "?", in.state.cardNo = "No";
+        in.Step();
+        Expect(in.Key(VK_BACK).empty(), "Backspace does nothing behind a message");
+    }
+    {
+        // a playlist: beside the play button, and the next one's countdown
+        int x = 0, y = 0;
+        UiState s = playing;
+        Input in(gpu, s);
+        Expect(in.Key(VK_NEXT).empty() && !in.ui->Find("nextbtn", x, y), "no playlist, no next");
+        in.state.inList = in.state.next = true;
+        in.Step();
+        One(in.Click("nextbtn"), UiCommand::NextVideo, 0, "next");
+        One(in.Key(VK_NEXT), UiCommand::NextVideo, 0, "Page Down");
+        Expect(in.Key(VK_PRIOR).empty(), "the first has none before it");
+        in.state = AtEnd(true);
+        in.state.inList = in.state.next = true, in.state.upNext = 5, in.state.upTitle = "<button id=\"evil\">x</button>";
+        in.Step();
+        Expect(!in.ui->Find("evil", x, y) && in.ui->Focused() == "playnow", "Play now has the focus: " + in.ui->Focused());
+        One(in.Click("playnow"), UiCommand::NextVideo, 0, "Play now");
+        One(in.Click("upcancel"), UiCommand::CancelNext, 0, "Cancel");
+        One(in.Key(VK_ESCAPE), UiCommand::CancelNext, 0, "Escape stops the countdown first");
+        One(in.Key('Y'), UiCommand::CancelNext, 0, "and so does the search");
+        in.Key(VK_ESCAPE);
+        in.Key(VK_ESCAPE);
+        in.state.upNext = 0;
+        in.Step();
+        Expect(!in.ui->Find("upnext", x, y), "then it is gone");
+        One(in.Key(VK_ESCAPE), UiCommand::GoHome, 0, "and Escape goes home");
+    }
+    {
         // the connection to Twitch, in the search only
         int x = 0, y = 0;
         UiState s = Home(false);
@@ -958,7 +1033,7 @@ void Inputs(Gpu& gpu)
         const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}} & \"q\" '{}'";
         int x = 0, y = 0;
         UiState s = AtEnd(true);
-        s.channel = s.title = s.cardLink = hostile;
+        s.channel = s.title = hostile;
         s.more.rows = { { hostile, hostile, hostile, nullptr } };
         s.found = s.more;
         s.recent = { { "a", hostile, hostile, 0.5f, nullptr } };
@@ -969,6 +1044,9 @@ void Inputs(Gpu& gpu)
         in.state.more.error = in.state.found.error = hostile;
         in.Step();
         Expect(!in.ui->Find("evil", x, y), "and what went wrong");
+        in.state.cardHead = in.state.cardLink = hostile;
+        in.Step();
+        Expect(in.ui->Find("cardlink", x, y) && !in.ui->Find("evil", x, y), "and a copied link");
     }
     {
         // Home after the player: a focused button that is gone does not keep Tab among its hidden neighbours

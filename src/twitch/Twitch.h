@@ -36,7 +36,7 @@ struct Key
 {
     std::string access, refresh, login, id;
 };
-enum class Said { Waiting, Yes, No };
+enum class Said { Waiting, Slower, Yes, No };
 
 // All throw a sentence for the user, or youtube::Cancelled. Nothing in it is a key.
 struct Service
@@ -45,14 +45,16 @@ struct Service
     const char* clientId;
 
     Code Begin(const std::atomic<bool>& cancel) const;
-    Said Ask(const Code& code, Key& key, const std::atomic<bool>& cancel) const; // Yes: key is whole
-    // Twitch wants the key looked at before its first use and every hour. False: Twitch no longer takes it.
-    // changed: a key can be renewed once only, so the new one must be kept at once
-    bool Check(Key& key, bool& changed, const std::atomic<bool>& cancel) const;
-    std::vector<youtube::Found> Live(const Key& key, const std::atomic<bool>& cancel) const;
+    Said Ask(const Code& code, Key& key, const std::atomic<bool>& cancel) const; // Yes: Twitch gave out a key, once; Validate it
+    // Twitch wants the key looked at before its first use and every hour; whose it is goes into it. False: Twitch does not
+    // take it. Throws too if it can do more than read the followed channels.
+    bool Validate(Key& key, const std::atomic<bool>& cancel) const;
+    bool Renew(Key& key, const std::atomic<bool>& cancel) const; // works once for a key: keep the new one at once. False: refused
+    bool Live(const Key& key, std::vector<youtube::Found>& live, const std::atomic<bool>& cancel) const; // the first 20. False: as Validate
     void Revoke(const Key& key, const std::atomic<bool>& cancel) const;
 };
 
 void Save(const std::filesystem::path& file, const Key& key); // throws a sentence
+bool Delete(const std::filesystem::path& file); // false: Windows does not let it
 Key Load(const std::filesystem::path& file);                  // empty: none, or not this user's
 } // namespace twitch

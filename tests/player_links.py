@@ -8,6 +8,7 @@ from player_run import Player, check, drop, png, user, ctypes, KEYDOWN, DPI, SHO
 
 CHAR, TEST_KEY = 0x102, 0x8066
 TAB, ENTER, ESC, SPACE, BACK, LEFT, RIGHT, DOWN = 9, 13, 27, 32, 8, 37, 39, 40
+PAGE_UP, PAGE_DOWN = 33, 34
 WATCH = "https://www.youtube.com/watch?v="
 
 
@@ -520,6 +521,43 @@ def browser(work):
     p.clipboard("https://youtu.be/newaaaaaaa4")
     p.post(ACTIVATE, 1, 0, 0.3)
     check(p.count("^offer") == 2, "other words are not offered, and it looks once only")
+    p.close()
+
+
+def playlist(work):
+    """a playlist: in order, the countdown, cancelled, next and previous, and one request for all of it"""
+    LIST = "PLabcdefghijkl"
+    p = Run(work, "playlist", ["https://www.youtube.com/playlist?list=" + LIST], installed=True)
+    p.until(r"^open at .*shortlista1 ", timeout=15)
+    p.until("^up next$", timeout=15)
+    p.wait(2)
+    check(p.title() == "Fake film shortlista1", "the first one plays, then it waits")
+    p.until(r"^open at .*shortlista2 ", timeout=15)
+    p.until("^up next$", 2, timeout=15)
+    p.keys(ESC, then=6)
+    check(p.title() == "Fake film shortlista2" and p.count("^open at") == 2, "Escape: nothing starts by itself")
+    p.keys(PAGE_DOWN)
+    p.until(r"^open at .*rowlistaaa3 ")
+    p.keys(PAGE_DOWN, then=0.5)
+    p.keys(PAGE_UP)
+    p.until(r"^open at .*shortlista2 ", 2)
+    check(lines(p, "lists.txt") == ["p" + LIST], "one list, and no channel's: %s" % lines(p, "lists.txt"))
+    p.keys(BACK, then=0.5)
+    p.keys(BACK, then=0.5)
+    p.close()
+
+    p = Run(work, "playlist_in", ["https://youtu.be/shortlista2?list=" + LIST], installed=True)
+    p.until(r"^open at .*shortlista2 ")
+    p.until("^listed 3$")
+    p.until("^up next$", timeout=15)
+    p.keys(ENTER)
+    p.until(r"^open at .*rowlistaaa3 ")
+    check(p.calls() == ["shortlista2", "rowlistaaa3"], "a video in a playlist goes on from its place; Play now: %s" % p.calls())
+    drop(p, "https://youtu.be/shortaaaaa1")
+    p.until(r"^open at .*shortaaaaa1 ")
+    p.until("^state ended", 2, timeout=15)
+    p.wait(6)
+    check(p.count("^up next") == 1 and p.title() == "Fake film shortaaaaa1", "a link without a playlist ends as before")
     p.close()
 
 

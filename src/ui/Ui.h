@@ -19,6 +19,7 @@ struct UiRow // a video in a list
 {
     std::string title, detail, length;
     std::shared_ptr<const Image> picture; // R8G8B8A8, or none (yet)
+    std::string link;                     // comes back with the command: the list may be another one by then
 };
 
 struct UiList
@@ -72,6 +73,9 @@ struct UiState // all texts UTF-8
     std::vector<UiRecent> recent; // on Home and on the end card
     bool ended = false;     // the open video is at its end: the end card shows
     std::string channel;    // whose videos `more` has; empty: no such list
+    bool inList = false, previous = false, next = false; // the open video is in a playlist, and what it has beside it
+    float upNext = 0;       // seconds until the next one starts by itself; 0: it does not
+    std::string upTitle;
     UiList more, found;     // the end card's, and the search's
     int started = 0;        // counts the videos opened: the search closes when one starts
     // The connection to Twitch, in the search while no words are in it
@@ -129,8 +133,8 @@ struct UiCommand
         Search,       // text: the words
         CancelSearch,
         ListAgain,    // the end card's list failed: once more
-        PlayListed,   // number: row
-        PlayFound,    // number: row
+        PlayListed,   // text: the row's link
+        PlayFound,    // text: the row's link
         OpenSite,     // number: text::Sites
         LinkEdited, // the link box changed while a sentence about it shows
         ConnectAccount,
@@ -138,7 +142,10 @@ struct UiCommand
         OpenSignIn, // Twitch's page, in the browser
         CopyCode,
         LookLive,  // the search opened while connected
-        PlayLive   // number: row
+        PlayLive,  // text: the row's link
+        NextVideo,
+        PreviousVideo,
+        CancelNext // the next one does not start by itself
     };
     Type type;
     double number = 0;

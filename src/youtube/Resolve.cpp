@@ -513,6 +513,15 @@ Video Resolve(const std::filesystem::path& folder, const std::string& pageLink, 
 {
     if (PageLink(pageLink) != pageLink)
         throw std::runtime_error("That is not a link to a video.");
+    if (const std::string id = PlaylistId(pageLink); !id.empty()) // a PageLink with a list is a playlist's own
+    {
+        std::vector<Found> list = Playlist(folder, id, cancel);
+        if (list.empty())
+            throw std::runtime_error("There is no video in this playlist that can be played.");
+        Video video = Resolve(folder, list[0].link, gpu, cancel);
+        video.list = std::move(list);
+        return video;
+    }
     bool file = false;
     try
     {

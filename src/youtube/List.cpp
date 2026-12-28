@@ -33,7 +33,7 @@ std::string SearchWords(const std::string& typed)
     return out;
 }
 
-std::vector<Found> ParseList(const std::string& json)
+std::vector<Found> ParseList(const std::string& json, size_t most)
 {
     const char* const bad = "YouTube's answer could not be read. The add-on may be out of date: install it again to update it.";
     if (json.empty() || json.size() > 4u << 20 || !Shallow(json))
@@ -49,7 +49,7 @@ std::vector<Found> ParseList(const std::string& json)
             throw std::runtime_error(bad);
         for (const IJsonValue& entry : entries.GetArray())
         {
-            if (found.size() == kListed)
+            if (found.size() == most)
                 break;
             if (entry.ValueType() != JsonValueType::Object)
                 continue;
@@ -92,6 +92,19 @@ std::vector<Found> List(const std::filesystem::path& folder, const std::string& 
     if (r.code != 0)
         throw std::runtime_error(ErrorSentence(r.err));
     return ParseList(r.out);
+}
+
+std::vector<Found> Playlist(const std::filesystem::path& folder, const std::string& id, const std::atomic<bool>& cancel)
+{
+    const std::string link = "https://www.youtube.com/playlist?list=" + id;
+    if (PlaylistId(link) != id || id.empty())
+        throw std::runtime_error("That is not a link to a playlist.");
+    if (!State(folder).installed)
+        throw NeedsAddOn();
+    const RunResult r = Ask(folder, { L"--flat-playlist", L"--playlist-items", L"1:" + std::to_wstring(kPlaylist) }, link, cancel);
+    if (r.code != 0)
+        throw std::runtime_error(ErrorSentence(r.err));
+    return ParseList(r.out, kPlaylist);
 }
 
 // The address is made here, of the checked id: none that an answer names is ever asked for.

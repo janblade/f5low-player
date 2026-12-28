@@ -58,8 +58,17 @@ void Install(const fs::path& folder, const std::function<void(const char*, doubl
 
 void Remove(const fs::path& folder) { fs::remove(folder / L"fake-installed"); }
 
-youtube::Video Resolve(const fs::path& folder, const std::string& link, const youtube::Decodes&, const std::atomic<bool>& cancel)
+std::vector<youtube::Found> List(const fs::path& folder, const std::string& key, const std::atomic<bool>& cancel);
+
+youtube::Video Resolve(const fs::path& folder, const std::string& link, const youtube::Decodes& gpu, const std::atomic<bool>& cancel)
 {
+    if (const std::string playlist = youtube::PlaylistId(link); !playlist.empty())
+    {
+        const auto list = List(folder, "p" + playlist, cancel);
+        youtube::Video first = ::Resolve(folder, list[0].link, gpu, cancel);
+        first.list = list;
+        return first;
+    }
     if (youtube::DirectFile(link) && link.find("page") != std::string::npos && !fs::exists(folder / L"fake-installed"))
         throw youtube::NeedsAddOn();
     const size_t handle = link.find('@');
@@ -114,6 +123,12 @@ std::vector<youtube::Found> List(const fs::path& folder, const std::string& key,
     std::vector<youtube::Found> found;
     if (key == "snothing")
         return found;
+    if (key[0] == 'p')
+    {
+        for (const std::string id : { "shortlista1", "shortlista2", "rowlistaaa3" })
+            found.push_back({ youtube::WatchLink(id), "Part " + id, "", 754, false });
+        return found;
+    }
     const char* const ids[] = { "rowaaaaaaa1", "failrowaaa2", "hostrowaaa3", "rowaaaaaaa4", "rowaaaaaaa5", "rowaaaaaaa6", "rowaaaaaaa7", "rowaaaaaaa8" };
     for (const std::string id : ids)
         found.push_back({ youtube::WatchLink(id), id.starts_with("host") ? "<button id=\"evil\" data-cmd=\"close\">{{x}}</button> & a very long name that has to be cut off at the end" : "Row " + id,

@@ -113,8 +113,9 @@ class Presenter
         Failed,
         Offer // the link copied in the browser
     };
-    void OpenLink(const std::string& pageLink);
-    void Follow(const std::string& pageLink); // the open video stays until this one can start
+    // list: the playlist it is in
+    void OpenLink(const std::string& pageLink, const std::string& list = {});
+    void Follow(const std::string& pageLink, const std::string& list = {}); // the open video stays until this one can start
     const std::string& Asked() const { return _next.empty() ? _link : _next; } // the link the message is about
     // Lists of videos (youtube::List): the ended video's channel, and a search
     struct Lookup
@@ -125,13 +126,19 @@ class Presenter
         std::string error;
         std::vector<youtube::Found> found;
     };
-    bool Refused() const { return _step == LinkStep::Failed && !_over && !_installFailed && !Asked().empty() && !youtube::DirectFile(Asked()); }
+    bool Refused() const { return _step == LinkStep::Failed && !_over && (!_next.empty() || _file.empty()) && !_installFailed && !Asked().empty() && !youtube::DirectFile(Asked()); }
     void Look(Lookup& lookup, const std::string& key);
     bool LookupNews(Lookup& lookup);
     void Lists();
     void AccountNews();
+    void UpNext();
+    int InList() const; // the open video's place in the playlist; -1: in none
+    bool Neighbour(int by) const { const int at = InList(); return at >= 0 && at + by >= 0 && at + by < static_cast<int>(_playlist.found.size()); }
+    void PlayInList(int at);
+    std::vector<youtube::Found> Following() const;
     void Search(const std::string& typed);
     void OpenSite(int site);
+    void LeaveSite();
     void OfferCopied();
     UiList Show(const Lookup& lookup) const;
     std::vector<UiRow> Rows(const std::vector<youtube::Found>& found) const;
@@ -198,14 +205,19 @@ class Presenter
     youtube::Decodes _decodes;
     LinkStep _step = LinkStep::None;
     bool _installFailed = false; // what "Try again" does
+    double _siteAt = 0, _endedAt = 0;
+    std::string _ownCopy;        // what the player itself put into the clipboard
     int _site = -1;              // opened in the browser; until the window comes back to the front
     unsigned _copies = 0;        // LinkBackend::copies then
-    std::string _offered, _siteNote;
+    std::string _offered, _offeredList, _siteNote;
     int _videos = 0;             // opened in this run
     std::string _wantedWords; // of a search that waits for the add-on
     std::string _next; // Follow's link until it plays; empty: none
     bool _forSearch = false; // the add-on is wanted for a search
-    Lookup _channel, _search;
+    Lookup _channel, _search, _playlist;
+    std::string _askedList;    // the playlist of the link being opened; it counts once that plays
+    double _nextAt = 0;        // when the next one of the playlist starts; 0: it does not
+    bool _nextOff = false;     // the user does not want it, or it was tried
     std::map<std::string, std::pair<double, std::vector<youtube::Found>>> _listed; // by key: when, and what came
     std::unique_ptr<player::Pictures> _pictures;
     std::unique_ptr<player::Account> _account; // Twitch

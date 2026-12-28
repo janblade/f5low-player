@@ -39,8 +39,8 @@ std::string CleanText(const std::string& text)
 Given Classify(const std::string& text)
 {
     if (const auto link = youtube::PageLink(text))
-        return { Given::Link, *link };
-    return { text.find("://") != std::string::npos ? Given::Refused : Given::Other, {} };
+        return { Given::Link, *link, youtube::PlaylistId(text) };
+    return { text.find("://") != std::string::npos ? Given::Refused : Given::Other, {}, {} };
 }
 
 std::string WithoutAddress(const std::string& sentence)

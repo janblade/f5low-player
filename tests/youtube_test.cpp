@@ -78,6 +78,15 @@ void Links()
         CHECK(!VideoId(bad));
     }
     CHECK(WatchLink(id) == "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    const std::string list = "PL590L5WQmH8fJ54F369BLDSqIwcs-TCfs";
+    for (const std::string in : { "https://www.youtube.com/playlist?list=" + list, "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=" + list + "&index=3", "youtu.be/dQw4w9WgXcQ?list=" + list })
+        CHECK(PlaylistId(in) == list);
+    CHECK(PageLink("m.youtube.com/playlist?a=b&list=" + list) == "https://www.youtube.com/playlist?list=" + list);
+    CHECK(PageLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=" + list) == WatchLink(id)); // the video; the list comes beside it
+    CHECK(PageLink("https://www.youtube.com/watch?v=x&list=" + list + "&u=/playlist?") != WatchLink("x"));
+    for (const std::string none : { std::string("https://youtu.be/dQw4w9WgXcQ?list=RDdQw4w9WgXcQ"), "https://evil.com/playlist?list=" + list, "https://youtube.com/@name?list=" + list,
+                                    std::string("https://youtube.com/playlist?list=PL12"), std::string("https://youtube.com/playlist?list=PL1234567890123%22"), "https://youtube.com/playlist?xlist=" + list, std::string() })
+        CHECK(PlaylistId(none).empty());
 
     for (const char* good : { "https://rr1---sn-abc.googlevideo.com/videoplayback?a=1&b=%2F", "https://x.googlevideo.com:443/v",
                               "https://X.GoogleVideo.com/v" })

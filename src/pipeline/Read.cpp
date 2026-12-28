@@ -222,10 +222,9 @@ struct Reader
             }
             const bool link = s.source.network, split = !s.source.sound.empty();
             const double until = s.clock.Now() + kReadAhead;
-            const bool videoFull = !s.hasVideo || (link ? s.videoRead >= until : s.videoPackets.size() >= kVideoPackets);
+            const bool videoFull = !s.hasVideo || (s.videoPackets.size() >= kVideoPackets && (!link || s.videoRead >= until));
             const bool audioFull = split || s.status.audioTrack < 0 ||
-                                   (link ? s.audioRead >= until || s.audioPackets.size() >= kMostSoundPackets
-                                         : s.audioPackets.size() >= kAudioPackets);
+                                   (s.audioPackets.size() >= kAudioPackets && (!link || s.audioRead >= until || s.audioPackets.size() >= kMostSoundPackets));
             if ((videoFull && audioFull) || s.packetBytes >= kPacketBytes)
             {
                 s.Wait(lock, s.paused ? 100 : 20);

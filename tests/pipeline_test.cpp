@@ -1374,9 +1374,9 @@ void LinkPlay(const std::wstring& folder, const std::string& server, bool debug)
     CHECK(rig.Open(Link(server, "link_v20.mp4", "link_s20.m4a")));
     rig.Run(1.5);
     printf("  fast server: read to %.1f s at %.1f s\n", rig.Status().bufferedTo, rig.Status().position);
-    CHECK(rig.Status().bufferedTo > 19);
+    CHECK(rig.Status().bufferedTo - rig.Status().position > 4 && rig.Status().bufferedTo < 12); // about kReadAhead
 
-    // the video barely faster than it plays, the sound all there at once: the sound's reader is some 30 s ahead
+    // the video barely faster than it plays, the sound all there at once: the sound's reader is far ahead
     CHECK(rig.Open(Link(server, "link_v40.mp4", "link_s40.m4a", "rate=650000")));
     CHECK(rig.State(PlayerStatus::Playing));
     CHECK(std::fabs(rig.Status().duration - 40) < 0.3);

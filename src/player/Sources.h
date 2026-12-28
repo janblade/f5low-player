@@ -1,6 +1,7 @@
 #pragma once
 // The sources the player comes with, each a player::Source around the code that does its work.
 #include "Source.h"
+#include "twitch/Twitch.h"
 
 namespace player
 {
@@ -15,4 +16,6 @@ struct AddOnCalls
 };
 
 Source YouTubeSource(const AddOnCalls& addOn); // its pages: AddOnCalls::list's keys
+// Its pages: "" the followed channels that are live, 's' and words, a channel's number, 'g' and a game's: their videos
+Source TwitchSource(const AddOnCalls& addOn, const twitch::Service& service);
 } // namespace player

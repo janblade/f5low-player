@@ -1,9 +1,8 @@
 #pragma once
 // Twitch's sign-in by device code, the followed channels that are live, and the search for channels, games and their videos. The user signs in on Twitch's own page in the
 // computer's browser; no password comes near the player. What it holds is a key that can read the list of followed
-// channels and what everybody can see on Twitch, nothing else (scope user:read:follows), kept encrypted by Windows for this
-// user (DPAPI).
-#include "youtube/YouTube.h"
+// channels and what everybody can see on Twitch, nothing else (scope user:read:follows). Where it is kept: src/player/Account.h.
+#include "player/Source.h"
 
 namespace twitch
 {
@@ -25,19 +24,9 @@ struct Answer
 using Call = Answer (*)(const Request& request, const char* clientId, const std::atomic<bool>& cancel);
 Answer Http(const Request& request, const char* clientId, const std::atomic<bool>& cancel);
 
-struct Code
-{
-    std::string device; // a secret of this sign-in
-    std::string user;   // to type on the page
-    std::string page;   // https://www.twitch.tv/activate...
-    double seconds = 0; // how long it is good for
-    double interval = 5;
-};
-struct Key
-{
-    std::string access, refresh, login, id;
-};
-enum class Said { Waiting, Slower, Yes, No };
+using player::Code; // its page: https://www.twitch.tv/activate...
+using player::Key;
+using player::Said;
 
 struct Entry // of a search, or of a list opened from one
 {
@@ -70,8 +59,4 @@ struct Service
     bool Videos(const Key& key, bool ofGame, const std::string& id, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
     void Revoke(const Key& key, const std::atomic<bool>& cancel) const;
 };
-
-void Save(const std::filesystem::path& file, const Key& key); // throws a sentence
-bool Delete(const std::filesystem::path& file); // false: Windows does not let it
-Key Load(const std::filesystem::path& file);                  // empty: none, or not this user's
 } // namespace twitch

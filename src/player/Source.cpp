@@ -2,6 +2,7 @@
 #include "youtube/Json.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace player
 {
@@ -32,6 +33,17 @@ std::string WithoutAddress(const std::string& sentence)
 }
 
 std::string CleanSentence(const std::string& sentence) { return WithoutAddress(CleanTitle(sentence, 400)); }
+
+std::string LengthText(double seconds)
+{
+    const long long t = std::llround(seconds);
+    char length[32] = "";
+    if (t >= 3600)
+        snprintf(length, sizeof(length), "%lld:%02lld:%02lld", t / 3600, t / 60 % 60, t % 60);
+    else if (t > 0)
+        snprintf(length, sizeof(length), "%lld:%02lld", t / 60, t % 60);
+    return length;
+}
 
 std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
 {

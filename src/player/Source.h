@@ -87,6 +87,8 @@ const Source* ById(const std::vector<Source>& sources, int id);
 // The last one that does: the first, Local, takes what no other claims.
 const Source* ClaimedBy(const std::vector<Source>& sources, const std::string& link);
 
+std::string LengthText(double seconds); // "1:02:03"; empty: not known
+
 // What a source answered, made fit for the window: texts without what cannot be seen, and cut; rows with an odd id, or
 // to play something that is not the source's own, left out.
 std::vector<Row> Checked(const Source& source, std::vector<Row> rows);

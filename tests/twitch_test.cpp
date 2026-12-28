@@ -1,6 +1,7 @@
 // The sign-in at Twitch, the list of followed live channels and the search (src/twitch, src/player/Account.cpp) against a stand-in. No internet.
 #include "check.h"
 #include "player/Account.h"
+#include "player/Sources.h"
 
 #include <windows.h>
 
@@ -58,6 +59,9 @@ Answer Fake(const Request& r, const char* clientId, const std::atomic<bool>& can
     return {};
 }
 const Service service { Fake, "us" };
+const player::Source source = player::TwitchSource({}, service);
+using player::Delete, player::Load;
+void Save(const fs::path& file, const Key& key) { player::Save(file, key, "Twitch"); }
 
 void Reset()
 {
@@ -270,13 +274,13 @@ void SignIn(const fs::path& file)
 {
     Reset();
     {
-        player::Account none({ Fake, "" }, file);
+        player::Account none(player::TwitchSource({}, { Fake, "" }), file);
         CHECK(!none.Now().offered);
         none.Connect();
         CHECK(!none.Now().signing && Count("") == 0);
     }
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         Sleep(50);
         CHECK(a.Now().offered && a.Now().name.empty() && Count("") == 0); // nobody is asked before the user connects
         a.Look();
@@ -314,7 +318,7 @@ void SignIn(const fs::path& file)
     }
     {
         // the next run: connected at once, asked only when the search opens; the key is renewed and kept
-        player::Account a(service, file);
+        player::Account a(source, file);
         const int before = Count("");
         Sleep(50);
         CHECK(a.Now().name == "some_one" && Count("") == before);
@@ -337,7 +341,7 @@ void TooMuch(const fs::path& file)
     Reset();
     CHECK(Delete(file));
     Say(Validate, R"(200 {"client_id":"us","login":"a","scopes":["user:read:follows","chat:edit"],"user_id":"1"})");
-    player::Account a(service, file);
+    player::Account a(source, file);
     a.Connect();
     CHECK(Until(a, [](const View& v) { return v.ended; }) && Until(a, [](const View&) { return Revoked() == "acc1 "; }));
     CHECK(a.Now().name.empty() && !fs::exists(file));
@@ -349,7 +353,7 @@ void Later(const fs::path& file)
     Save(file, Kept);
     {
         // it ran out since it was looked at: the list is asked for again with a new one
-        player::Account a(service, file);
+        player::Account a(source, file);
         Say(Streams, "401 {}");
         Say(Validate, "401 {}");
         Say(Token, Renewed);
@@ -370,7 +374,7 @@ void Later(const fs::path& file)
     Save(file, Kept);
     {
         // Twitch takes the key no more: said so, and deleted
-        player::Account a(service, file);
+        player::Account a(source, file);
         Say(Validate, "401 {}");
         Say(Token, R"(400 {"message":"Invalid refresh token"})");
         a.Look();
@@ -379,7 +383,7 @@ void Later(const fs::path& file)
     }
     Save(file, Kept);
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         Say(Validate, ""); // without a connection it is kept
         a.Look();
         CHECK(Until(a, [](const View& v) { return !v.loading && v.problem.starts_with("Twitch did not answer"); }));
@@ -393,8 +397,8 @@ void Finding(const fs::path& file)
     Reset();
     CHECK(Delete(file));
     {
-        player::Account a(service, file);
-        a.Find("dota"), a.Open({ Entry::Channel, "11", "x" });
+        player::Account a(source, file);
+        a.Find("dota"), a.Open({ .id = "11", .title = "x", .opens = true });
         Sleep(50);
         CHECK(Count("") == 0 && !a.Now().found.loading && !a.Now().opened); // not connected: nobody is asked
     }
@@ -402,7 +406,7 @@ void Finding(const fs::path& file)
     const auto Found = [](const View& v) { return v.found.done && !v.found.loading; };
     const auto Inside = [](const View& v) { return v.videos.done && !v.videos.loading; };
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         a.Look(), a.Find("dota"); // the search first, then the list that waited
         CHECK(Until(a, Found) && a.Now().found.rows.size() == 5 && a.Now().found.problem.empty());
         CHECK(Until(a, Listed) && a.Now().live.size() == 2 && a.Now().found.rows.size() == 5);
@@ -439,7 +443,7 @@ void Finding(const fs::path& file)
                 Sleep(1);
     };
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         a.Find("slow");
         while (!held)
             Sleep(1);
@@ -483,7 +487,7 @@ void Finding(const fs::path& file)
     Reset();
     Save(file, Kept);
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         a.Look();
         CHECK(Until(a, Listed));
         Say(Channels, "401 {}"), Say(Validate, "401 {}"), Say(Token, Renewed);
@@ -514,7 +518,7 @@ void Races(const fs::path& file)
                     Sleep(1);
         };
         {
-            player::Account a(service, file);
+            player::Account a(source, file);
             a.Look();
             while (!asking)
                 Sleep(1);
@@ -544,7 +548,7 @@ void Races(const fs::path& file)
     std::atomic<bool> asking { false };
     onAskFree = [&](const Request& r) { if (r.url.ends_with("/token")) asking = true, Sleep(1500); };
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         a.Look();
         while (!asking)
             Sleep(1);
@@ -556,7 +560,7 @@ void Races(const fs::path& file)
     Reset();
     Save(file, Kept);
     {
-        player::Account a(service, file), b(service, file);
+        player::Account a(source, file), b(source, file);
         Say(Validate, "401 {}");
         Say(Token, Renewed);
         onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate], replies[Token] = R"(400 {"message":"Invalid refresh token"})"; };
@@ -566,7 +570,7 @@ void Races(const fs::path& file)
         CHECK(Until(b, Listed) && b.Now().name == "some_one" && Load(file).access == "acc2" && Count("/token") == 1);
     }
     {
-        player::Account a(service, file), b(service, file);
+        player::Account a(source, file), b(source, file);
         a.SignOut();
         b.Look();
         CHECK(Until(b, [](const View& v) { return v.name.empty(); }) && !fs::exists(file));
@@ -575,7 +579,7 @@ void Races(const fs::path& file)
     Reset();
     Save(file, Kept);
     {
-        player::Account a(service, file), b(service, file);
+        player::Account a(source, file), b(source, file);
         Say(Validate, "401 {}");
         Say(Token, Renewed);
         onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate]; };

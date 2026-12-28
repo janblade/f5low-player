@@ -187,5 +187,6 @@ twitch::Answer Twitch(const twitch::Request& r, const char*, const std::atomic<b
 
 player::LinkBackend player::Backend()
 {
-    return { State, Install, Remove, Resolve, List, Picture, Browser, Copies, Clipboard, Copy, { Twitch, "fake" }, { YouTubeSource({ State, Resolve, List }), made_up::Source() } };
+    const AddOnCalls addOn { State, Resolve, List };
+    return { State, Install, Remove, Resolve, List, Picture, Browser, Copies, Clipboard, Copy, { YouTubeSource(addOn), TwitchSource(addOn, { Twitch, "fake" }), made_up::Source() } };
 }

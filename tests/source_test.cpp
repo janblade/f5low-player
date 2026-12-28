@@ -2,6 +2,7 @@
 // means no good, on the player's own worker threads. No internet.
 #include "check.h"
 #include "made_up_source.h"
+#include "player/Account.h"
 #include "player/Links.h"
 
 namespace
@@ -112,6 +113,50 @@ void Playing()
     }
     CHECK(GetTickCount64() - from < 500);
 }
+
+template <typename Test> bool Until(player::Account& a, Test test)
+{
+    for (int k = 0; k < 800; ++k, Sleep(10))
+        if (test(a.Now()))
+            return true;
+    return false;
+}
+
+void Signing()
+{
+    namespace fs = std::filesystem;
+    using made_up::Way;
+    using View = player::Account::View;
+    const fs::path file = fs::temp_directory_path() / (L"f5low_source_test_" + std::to_wstring(GetCurrentProcessId()) + L".key");
+    {
+        player::Account a(made_up::Source(), file);
+        CHECK(a.Now().offered && a.Now().name.empty());
+        for (const Way way : { Way::Broken, Way::OddPage, Way::OddCode, Way::No, Way::NoName })
+        {
+            made_up::way = way;
+            a.Connect();
+            CHECK(Until(a, [](const View& v) { return v.ended; }));
+            const View v = a.Now();
+            CHECK(v.name.empty() && v.code.empty() && !v.problem.empty() && v.problem.find("SECRET") == std::string::npos && !fs::exists(file));
+            CHECK(v.page.find("file:") == std::string::npos); // the browser is never sent there
+        }
+        a.Cancel();
+        made_up::way = Way::Works;
+        a.Connect();
+        CHECK(Until(a, [](const View& v) { return v.listed && !v.loading; }));
+        CHECK(a.Now().name == Shown && a.Now().live.size() == 2 && fs::exists(file));
+        a.Find("never");
+        Sleep(50);
+        CHECK(a.Now().found.loading);
+        a.Stop();
+        CHECK(!a.Now().found.loading && !a.Now().found.done);
+        a.Open(a.Now().live.back());
+        CHECK(a.Now().opened && Until(a, [](const View& v) { return v.videos.done; }) && a.Now().videos.rows.empty() && a.Now().videos.problem.empty());
+        a.Find("never");
+    } // closed while it searches
+    CHECK(player::Load(file).login == Shown);
+    CHECK(player::Delete(file) && !fs::exists(file));
+}
 } // namespace
 
 int main()
@@ -120,5 +165,6 @@ int main()
     Texts();
     Pages();
     Playing();
+    Signing();
     return Report("source_test");
 }

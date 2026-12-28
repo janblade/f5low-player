@@ -588,21 +588,6 @@ std::vector<player::Row> Presenter::Following() const
     return { from, from + (std::min<ptrdiff_t>)(_playlist.found.end() - from, youtube::kListed) };
 }
 
-namespace
-{
-std::string Length(double seconds) // empty: not known
-{
-    const long long t = std::llround(seconds);
-    char length[32] = "";
-    if (t >= 3600)
-        snprintf(length, sizeof(length), "%lld:%02lld:%02lld", t / 3600, t / 60 % 60, t % 60);
-    else if (t > 0)
-        snprintf(length, sizeof(length), "%lld:%02lld", t / 60, t % 60);
-    return length;
-}
-std::string RowOf(const twitch::Entry& e) { return (e.kind == twitch::Entry::Game ? "game " : "channel ") + e.id; } // in place of a link
-} // namespace
-
 UiList Presenter::Show(const Lookup& l) const
 {
     UiList out;
@@ -613,39 +598,13 @@ UiList Presenter::Show(const Lookup& l) const
     return out;
 }
 
-UiList Presenter::Show(const player::Account::Results& r) const
-{
-    using twitch::Entry;
-    UiList out { {}, r.loading, r.done, r.problem };
-    for (const Entry& e : r.rows)
-    {
-        const bool opens = e.kind == Entry::Channel || e.kind == Entry::Game;
-        std::string detail = e.kind == Entry::Game ? text::TwitchGame : e.kind == Entry::Channel ? text::TwitchPast : e.kind == Entry::Live ? text::Live : "";
-        const std::string length = Length(e.duration);
-        const bool ofGame = _twitch.of.kind == Entry::Game;
-        for (const std::string& more : { e.kind == Entry::Live || (e.kind == Entry::Video && ofGame) ? e.detail : "", length, e.kind == Entry::Video && !ofGame ? e.date : "" })
-            if (!more.empty())
-                detail += (detail.empty() ? "" : " \xC2\xB7 ") + more;
-        out.rows.push_back({ e.name, detail, "", nullptr, opens ? RowOf(e) : e.link, opens });
-    }
-    return out;
-}
+UiList Presenter::Show(const player::Account::Results& r) const { return { Rows(r.rows), r.loading, r.done, r.problem }; }
 
 std::vector<UiRow> Presenter::Rows(const std::vector<player::Row>& rows) const
 {
     std::vector<UiRow> out;
     for (const player::Row& r : rows)
-        out.push_back({ r.title, r.detail, r.live ? text::Live : Length(r.duration), _pictures->Get(r.picture), r.id, r.opens });
-    return out;
-}
-
-std::vector<UiRow> Presenter::Rows(const std::vector<youtube::Found>& found) const
-{
-    std::vector<UiRow> out;
-    for (const youtube::Found& f : found)
-    {
-        out.push_back({ f.title, f.channel, f.live ? text::Live : Length(f.duration), _pictures->Get(f.link), f.link });
-    }
+        out.push_back({ r.title, r.detail, r.live ? text::Live : player::LengthText(r.duration), _pictures->Get(r.picture), r.id, r.opens });
     return out;
 }
 
@@ -1117,7 +1076,7 @@ void Presenter::FolderState(UiState& s) const
         for (const player::Recent& r : _recent)
             if (r.path == path)
                 length = r.duration;
-        s.files.rows.push_back({ player::PlainName(name), "", Length(length), nullptr, path });
+        s.files.rows.push_back({ player::PlainName(name), "", player::LengthText(length), nullptr, path });
     }
 }
 
@@ -1272,9 +1231,8 @@ UiState Presenter::State(const PlayerStatus& status)
     s.twitch = Show(_twitch.found);
     s.opened = _twitch.opened;
     s.inside = Show(_twitch.videos);
-    const bool game = _twitch.of.kind == twitch::Entry::Game;
-    s.insideHead = Replace(game ? text::GameTop : text::PastOf, "{name}", _twitch.of.name);
-    s.insideNone = game ? text::GameNone : text::PastNone;
+    s.insideHead = _twitch.of.head;
+    s.insideNone = _twitch.of.none;
     s.previous = Neighbour(-1), s.next = Neighbour(1);
     s.inList = s.previous || s.next;
     if (_nextAt > 0 && s.next)
@@ -1383,8 +1341,8 @@ void Presenter::Commands()
         case UiCommand::OpenInside:
             if (c.text.empty())
                 _account->Open(_twitch.of);
-            for (const twitch::Entry& e : _twitch.found.rows)
-                if (e.kind != twitch::Entry::Live && c.text == RowOf(e))
+            for (const player::Row& e : _twitch.found.rows)
+                if (e.opens && c.text == e.id)
                 {
                     _account->Open(e);
                     break;
@@ -1825,7 +1783,7 @@ void Presenter::Loop()
     for (Lookup* l : { &_channel, &_search, &_playlist })
         l->links = std::make_unique<player::Links>(_backend, _addOnFolder);
     _pictures = std::make_unique<player::Pictures>(_backend);
-    _account = std::make_unique<player::Account>(_backend.twitch, data.is_absolute() ? data / L"twitch.key" : fs::path());
+    _account = std::make_unique<player::Account>(*player::ById(_backend.sources, player::SourceTwitch), data.is_absolute() ? data / L"twitch.key" : fs::path());
     _twitch = _account->Now();
     ReadAddOn();
     RunPosted(); // the window's size, scale and screen

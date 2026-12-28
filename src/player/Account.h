@@ -1,13 +1,18 @@
 #pragma once
-// The connection to Twitch for the window: one worker thread around src/twitch. It contacts nobody before the user
-// connects, or uses the search's Twitch side while connected.
-#include "twitch/Twitch.h"
+// The connection to a source with a sign-in (Twitch), for the window: one worker thread around the source, and the file that
+// holds the key. It contacts nobody before the user connects, or looks at the source's pages while connected.
+#include "Source.h"
 
 #include <memory>
 #include <thread>
 
 namespace player
 {
+// The key's file, encrypted by Windows for this user (DPAPI). service: its name, for the sentences
+void Save(const std::filesystem::path& file, const Key& key, const std::string& service); // throws a sentence
+bool Delete(const std::filesystem::path& file); // false: Windows does not let it
+Key Load(const std::filesystem::path& file);    // empty: none, or not this user's
+
 class Account
 {
   public:
@@ -15,11 +20,11 @@ class Account
     {
         bool loading = false, done = false; // done: with rows, none, or a problem
         std::string problem;
-        std::vector<twitch::Entry> rows;
+        std::vector<Row> rows;
     };
     struct View
     {
-        bool offered = false;   // the player has a registration at Twitch
+        bool offered = false;   // the source can work here
         std::string name;       // connected as; empty: not
         bool signing = false;   // the sign-in goes on, or ended with `problem`
         std::string code, page; // while signing: to type, and where. Not for the log
@@ -27,26 +32,26 @@ class Account
         std::string problem;    // of the sign-in, or of the list
         bool ended = false;     // signing: this code is over, a new one can be asked for
         bool loading = false, listed = false;
-        std::vector<youtube::Found> live;
+        std::vector<Row> live; // what it shows by itself: the followed channels
         Results found;         // of the search
         bool opened = false;   // one of its rows
-        twitch::Entry of;      // that row
+        Row of;                // that row
         Results videos;        // its list
     };
 
-    Account(twitch::Service service, std::filesystem::path file);
+    Account(Source source, std::filesystem::path file); // file: the key's
     ~Account(); // cancels; at most 1 s, or 9 s while a key is renewed; after that the thread is left behind
     Account(const Account&) = delete;
     Account& operator=(const Account&) = delete;
 
     void Connect(); // also: a new code
     void Cancel();  // the sign-in
-    void SignOut(); // the key is deleted here first, then given back to Twitch
+    void SignOut(); // the key is deleted here first, then given back to the service
     void Look();    // the followed channels that are live, if the last answer is over a minute old
     // These do nothing without a connection. A new one of them ends the one that runs; the followed channels then come after it
     void Find(const std::string& words);
     void Stop();                       // the search; what was found is dropped
-    void Open(const twitch::Entry& of); // the videos of a channel or a game; also: once more
+    void Open(const Row& of);          // the page a row opens; also: once more
     void Back();                       // to what was found
     View Now() const;
     bool News(); // something changed since the last call

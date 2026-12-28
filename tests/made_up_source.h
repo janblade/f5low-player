@@ -21,7 +21,7 @@ inline void Never(const std::atomic<bool>& cancel)
 inline std::vector<player::Row> Open(const std::filesystem::path&, const std::string& id, const player::Key& key, const std::atomic<bool>& cancel)
 {
     using player::Row;
-    if (id == "never")
+    if (id == "never" || id == "snever")
         Never(cancel);
     if (id == "key" && key.access.empty())
         throw player::NeedsSignIn();
@@ -70,6 +70,34 @@ inline player::Resolved Resolve(const std::filesystem::path&, const std::string&
     return r;
 }
 
+// How its sign-in goes: what the test sets before it connects
+enum class Way { Broken, OddPage, OddCode, No, NoName, Works };
+inline std::atomic<Way> way { Way::Works };
+
+inline player::SignIn SignIn()
+{
+    using player::Code, player::Key, player::Said;
+    player::SignIn s;
+    s.begin = [](const std::atomic<bool>&) -> Code {
+        if (way == Way::Broken)
+            throw std::runtime_error("no https://made-up.example/?key=SECRET");
+        return { "devSECRET", way == Way::OddCode ? Hostile : "ABCD", way == Way::OddPage ? "file:///C:/Windows/System32/calc.exe" : "https://made-up.example/activate", 60, 0 };
+    };
+    s.ask = [](const Code&, Key& key, const std::atomic<bool>&) {
+        if (way == Way::No)
+            return Said::No;
+        key.access = "accSECRET", key.refresh = "refSECRET";
+        return Said::Yes;
+    };
+    s.validate = [](Key& key, const std::atomic<bool>&) {
+        key.login = way == Way::NoName ? "\n\x01" : Hostile, key.id = "1";
+        return true;
+    };
+    s.renew = [](Key&, const std::atomic<bool>&) { return false; };
+    s.revoke = [](const Key&, const std::atomic<bool>&) {};
+    return s;
+}
+
 inline player::Source Source()
 {
     player::Source s;
@@ -83,6 +111,7 @@ inline player::Source Source()
     };
     s.open = Open;
     s.resolve = Resolve;
+    s.signIn = SignIn();
     return s;
 }
 } // namespace made_up

@@ -2,10 +2,7 @@
 #include "youtube/Internal.h"
 #include "youtube/Json.h"
 
-#include <wincrypt.h>
-
 #include <algorithm>
-#include <fstream>
 
 namespace twitch
 {
@@ -272,77 +269,6 @@ void Service::Revoke(const Key& key, const std::atomic<bool>& cancel) const
     const Answer a = call({ "https://id.twitch.tv/oauth2/revoke", "", std::string("client_id=") + clientId + "&token=" + Encoded(key.access) }, clientId, cancel);
     if (a.status != 200 && a.status != 400) // 400: it was not good any more
         throw std::runtime_error(kOdd);
-}
-
-// --- the file
-
-void Save(const std::filesystem::path& file, const Key& key)
-{
-    std::string plain = key.access + "\n" + key.refresh + "\n" + key.login + "\n" + key.id;
-    DATA_BLOB in { static_cast<DWORD>(plain.size()), reinterpret_cast<BYTE*>(plain.data()) }, out {};
-    const BOOL ok = CryptProtectData(&in, L"F5Low Player: Twitch", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out);
-    SecureZeroMemory(plain.data(), plain.size());
-    if (!ok)
-        throw std::runtime_error("Windows could not keep the connection to Twitch.");
-    const std::filesystem::path fresh = file.wstring() + L".new";
-    bool written = false;
-    {
-        std::ofstream f(fresh, std::ios::binary | std::ios::trunc);
-        f.write(reinterpret_cast<const char*>(out.pbData), out.cbData);
-        f.flush();
-        written = f.good();
-    }
-    LocalFree(out.pbData);
-    if (!written || !MoveFileExW(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-    {
-        DeleteFileW(fresh.c_str());
-        throw std::runtime_error("Windows could not keep the connection to Twitch.");
-    }
-}
-
-bool Delete(const std::filesystem::path& file)
-{
-    bool gone = true;
-    for (const std::filesystem::path& f : { file, std::filesystem::path(file.wstring() + L".new") })
-    {
-        std::error_code none;
-        for (int tries = 0; std::filesystem::exists(f, none) && !DeleteFileW(f.c_str()) && tries < 5; ++tries)
-            Sleep(20); // somebody reads it: a virus scanner
-        if (std::filesystem::exists(f, none))
-        {
-            std::ofstream(f, std::ios::binary | std::ios::trunc); // at least nothing in it
-            gone = gone && std::filesystem::file_size(f, none) == 0;
-        }
-    }
-    return gone;
-}
-
-Key Load(const std::filesystem::path& file)
-{
-    std::ifstream f(file, std::ios::binary);
-    std::string data(4096, 0);
-    f.read(data.data(), data.size());
-    data.resize(static_cast<size_t>((std::max)(f.gcount(), std::streamsize(0))));
-    if (data.empty())
-        return {};
-    DATA_BLOB in { static_cast<DWORD>(data.size()), reinterpret_cast<BYTE*>(data.data()) }, out {};
-    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
-        return {};
-    std::string plain(reinterpret_cast<const char*>(out.pbData), out.cbData);
-    SecureZeroMemory(out.pbData, out.cbData);
-    LocalFree(out.pbData);
-    Key key;
-    std::string* const parts[] = { &key.access, &key.refresh, &key.login, &key.id };
-    size_t at = 0;
-    for (const char c : plain)
-        if (c == '\n')
-            ++at;
-        else if (at < 4)
-            *parts[at] += c;
-    SecureZeroMemory(plain.data(), plain.size());
-    if (at != 3 || !Plain(key.access, 200, "-_") || !Plain(key.refresh, 200, "-_") || !Login(key.login) || !Plain(key.id, 20))
-        return {};
-    return key;
 }
 
 Answer Http(const Request& request, const char* clientId, const std::atomic<bool>& cancel)

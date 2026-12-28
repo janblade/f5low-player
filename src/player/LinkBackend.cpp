@@ -61,7 +61,8 @@ void Browser(const std::string& address)
 
 LinkBackend Backend()
 {
+    const AddOnCalls addOn { youtube::State, youtube::Resolve, List };
     return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, List, youtube::FetchPicture, Browser, CopyCount, Clipboard, Copy,
-             { twitch::Http, twitch::ClientId }, { YouTubeSource({ youtube::State, youtube::Resolve, List }) } };
+             { YouTubeSource(addOn), TwitchSource(addOn, { twitch::Http, twitch::ClientId }) } };
 }
 } // namespace player

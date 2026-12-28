@@ -1,7 +1,13 @@
 #include "Account.h"
 #include "core/Clock.h"
 
+#include <windows.h>
+
+#include <wincrypt.h>
+
+#include <algorithm>
 #include <condition_variable>
+#include <fstream>
 #include <mutex>
 
 namespace player
@@ -11,15 +17,12 @@ using youtube::Cancelled;
 
 namespace
 {
-constexpr const char* kOddAnswer = "Twitch sent an answer the player does not understand. Try again later.";
-constexpr const char* kNotDeleted = "Windows did not let the player delete its key (twitch.key in the player's data folder). Close other programs and sign out once more.";
-
 // Two players may be open at once with the same key, and it can be renewed once only: one of them at a time.
 class OneAtATime
 {
   public:
-    OneAtATime(const fs::path& file, const std::atomic<bool>& cancel)
-        : _mutex(CreateMutexW(nullptr, FALSE, (L"Local\\F5LowPlayer.Twitch." + std::to_wstring(std::hash<std::wstring> {}(file.wstring()))).c_str()))
+    OneAtATime(const fs::path& file, const std::string& service, const std::atomic<bool>& cancel)
+        : _mutex(CreateMutexW(nullptr, FALSE, (L"Local\\F5LowPlayer." + std::wstring(service.begin(), service.end()) + L"." + std::to_wstring(std::hash<std::wstring> {}(file.wstring()))).c_str()))
     {
         for (DWORD got = WAIT_TIMEOUT; _mutex && got == WAIT_TIMEOUT;)
         {
@@ -42,13 +45,87 @@ class OneAtATime
   private:
     HANDLE _mutex;
 };
+
+bool Printable(const std::string& s)
+{
+    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return c > 32 && c < 127; });
+}
 } // namespace
+
+void Save(const fs::path& file, const Key& key, const std::string& service)
+{
+    std::string plain = key.access + "\n" + key.refresh + "\n" + key.login + "\n" + key.id;
+    DATA_BLOB in { static_cast<DWORD>(plain.size()), reinterpret_cast<BYTE*>(plain.data()) }, out {};
+    const BOOL ok = CryptProtectData(&in, (L"F5Low Player: " + std::wstring(service.begin(), service.end())).c_str(), nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out);
+    SecureZeroMemory(plain.data(), plain.size());
+    if (!ok)
+        throw std::runtime_error("Windows could not keep the connection to " + service + ".");
+    const fs::path fresh = file.wstring() + L".new";
+    bool written = false;
+    {
+        std::ofstream f(fresh, std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(out.pbData), out.cbData);
+        f.flush();
+        written = f.good();
+    }
+    LocalFree(out.pbData);
+    if (!written || !MoveFileExW(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    {
+        DeleteFileW(fresh.c_str());
+        throw std::runtime_error("Windows could not keep the connection to " + service + ".");
+    }
+}
+
+bool Delete(const fs::path& file)
+{
+    bool gone = true;
+    for (const fs::path& f : { file, fs::path(file.wstring() + L".new") })
+    {
+        std::error_code none;
+        for (int tries = 0; fs::exists(f, none) && !DeleteFileW(f.c_str()) && tries < 5; ++tries)
+            Sleep(20); // somebody reads it: a virus scanner
+        if (fs::exists(f, none))
+        {
+            std::ofstream(f, std::ios::binary | std::ios::trunc); // at least nothing in it
+            gone = gone && fs::file_size(f, none) == 0;
+        }
+    }
+    return gone;
+}
+
+Key Load(const fs::path& file)
+{
+    std::ifstream f(file, std::ios::binary);
+    std::string data(4096, 0);
+    f.read(data.data(), data.size());
+    data.resize(static_cast<size_t>((std::max)(f.gcount(), std::streamsize(0))));
+    if (data.empty())
+        return {};
+    DATA_BLOB in { static_cast<DWORD>(data.size()), reinterpret_cast<BYTE*>(data.data()) }, out {};
+    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+        return {};
+    std::string plain(reinterpret_cast<const char*>(out.pbData), out.cbData);
+    SecureZeroMemory(out.pbData, out.cbData);
+    LocalFree(out.pbData);
+    Key key;
+    std::string* const parts[] = { &key.access, &key.refresh, &key.login, &key.id };
+    size_t at = 0;
+    for (const char c : plain)
+        if (c == '\n')
+            ++at;
+        else if (at < 4)
+            *parts[at] += c;
+    SecureZeroMemory(plain.data(), plain.size());
+    if (at != 3 || !Printable(key.access) || !Printable(key.refresh) || key.login.empty() || CleanTitle(key.login) != key.login || !Printable(key.id))
+        return {};
+    return key;
+}
 
 struct Account::Shared
 {
     enum Order { None, SignIn, List, Search, Videos };
 
-    twitch::Service service {};
+    Source source;
     fs::path file;
     std::mutex m;
     std::condition_variable cv;
@@ -57,9 +134,9 @@ struct Account::Shared
     bool listNext = false; // the followed channels wait until the search is done
     std::string words;
     View view;
-    twitch::Key key;
+    Key key;
     int generation = 0;               // counts what the user decided: what began before does not touch the key any more
-    std::vector<twitch::Key> giveBack; // to be told to Twitch, whatever else is asked for
+    std::vector<Key> giveBack; // to be told to the service, whatever else is asked for
     bool unsaved = false;             // the file has not got the key yet
     double checked = -1e9, asked = -1e9; // when the key was looked at, and the list
     bool news = false, stop = false, done = false, renewing = false;
@@ -83,14 +160,24 @@ struct Account::Shared
         key = {};
         unsaved = false;
         checked = asked = -1e9;
-        view = { .offered = true, .problem = twitch::Delete(file) ? "" : kNotDeleted };
+        view = { .offered = true, .problem = Delete(file) ? "" : "Windows did not let the player delete its key (" + file.filename().string() + " in the player's data folder). Close other programs and sign out once more." };
         news = true;
     }
     void Keep()
     {
         unsaved = true;
-        twitch::Save(file, key);
+        Save(file, key, source.name);
         unsaved = false;
+    }
+    std::string OddAnswer() const { return source.name + " sent an answer the player does not understand. Try again later."; }
+    bool Valid(Key& own, const std::atomic<bool>& mine) const
+    {
+        if (!source.signIn.validate(own, mine))
+            return false;
+        own.login = CleanTitle(own.login);
+        if (own.login.empty())
+            throw std::runtime_error(OddAnswer());
+        return true;
     }
     void Pause(std::unique_lock<std::mutex>& lock, double seconds, const std::atomic<bool>& mine)
     {
@@ -111,7 +198,7 @@ struct Account::Shared
             }
             const Order now = std::exchange(order, None);
             const auto mine = cancel;
-            twitch::Key back;
+            Key back;
             if (now == None)
                 back = giveBack.back(), giveBack.pop_back();
             lock.unlock();
@@ -126,7 +213,7 @@ struct Account::Shared
                 else if (now == Search || now == Videos)
                     Looking(now == Videos, *mine);
                 else
-                    service.Revoke(back, *mine);
+                    source.signIn.revoke(back, *mine);
             }
             catch (const Cancelled&)
             {
@@ -134,16 +221,16 @@ struct Account::Shared
             }
             catch (const std::exception& e)
             {
-                problem = e.what();
+                problem = CleanSentence(e.what());
             }
             catch (...)
             {
-                problem = kOddAnswer;
+                problem = OddAnswer();
             }
             lock.lock();
             if (now == None)
             {
-                if (stopped) // by an order; else Twitch lets the key run out by itself
+                if (stopped) // by an order; else the service lets the key run out by itself
                     giveBack.push_back(back);
                 continue;
             }
@@ -177,7 +264,9 @@ struct Account::Shared
 
     void Sign(const std::atomic<bool>& mine)
     {
-        const twitch::Code code = service.Begin(mine);
+        const Code code = source.signIn.begin(mine);
+        if (!Printable(code.user) || code.user.size() > 32 || !Printable(code.page) || !code.page.starts_with("https://"))
+            throw std::runtime_error(OddAnswer());
         const double until = Clock::Qpc() + code.seconds;
         std::unique_lock lock(m);
         if (mine)
@@ -185,18 +274,18 @@ struct Account::Shared
         const int began = generation;
         view.code = code.user, view.page = code.page, view.until = until;
         news = true;
-        twitch::Key fresh;
-        double interval = code.interval;
+        Key fresh;
+        double interval = (std::max)(code.interval, 1.0);
         for (int failures = 0; fresh.access.empty();)
         {
             Pause(lock, interval, mine);
             if (Clock::Qpc() >= until)
                 throw std::runtime_error("The code ran out. Nothing was connected.");
             lock.unlock();
-            twitch::Said said = twitch::Said::Waiting;
+            Said said = Said::Waiting;
             try
             {
-                said = service.Ask(code, fresh, mine);
+                said = source.signIn.ask(code, fresh, mine);
                 failures = 0;
             }
             catch (const Cancelled&)
@@ -209,22 +298,22 @@ struct Account::Shared
                     throw;
             }
             lock.lock();
-            if (said == twitch::Said::No)
-                throw std::runtime_error("Twitch says no, or the code was used already. Nothing was connected.");
-            if (said == twitch::Said::Slower)
+            if (said == Said::No)
+                throw std::runtime_error(source.name + " says no, or the code was used already. Nothing was connected.");
+            if (said == Said::Slower)
                 interval += 5;
         }
-        // Twitch has given out a key: from here on it is kept or given back
+        // A key was given out: from here on it is kept or given back
         try
         {
             for (int tries = 1;; ++tries)
             {
                 lock.unlock();
-                std::string why = kOddAnswer;
+                std::string why = OddAnswer();
                 bool good = false;
                 try
                 {
-                    good = service.Validate(fresh, mine);
+                    good = Valid(fresh, mine);
                 }
                 catch (const Cancelled&)
                 {
@@ -268,11 +357,11 @@ struct Account::Shared
         return fs::exists(file, ec) || ec;
     }
 
-    // Renews the key where Twitch does not take it any more. False: nobody is connected any more.
-    bool Check(twitch::Key& own, int began, const std::atomic<bool>& mine)
+    // Renews the key where it is not taken any more. False: nobody is connected any more.
+    bool Check(Key& own, int began, const std::atomic<bool>& mine)
     {
-        const OneAtATime one(file, mine);
-        const twitch::Key kept = twitch::Load(file); // another player may have renewed it, or signed out
+        const OneAtATime one(file, source.name, mine);
+        const Key kept = Load(file); // another player may have renewed it, or signed out
         {
             std::lock_guard lock(m);
             if (began != generation)
@@ -283,11 +372,11 @@ struct Account::Shared
                 return false;
             }
             if (kept.access.empty() && !unsaved)
-                throw std::runtime_error("The connection to Twitch could not be read from this PC just now.");
+                throw std::runtime_error("The connection to " + source.name + " could not be read from this PC just now.");
             if (!unsaved)
                 key = own = kept;
         }
-        if (!service.Validate(own, mine))
+        if (!Valid(own, mine))
         {
             {
                 std::lock_guard lock(m);
@@ -295,12 +384,12 @@ struct Account::Shared
                     throw Cancelled();
                 renewing = true; // from here to the file it is not stopped: the old key is used up
             }
-            twitch::Key fresh = own;
+            Key fresh = own;
             bool good = false;
             try
             {
                 const std::atomic<bool> never { false };
-                good = service.Renew(fresh, never);
+                good = source.signIn.renew(fresh, never);
             }
             catch (...)
             {
@@ -323,14 +412,14 @@ struct Account::Shared
             if (!good)
             {
                 Forget();
-                throw std::runtime_error("Twitch ended the connection. Connect again.");
+                throw std::runtime_error(source.name + " ended the connection. Connect again.");
             }
             key = own = fresh;
             checked = -1e9; // until it is looked at, below or before the next use
             Keep();
             lock.unlock();
-            if (!service.Validate(own, mine)) // the new one too, before its first use
-                throw std::runtime_error(kOddAnswer);
+            if (!Valid(own, mine)) // the new one too, before its first use
+                throw std::runtime_error(OddAnswer());
         }
         std::lock_guard lock(m);
         if (began != generation)
@@ -342,11 +431,11 @@ struct Account::Shared
         return true;
     }
 
-    // Asks with the key, which is looked at or renewed where it has to be. ask(key): false where Twitch does not take it.
+    // Opens a page with the key, which is looked at or renewed where it has to be.
     // False: nobody is connected any more. began: what `generation` was
-    template <typename Work> bool Asked(const std::atomic<bool>& mine, int& began, Work ask)
+    bool Asked(const std::string& page, std::vector<Row>& rows, int& began, const std::atomic<bool>& mine)
     {
-        twitch::Key own;
+        Key own;
         bool old = false;
         {
             std::lock_guard lock(m);
@@ -355,25 +444,33 @@ struct Account::Shared
         }
         if (own.access.empty() || (old && !Check(own, began, mine)))
             return false;
-        if (!ask(own)) // it ran out, or was taken back, since it was looked at
-            if (!Check(own, began, mine) || !ask(own))
-                throw std::runtime_error("Twitch did not hand out the list.");
+        const auto open = [&] {
+            try
+            {
+                rows = Checked(source, source.open({}, page, own, mine));
+                return true;
+            }
+            catch (const NeedsSignIn&)
+            {
+                return false;
+            }
+        };
+        if (!open()) // it ran out, or was taken back, since it was looked at
+            if (!Check(own, began, mine) || !open())
+                throw std::runtime_error(source.name + " did not hand out the list.");
         return true;
     }
 
     void Looking(bool videos, const std::atomic<bool>& mine)
     {
-        std::string what;
-        twitch::Entry of;
+        std::string page;
         {
             std::lock_guard lock(m);
-            what = words, of = view.of;
+            page = videos ? view.of.id : "s" + words;
         }
-        std::vector<twitch::Entry> rows;
+        std::vector<Row> rows;
         int began = 0;
-        if (!Asked(mine, began, [&](const twitch::Key& own) {
-                return videos ? service.Videos(own, of.kind == twitch::Entry::Game, of.id, rows, mine) : service.Search(own, what, rows, mine);
-            }))
+        if (!Asked(page, rows, began, mine))
             return;
         std::lock_guard lock(m);
         if (mine || began != generation)
@@ -383,9 +480,9 @@ struct Account::Shared
 
     void Following(const std::atomic<bool>& mine)
     {
-        std::vector<youtube::Found> live;
+        std::vector<Row> live;
         int began = 0;
-        if (!Asked(mine, began, [&](const twitch::Key& own) { return service.Live(own, live, mine); }))
+        if (!Asked("", live, began, mine))
             return;
         std::lock_guard lock(m);
         if (mine || began != generation)
@@ -396,16 +493,16 @@ struct Account::Shared
     }
 };
 
-Account::Account(twitch::Service service, fs::path file) : _s(std::make_shared<Shared>())
+Account::Account(Source source, fs::path file) : _s(std::make_shared<Shared>())
 {
-    _s->service = service;
+    _s->source = std::move(source);
     _s->file = std::move(file);
-    _s->view.offered = service.clientId && *service.clientId && _s->file.is_absolute();
+    _s->view.offered = _s->source.ready({}, {}).state != Readiness::CannotWork && _s->file.is_absolute();
     if (_s->view.offered)
-        _s->key = twitch::Load(_s->file);
+        _s->key = Load(_s->file);
     _s->view.name = _s->key.login;
     _thread = std::thread([s = _s] {
-        SetThreadDescription(GetCurrentThread(), L"twitch");
+        SetThreadDescription(GetCurrentThread(), L"account");
         s->Run();
     });
 }
@@ -505,10 +602,10 @@ void Account::Stop()
     _s->news = true;
 }
 
-void Account::Open(const twitch::Entry& of)
+void Account::Open(const Row& of)
 {
     std::lock_guard lock(_s->m);
-    if (_s->key.access.empty() || _s->view.found.loading || (of.kind != twitch::Entry::Channel && of.kind != twitch::Entry::Game))
+    if (_s->key.access.empty() || _s->view.found.loading || !of.opens)
         return;
     _s->view.opened = true, _s->view.of = of, _s->view.videos = { .loading = true };
     _s->Give(Shared::Videos);

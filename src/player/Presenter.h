@@ -148,7 +148,6 @@ class Presenter
     UiList Show(const Lookup& lookup) const;
     UiList Show(const player::Account::Results& r) const;
     std::vector<UiRow> Rows(const std::vector<player::Row>& rows) const;
-    std::vector<UiRow> Rows(const std::vector<youtube::Found>& found) const;
     bool AtEnd() const { return !_file.empty() && !Live() && _status.state == PlayerStatus::Ended; }
     std::string LinkName() const;
     void Install();

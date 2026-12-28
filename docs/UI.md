@@ -14,7 +14,12 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | A folder opened | Its videos by name, read each time Browse comes up; no folders in it, no links to elsewhere are followed; the first 500. Empty or gone: a sentence | local-folder, local-folder-empty, local-folder-gone |
 | YouTube, Browse | Field for words or a link, up to 20 results as cards; before a search youtube.com in the browser. Nobody is asked before Enter | youtube-browse, youtube-results, youtube-failed |
 | Twitch, Browse | Not connected: what connecting does. Connected: field, the followed channels that are live, or the results; the account and Sign out beside the tabs | twitch-connect, twitch-browse, twitch-results, twitch-opened |
-| A source that cannot work here | No tabs, one sentence with the reason: Crunchyroll in this version, Twitch while `twitch::ClientId` is empty | crunchyroll-blocked, twitch-blocked |
+| Crunchyroll, not connected | Under Recents and Browse: what signing in does, "Sign in...". Nobody is asked. The card is Twitch's, with Crunchyroll's page and code | crunchyroll-signin, crunchyroll-sign |
+| Crunchyroll, Recents | What the account watched, from Crunchyroll; no Remove, no Clear, nothing of it in the player's own list | crunchyroll-recents, crunchyroll-recents-empty |
+| Crunchyroll, Browse | Field, then the front page's rows of upright cards and the watchlist, or the shows the search found | crunchyroll-browse, crunchyroll-results |
+| Crunchyroll, one show | Its picture, name, up to three lines of text and one season's episodes, with "Back to the rows". Found by the search, Crunchyroll names no season: a sentence stands for the episodes | crunchyroll-show, crunchyroll-show-noseason |
+| Crunchyroll, an episode picked | Card: playing it is not set up yet. Nobody is asked | crunchyroll-notyet |
+| A source that cannot work here | No tabs, one sentence with the reason: Crunchyroll without `crunchyroll.client` in the player's data folder or without that folder, Twitch while `twitch::ClientId` is empty | crunchyroll-blocked, crunchyroll-blocked-folder, twitch-blocked |
 | Playing | Video with title bar, footer; all controls and the cursor hide after 3 s without input | playing, hidden |
 | Paused | Controls stay | panel |
 | Loading | "Loading..." above the footer, controls stay | loading |
@@ -60,7 +65,7 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Open a file (Home) | The player shows the file dialog; files can also be dropped | O |
 | Link field (Home) | Enter plays | Ctrl+V on Home: Local, Browse, a copied link in the field, not yet played |
 | Search videos | Beside a video: opens and closes the column. On Home: YouTube's Browse, or Twitch's if that is the source, the field in focus | Y |
-| Sign out (Home, Twitch) | Beside the tabs | Right from Browse |
+| Sign out (Home, Twitch and Crunchyroll) | Beside the tabs | Right from Browse |
 | YouTube / Twitch (search) | Which one is searched | Up from the field, then Left / Right and Enter |
 | Lists (end card, search) | Pick a video | Up / Down, between the end card's columns Left / Right; on Twitch's side Right opens a row's list, Left goes back |
 | Escape | Closes menu, else a list opened in the search, else search, else panel; stops "Up next"; on the end card: Home; else leaves full screen. On Home: out of an opened list, from a field to the tabs, else leaves full screen | |

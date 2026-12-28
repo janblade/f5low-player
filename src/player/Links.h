@@ -18,6 +18,10 @@ struct LinkBackend
     void (*remove)(const std::filesystem::path& folder);
     youtube::Video (*resolve)(const std::filesystem::path& folder, const std::string& pageLink, const youtube::Decodes& gpu,
                               const std::atomic<bool>& cancel);
+    // key: 'c' and a channel's id, or 's' and words to search for
+    std::vector<youtube::Found> (*list)(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel);
+    std::string (*picture)(const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
+    void (*browser)(const std::string& pageLink); // opens it in the computer's own browser
     std::string (*clipboard)(); // UTF-8, as it is there: CleanText it
 };
 LinkBackend Backend();
@@ -73,7 +77,8 @@ class Links
     {
         Install,
         Resolve,
-        Remove
+        Remove,
+        List
     };
     struct News // of the newest request only
     {
@@ -84,6 +89,7 @@ class Links
         std::string what;  // Install: what is being fetched
         double share = 0;
         youtube::Video video; // Resolve
+        std::vector<youtube::Found> found; // List
     };
 
     Links(const LinkBackend& backend, std::filesystem::path folder);
@@ -91,6 +97,7 @@ class Links
     Links(const Links&) = delete;
     Links& operator=(const Links&) = delete;
 
+    // pageLink: for List the key (LinkBackend::list)
     void Start(Job job, const std::string& pageLink = {}, youtube::Decodes gpu = {}); // cancels the one before
     void Cancel();
     std::optional<News> Take(); // what changed since the last Take

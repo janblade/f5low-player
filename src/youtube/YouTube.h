@@ -64,6 +64,7 @@ struct Video
     std::string link, title;        // title: UTF-8, no control characters, at most 200 characters
     double duration = 0;            // seconds; 0: unknown, or live
     bool live = false;
+    std::string channelId, channel; // of a YouTube video, its name as `title`; empty: not known
     std::vector<Quality> qualities; // one per height, highest first; SDR only; the codec the GPU decodes, else the cheapest
 };
 
@@ -74,6 +75,17 @@ struct Decodes // what the graphics card decodes
 
 // Some seconds. Throws NeedsAddOn, or a sentence for the user: private, live, removed, no connection, the add-on is out of date...
 Video Resolve(const std::filesystem::path& folder, const std::string& pageLink, const Decodes& gpu, const std::atomic<bool>& cancel);
+
+struct Found // one line of a list
+{
+    std::string link, title, channel; // link: a WatchLink; channel: empty in a list of one channel
+    double duration = 0;              // seconds; 0: unknown
+    bool live = false;
+};
+constexpr int kListed = 20; // at most
+// A channel's newest videos (its id), or with an empty one what YouTube finds for the words. About 4 s. Throws as Resolve does.
+std::vector<Found> List(const std::filesystem::path& folder, const std::string& channel, const std::string& words, const std::atomic<bool>& cancel);
+std::string FetchPicture(const std::string& link, const std::atomic<bool>& cancel); // a video's small preview, a JPEG not yet looked at
 
 // The one to start with: the highest that is not above the screen; if none reaches it, the highest there is. More than 60
 // pictures a second never. -1: the list is empty.

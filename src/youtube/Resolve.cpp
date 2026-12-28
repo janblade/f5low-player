@@ -1,8 +1,6 @@
 // Resolve: yt-dlp run on a link we built ourselves, and its JSON read as what it is, somebody else's text.
 #include "Internal.h"
-
-#include <winrt/Windows.Data.Json.h>
-#include <winrt/Windows.Foundation.Collections.h>
+#include "Json.h"
 
 #include <algorithm>
 #include <chrono>
@@ -15,26 +13,6 @@ namespace
 {
 using namespace winrt::Windows::Data::Json;
 
-// Missing or of another type reads as nothing
-IJsonValue Get(const JsonObject& o, const wchar_t* key, JsonValueType type)
-{
-    if (!o.HasKey(key))
-        return nullptr;
-    const IJsonValue v = o.Lookup(key);
-    return v.ValueType() == type ? v : nullptr;
-}
-std::wstring Text(const JsonObject& o, const wchar_t* key)
-{
-    const IJsonValue v = Get(o, key, JsonValueType::String);
-    return v ? std::wstring(v.GetString()) : std::wstring();
-}
-double Number(const JsonObject& o, const wchar_t* key, double otherwise = 0)
-{
-    const IJsonValue v = Get(o, key, JsonValueType::Number);
-    const double n = v ? v.GetNumber() : otherwise;
-    return std::isfinite(n) ? n : otherwise;
-}
-
 // "" unless every character is printable ASCII: what goes into addresses and request headers
 std::string Ascii(const std::wstring& s)
 {
@@ -44,53 +22,6 @@ std::string Ascii(const std::wstring& s)
     for (const wchar_t c : s)
         out += (char) c;
     return out;
-}
-
-// UTF-8, without control characters (and the ones that turn text around), at most 200 characters
-std::string Title(const std::wstring& s)
-{
-    std::wstring kept;
-    int characters = 0;
-    for (const wchar_t c : s)
-    {
-        if (c < 32 || (c >= 127 && c < 160) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0xfe0f)
-            continue; // the last one asks for the emoji style and would draw as a gap
-        if ((c < 0xdc00 || c > 0xdfff) && ++characters > 200) // the second half of a pair does not count
-            break;
-        kept += c;
-    }
-    const int size = WideCharToMultiByte(CP_UTF8, 0, kept.data(), (int) kept.size(), nullptr, 0, nullptr, nullptr);
-    std::string out(size, 0);
-    WideCharToMultiByte(CP_UTF8, 0, kept.data(), (int) kept.size(), out.data(), size, nullptr, nullptr);
-    return out;
-}
-
-// The parser recurses: a deeply nested text would run it out of stack
-bool Shallow(const std::string& json)
-{
-    int depth = 0;
-    bool quoted = false;
-    for (size_t i = 0; i < json.size(); ++i)
-    {
-        const char c = json[i];
-        if (quoted)
-        {
-            if (c == '\\')
-                ++i;
-            else if (c == '"')
-                quoted = false;
-        }
-        else if (c == '"')
-            quoted = true;
-        else if (c == '{' || c == '[')
-        {
-            if (++depth > 32)
-                return false;
-        }
-        else if (c == '}' || c == ']')
-            --depth;
-    }
-    return true;
 }
 
 constexpr const char* kLocked = "This video is copy-protected, so the player cannot play it.";
@@ -294,6 +225,8 @@ Video Read(const JsonObject& root, const std::string& link, const Decodes& gpu, 
         video.title.resize(video.title.size() - 7);
     if (video.live || video.duration < 0 || video.duration > 1e7)
         video.duration = 0;
+    if (const std::string id = Ascii(Text(root, L"channel_id")); !twitch && ChannelId(id))
+        video.channelId = id, video.channel = Title(Text(root, L"channel"));
 
     const IJsonValue list = Get(root, L"formats", JsonValueType::Array);
     if (!list)
@@ -556,6 +489,26 @@ std::string FileTitle(std::string link)
     return Title(wide);
 }
 
+RunResult Ask(const std::filesystem::path& folder, const std::vector<std::wstring>& own, const std::string& what, const std::atomic<bool>& cancel)
+{
+    try
+    {
+        const std::filesystem::path home = std::filesystem::absolute(folder);
+        const TempDir temp(home);
+        // Nothing of the user's: no config, no plugins, no code fetched at run time, no cache, one runtime by full path
+        std::vector<std::wstring> args { L"--ignore-config", L"--no-plugin-dirs", L"--no-js-runtimes", L"--js-runtimes",
+                                         L"deno:" + (home / L"deno.exe").wstring(), L"--no-remote-components",
+                                         L"--no-cache-dir", L"--color", L"never", L"--socket-timeout", L"15", L"-J" };
+        args.insert(args.end(), own.begin(), own.end());
+        args.insert(args.end(), { L"--", std::wstring(winrt::to_hstring(what)) });
+        return Run(home / L"yt-dlp.exe", args, home, temp.path, 45000, 8u << 20, cancel);
+    }
+    catch (const std::filesystem::filesystem_error&)
+    {
+        throw std::runtime_error("The link add-on's folder cannot be written to.");
+    }
+}
+
 Video Resolve(const std::filesystem::path& folder, const std::string& pageLink, const Decodes& gpu, const std::atomic<bool>& cancel)
 {
     if (PageLink(pageLink) != pageLink)
@@ -588,29 +541,15 @@ Video Resolve(const std::filesystem::path& folder, const std::string& pageLink, 
     }
     if (!State(folder).installed)
         throw NeedsAddOn();
-    try
-    {
-        const std::filesystem::path home = std::filesystem::absolute(folder);
-        const TempDir temp(home);
-        // Nothing of the user's: no config, no plugins, no code fetched at run time, no cache, one runtime by full path
-        std::vector<std::wstring> args { L"--ignore-config", L"--no-plugin-dirs", L"--no-js-runtimes", L"--js-runtimes",
-                                               L"deno:" + (home / L"deno.exe").wstring(), L"--no-remote-components",
-                                               L"--no-cache-dir", L"--no-playlist", L"--color", L"never", L"--socket-timeout",
-                                               L"15", L"-J" };
-        if (SiteOf(pageLink) == Site::Other) // of a page with many videos the first
-            args.insert(args.end(), { L"--playlist-items", L"1" });
-        args.insert(args.end(), { L"--", std::filesystem::path(pageLink).wstring() });
-        const RunResult r = Run(home / L"yt-dlp.exe", args, home, temp.path, 45000, 8u << 20, cancel);
-        if (r.code != 0)
-            throw std::runtime_error(ErrorSentence(r.err, Service(pageLink)));
-        double availableAt = 0;
-        Video video = ParseVideo(r.out, pageLink, gpu, &availableAt);
-        WaitUntil(availableAt, cancel); // yt-dlp's own downloader waits the same way
-        return video;
-    }
-    catch (const std::filesystem::filesystem_error&)
-    {
-        throw std::runtime_error("The link add-on's folder cannot be written to.");
-    }
+    std::vector<std::wstring> own { L"--no-playlist" };
+    if (SiteOf(pageLink) == Site::Other) // of a page with many videos the first
+        own.insert(own.end(), { L"--playlist-items", L"1" });
+    const RunResult r = Ask(folder, own, pageLink, cancel);
+    if (r.code != 0)
+        throw std::runtime_error(ErrorSentence(r.err, Service(pageLink)));
+    double availableAt = 0;
+    Video video = ParseVideo(r.out, pageLink, gpu, &availableAt);
+    WaitUntil(availableAt, cancel); // yt-dlp's own downloader waits the same way
+    return video;
 }
 } // namespace youtube

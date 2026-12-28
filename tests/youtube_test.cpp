@@ -469,6 +469,44 @@ void Parse()
 
 // --- child processes: this program plays the child
 
+// Lists of videos: ids, titles and lengths of somebody else's making
+void Lists()
+{
+    CHECK(ChannelId("UCuAXFkgsw1L7xaCfnd5JJOw") && !ChannelId("UCuAXFkgsw1L7xaCfnd5JJO") && !ChannelId("UCuAXFkgsw1L7xaCfnd5JJO/") &&
+          !ChannelId("--exec=calc.exe.........") && !ChannelId(""));
+    CHECK(SearchWords("  cats\n\t and dogs \x7f ") == "cats and dogs" && SearchWords(" \r\n ").empty() && SearchWords("--exec calc") == "--exec calc");
+    CHECK(SearchWords(std::string(150, 'a')).size() == 100 && SearchWords(std::string(99, 'a') + "\xC3\xA9") == std::string(99, 'a') &&
+          SearchWords(std::string(98, 'a') + "\xC3\xA9") == std::string(98, 'a') + "\xC3\xA9");
+    const auto list = [](const std::string& entries) { return ParseList("{\"entries\":[" + entries + "]}"); };
+    const std::vector<Found> one = list(R"({"id":"dQw4w9WgXcQ","title":"A\u0007 <b>\u202Ename","channel":"C","duration":212.0,"url":"https://evil.example/x"})");
+    CHECK(one.size() == 1 && one[0].link == "https://www.youtube.com/watch?v=dQw4w9WgXcQ" && one[0].title == "A <b>name" && one[0].channel == "C" &&
+          one[0].duration == 212 && !one[0].live);
+    const std::vector<Found> live = list(R"({"id":"dQw4w9WgXcQ","title":"L","live_status":"is_live","duration":5})");
+    CHECK(live.size() == 1 && live[0].live && live[0].duration == 0);
+    for (const char* none : { R"({"id":"dQw4w9WgXcQ&x=1","title":"t"})", R"({"id":"../../../../x","title":"t"})", R"({"id":"UCuAXFkgsw1L7xaCfnd5JJOw","title":"t"})",
+                              R"({"id":"","title":"t"})", R"({"id":7,"title":"t"})", R"({"title":"t"})", R"({"id":"dQw4w9WgXcQ","title":null})",
+                              R"({"id":"dQw4w9WgXcQ","title":"t","live_status":"is_upcoming"})", "null", "[]", "7", R"({"id":"dQw4w9WgXcQ\r\nx","title":"t"})" })
+    {
+        const size_t got = list(none).size();
+        if (got)
+            printf("  taken: %s\n", none);
+        CHECK(got == 0);
+    }
+    for (const char* length : { "-5", "1e300", "null", "\"12\"" })
+        CHECK(list(std::string(R"({"id":"dQw4w9WgXcQ","title":"t","duration":)") + length + "}").at(0).duration == 0);
+    std::string many;
+    for (int k = 0; k < 300; ++k)
+        many += (k ? "," : "") + std::string(R"({"id":"dQw4w9WgXcQ","title":")") + std::string(5000, 'x') + "\"}";
+    CHECK(list(many).size() == size_t(kListed) && list(many)[0].title.size() == 200);
+    CHECK(list("").empty());
+    for (const std::string bad : { std::string(), std::string("{}"), std::string("[]"), std::string("{\"entries\":7}"), std::string("{\"entries\":[{]}"),
+                                   "{\"entries\":" + std::string(5000, '[') + std::string(5000, ']') + "}", std::string((4u << 20) + 1, ' ') })
+        CHECK(Has(Thrown([&] { ParseList(bad); }), "could not be read"));
+    const std::atomic<bool> cancel { false };
+    CHECK(Has(Thrown([&] { List("nowhere", "--exec", "", cancel); }), "nothing to look for") && Has(Thrown([&] { List("nowhere", "", " \n", cancel); }), "nothing to look for"));
+    CHECK(Has(Thrown([&] { List("nowhere", "", "cats", cancel); }), "not installed"));
+}
+
 void Spawn(const std::wstring& arguments, const fs::path& pidFile)
 {
     wchar_t self[MAX_PATH];
@@ -907,6 +945,16 @@ int wmain(int argc, wchar_t** argv)
         return Network(fs::absolute(argv[2]));
     if (argc == 4 && std::wstring(argv[1]) == L"resolve")
         return ResolveOne(fs::absolute(argv[2]), fs::path(argv[3]).string());
+    if (argc == 4 && std::wstring(argv[1]) == L"list") // a channel's id, or words to search for
+    {
+        const std::string what = fs::path(argv[3]).string();
+        const std::atomic<bool> cancel { false };
+        const std::vector<Found> found = ChannelId(what) ? List(fs::absolute(argv[2]), what, "", cancel) : List(fs::absolute(argv[2]), "", what, cancel);
+        for (const Found& f : found)
+            printf("%s %6.0f s %s | %s\n", f.link.c_str(), f.duration, f.title.c_str(), f.channel.c_str());
+        printf("%zu videos; the first picture: %zu bytes\n", found.size(), found.empty() ? 0 : FetchPicture(found[0].link, cancel).size());
+        return found.empty();
+    }
 
     const fs::path work = fs::temp_directory_path() / L"ytaddon-test" / (L"unit-" + std::to_wstring(GetCurrentProcessId()));
     fs::create_directories(work);
@@ -915,6 +963,7 @@ int wmain(int argc, wchar_t** argv)
     Live();
     Others();
     Parse();
+    Lists();
     Signatures();
     Processes(work);
     Installs(work);

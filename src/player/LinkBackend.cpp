@@ -2,6 +2,8 @@
 #include "Links.h"
 #include "Presenter.h"
 
+#include <shellapi.h>
+
 namespace player
 {
 namespace
@@ -20,7 +22,22 @@ std::string Clipboard()
     CloseClipboard();
     return out;
 }
+
+std::vector<youtube::Found> List(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel)
+{
+    const std::string what = key.substr((std::min<size_t>)(key.size(), 1));
+    return key.starts_with('c') ? youtube::List(folder, what, "", cancel) : youtube::List(folder, "", what, cancel);
+}
+
+void Browser(const std::string& pageLink)
+{
+    if (youtube::PageLink(pageLink) == pageLink) // an https page and nothing else: ShellExecute would also start programs
+        ShellExecuteW(nullptr, L"open", Wide(pageLink).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
 } // namespace
 
-LinkBackend Backend() { return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, Clipboard }; }
+LinkBackend Backend()
+{
+    return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, List, youtube::FetchPicture, Browser, Clipboard };
+}
 } // namespace player

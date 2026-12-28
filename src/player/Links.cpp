@@ -111,6 +111,8 @@ struct Links::Shared
             {
                 if (r.job == Job::Resolve)
                     end.video = backend.resolve(folder, r.id, r.gpu, *r.cancel);
+                else if (r.job == Job::List)
+                    end.found = backend.list(folder, r.id, *r.cancel);
                 else if (r.job == Job::Remove)
                     backend.remove(folder);
                 else

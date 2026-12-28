@@ -19,7 +19,7 @@ add_library(motion STATIC
 target_include_directories(motion PUBLIC third_party/optiscaler)
 target_link_libraries(motion PUBLIC d3d12 dxgi d3dcompiler dxguid)
 
-add_library(media STATIC src/media/Gpu.cpp src/media/Demuxer.cpp src/media/Decoder.cpp src/media/YuvToRgb.cpp)
+add_library(media STATIC src/media/Gpu.cpp src/media/Demuxer.cpp src/media/Decoder.cpp src/media/YuvToRgb.cpp src/media/Jpeg.cpp)
 target_include_directories(media PUBLIC src ${FFMPEG}/include)
 target_link_directories(media PUBLIC ${FFMPEG}/lib)
 target_link_libraries(media PUBLIC avcodec avformat avutil swscale d3d12 dxgi d3dcompiler dxguid)
@@ -214,7 +214,7 @@ add_custom_command(TARGET pipeline_test POST_BUILD COMMAND ${CMAKE_COMMAND} -E c
 # The player: window, presenter and drawing (src/player). f5player links the playback pipeline once there is a target
 # "pipeline" (src/pipeline, added above this block); f5player_fake links a stand-in that shows numbered test pictures.
 add_library(shell OBJECT src/player/Logic.cpp src/player/Video.cpp src/player/Presenter.cpp src/player/Window.cpp
-  src/player/SubtitleFeed.cpp src/player/Links.cpp src/player/Drop.cpp)
+  src/player/SubtitleFeed.cpp src/player/Links.cpp src/player/Pictures.cpp src/player/Drop.cpp)
 target_link_libraries(shell PUBLIC ui upscale media subs youtube dxgi dwmapi shell32 ole32 gdi32 user32 advapi32)
 target_compile_options(shell PRIVATE /W4 /external:W0 /external:I${FFMPEG}/include)
 target_compile_definitions(shell PRIVATE UNICODE _UNICODE)
@@ -239,11 +239,16 @@ target_include_directories(player_test PRIVATE src)
 target_link_libraries(player_test PRIVATE youtube ole32 shell32)
 target_compile_options(player_test PRIVATE /W4)
 add_test(NAME player COMMAND player_test)
+add_executable(pictures_test tests/pictures_test.cpp src/player/Pictures.cpp)
+target_link_libraries(pictures_test PRIVATE media youtube windowscodecs ole32)
+target_compile_options(pictures_test PRIVATE /W4)
+add_dependencies(pictures_test f5bench) # FFmpeg's DLLs beside the programs
+add_test(NAME pictures COMMAND pictures_test)
 
 # YouTube links as an add-on (src/youtube): yt-dlp and Deno fetched on request, links resolved to two streams. No GPU,
 # no window. Offline tests: ctest; with the network: youtube_test net <folder> / resolve <folder> <id>
 add_library(youtube STATIC src/youtube/Links.cpp src/youtube/Process.cpp src/youtube/Download.cpp src/youtube/AddOn.cpp
-  src/youtube/Resolve.cpp)
+  src/youtube/Resolve.cpp src/youtube/List.cpp src/youtube/Json.cpp)
 target_include_directories(youtube PUBLIC src)
 target_link_libraries(youtube PUBLIC winhttp bcrypt wintrust crypt32 runtimeobject)
 target_compile_options(youtube PRIVATE /W4)

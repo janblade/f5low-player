@@ -81,6 +81,8 @@ youtube::Video Resolve(const fs::path& folder, const std::string& link, const yo
     v.title = id.rfind("host", 0) == 0 ? "<button data-cmd=\"close\">{{x}}</button> & \"quotes\" 'and' a very long tail that has to be cut off"
                                        : "Fake film " + id;
     v.live = live;
+    if (youtube::SiteOf(link) == youtube::Site::YouTube && !live)
+        v.channel = "Fake channel", v.channelId = id.rfind("nolist", 0) == 0 ? "UCnolistaaaaaaaaaaaaaaaa" : "UCaaaaaaaaaaaaaaaaaaaaaa";
     v.duration = live ? 0 : 600;
     const std::string lost = (id.rfind("once", 0) == 0 && call == 1) || id.rfind("twice", 0) == 0 || ends ? ",lost=4,leak=1" : "";
     const std::string refused = id.rfind("gone", 0) == 0 ? ",atopen=1" : "";
@@ -98,6 +100,32 @@ youtube::Video Resolve(const fs::path& folder, const std::string& link, const yo
     return v;
 }
 
+// A channel's list and what a search finds. The channel UC..nolist.. fails; the word "slow" takes a minute, "nothing" finds
+// nothing, "broken" fails. The rows are ids Resolve knows.
+std::vector<youtube::Found> List(const fs::path& folder, const std::string& key, const std::atomic<bool>& cancel)
+{
+    std::ofstream(folder.parent_path() / L"lists.txt", std::ios::app) << key << '\n';
+    Wait(key == "sslow" ? 60 : 1, cancel);
+    if (key.find("nolist") != std::string::npos || key == "sbroken")
+        throw std::runtime_error("YouTube did not answer. Check the internet connection.");
+    std::vector<youtube::Found> found;
+    if (key == "snothing")
+        return found;
+    const char* const ids[] = { "rowaaaaaaa1", "failrowaaa2", "hostrowaaa3", "rowaaaaaaa4", "rowaaaaaaa5", "rowaaaaaaa6", "rowaaaaaaa7", "rowaaaaaaa8" };
+    for (const std::string id : ids)
+        found.push_back({ youtube::WatchLink(id), id.starts_with("host") ? "<button id=\"evil\" data-cmd=\"close\">{{x}}</button> & a very long name that has to be cut off at the end" : "Row " + id,
+                          key[0] == 's' ? "Channel of " + id : "", 754, false });
+    return found;
+}
+
+std::string Picture(const std::string&, const std::atomic<bool>&)
+{
+    std::ifstream in(data / L"picture.jpg", std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+void Browser(const std::string& link) { std::ofstream(data / L"browser.txt", std::ios::app) << link << '\n'; } // never the user's own
+
 std::string Clipboard()
 {
     std::ifstream in(data / L"clipboard.txt", std::ios::binary);
@@ -105,4 +133,4 @@ std::string Clipboard()
 }
 } // namespace
 
-player::LinkBackend player::Backend() { return { State, Install, Remove, Resolve, Clipboard }; }
+player::LinkBackend player::Backend() { return { State, Install, Remove, Resolve, List, Picture, Browser, Clipboard }; }

@@ -17,6 +17,10 @@ Video ParseVideo(const std::string& json, const std::string& pageLink, const Dec
 void WaitUntil(double availableAt, const std::atomic<bool>& cancel);
 std::string ErrorSentence(const std::string& stderrText, const std::string& service = "YouTube"); // what yt-dlp's complaint means, in our words
 
+bool ChannelId(const std::string& id);
+std::string SearchWords(const std::string& typed);       // no control characters, at most 100 bytes
+std::vector<Found> ParseList(const std::string& json);   // not trusted either; throws a sentence
+
 // --- child processes
 
 // A new folder under <addOn>\tmp, gone again with everything in it
@@ -40,6 +44,9 @@ struct RunResult
 // it started is dead when this returns or throws. Throws Cancelled, or a sentence (cannot start, too long, too much output).
 RunResult Run(const std::filesystem::path& exe, const std::vector<std::wstring>& args, const std::filesystem::path& cwd,
               const std::filesystem::path& temp, DWORD limitMs, size_t maxOut, const std::atomic<bool>& cancel);
+
+// yt-dlp with our fixed options, `own` behind them, and what it is asked for last, where it cannot be an option
+RunResult Ask(const std::filesystem::path& folder, const std::vector<std::wstring>& own, const std::string& what, const std::atomic<bool>& cancel);
 
 // --- downloads
 

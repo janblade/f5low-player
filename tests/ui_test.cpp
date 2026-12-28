@@ -1311,6 +1311,11 @@ void Inputs(Gpu& gpu)
         UiState s = On(player::SourceYouTube, player::TabBrowse);
         s.channels = { { "One", "", "", nullptr, "cone", true } };
         s.addOnWhy = "It is needed.";
+        {
+            Input first(gpu, s);
+            first.Key('Y');
+            One(first.Key(VK_RETURN), UiCommand::GetAddOn, 0, "Y, Enter, as the first keys at all");
+        }
         Input in(gpu, s);
         Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src1", "tab1", "addonget" }, "no add-on");
         in.Key('Y');

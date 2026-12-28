@@ -1927,8 +1927,8 @@ void Presenter::Loop()
     }
     CloseHandle(timer);
     _links.reset(); // cancels what runs
-    _channel.links.reset();
-    _search.links.reset();
+    for (Lookup* l : { &_channel, &_search, &_playlist, &_inside })
+        l->links.reset();
     _pictures.reset();
     _trouble.Trying("", false); // closed by the user
     RunPosted(); // the window's place

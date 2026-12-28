@@ -938,7 +938,7 @@ struct Ui::Impl : Rml::EventListener
             return Emit(UiCommand::LeaveInside);
         going.on = false;
         if (going.to == To::Field && find)
-            return FocusFind();
+            return keyboard = true, FocusFind(); // where there is a button instead of the field Enter presses it
         context->Update();
         const std::vector<Rml::Element*> all = Controls();
         Rml::Element* to = going.to == To::Field ? El("linkfield") : going.to == To::View && !all.empty() ? all.front() : El((Blocked() ? "src" : "tab") + std::to_string(Blocked() ? s.source : s.tab));

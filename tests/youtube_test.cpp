@@ -1,6 +1,6 @@
 // src/youtube. Without arguments: everything that needs no network (files in %TEMP%\ytaddon-test).
 //   youtube_test net <folder>           the real Install into <folder>, a real cancel, an id that does not exist
-//   youtube_test resolve <folder> <id>  title, qualities and time of one video; no addresses
+//   youtube_test resolve <folder> <id or link>  title, qualities and time of one video; no addresses
 #include "check.h"
 #include "youtube/Internal.h"
 
@@ -78,6 +78,15 @@ void Links()
         CHECK(!VideoId(bad));
     }
     CHECK(WatchLink(id) == "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    const std::string list = "PL590L5WQmH8fJ54F369BLDSqIwcs-TCfs";
+    for (const std::string in : { "https://www.youtube.com/playlist?list=" + list, "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=" + list + "&index=3", "youtu.be/dQw4w9WgXcQ?list=" + list })
+        CHECK(PlaylistId(in) == list);
+    CHECK(PageLink("m.youtube.com/playlist?a=b&list=" + list) == "https://www.youtube.com/playlist?list=" + list);
+    CHECK(PageLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=" + list) == WatchLink(id)); // the video; the list comes beside it
+    CHECK(PageLink("https://www.youtube.com/watch?v=x&list=" + list + "&u=/playlist?") != WatchLink("x"));
+    for (const std::string none : { std::string("https://youtu.be/dQw4w9WgXcQ?list=RDdQw4w9WgXcQ"), "https://evil.com/playlist?list=" + list, "https://youtube.com/@name?list=" + list,
+                                    std::string("https://youtube.com/playlist?list=PL12"), std::string("https://youtube.com/playlist?list=PL1234567890123%22"), "https://youtube.com/playlist?xlist=" + list, std::string() })
+        CHECK(PlaylistId(none).empty());
 
     for (const char* good : { "https://rr1---sn-abc.googlevideo.com/videoplayback?a=1&b=%2F", "https://x.googlevideo.com:443/v",
                               "https://X.GoogleVideo.com/v" })
@@ -138,7 +147,7 @@ void Pages()
     }
     for (const char* bad : { "https://twitch.tv", "https://www.twitch.tv/directory", "https://www.twitch.tv/Settings", "https://www.twitch.tv/bobross/videos",
                              "https://www.twitch.tv/videos/12x", "https://www.twitch.tv/videos/", "https://www.twitch.tv/a%2fb", "https://www.twitch.tv/../x",
-                             "https://www.twitch.tv.evil.org/bobross", "https://eviltwitch.tv/bobross", "https://user@www.twitch.tv/bobross",
+                             "https://user@www.twitch.tv/bobross",
                              "https://www.twitch.tv:81/bobross", "https://clips.twitch.tv/", "https://clips.twitch.tv/a/b", "https://player.twitch.tv/?channel=x",
                              "https://www.youtube.com/@name", "https://www.youtube.com/@a%20b/live", "https://www.youtube.com/channel/UCx/live",
                              "https://www.youtube.com/@name/live/x", "bobross", "--exec" })
@@ -147,9 +156,50 @@ void Pages()
             printf("  taken: %s\n", bad);
         CHECK(!PageLink(bad));
     }
+
+    // other sites: the address as it is, only made https; its name for the log
+    for (const auto& [given, page, name] : std::vector<std::tuple<std::string, std::string, std::string>> {
+             { " https://www.Example.com/a/B?x=1&y=%2F#t \n", "https://www.example.com/a/B?x=1&y=%2F", "example.com" },
+             { "http://vimeo.com/76979871", "https://vimeo.com/76979871", "vimeo.com" },
+             { "https://a-b.example.org:8443/live/", "https://a-b.example.org:8443/live/", "a-b.example.org" },
+             { "https://example.org:443?v=1", "https://example.org/?v=1", "example.org" },
+             { "https://www.twitch.tv.evil.org/bobross", "https://www.twitch.tv.evil.org/bobross", "twitch.tv.evil.org" },
+             { "https://eviltwitch.tv/bobross", "https://eviltwitch.tv/bobross", "eviltwitch.tv" },
+             { "https://evil.org/https://www.twitch.tv/x", "https://evil.org/https://www.twitch.tv/x", "evil.org" } })
+    {
+        const auto got = PageLink(given);
+        if (got != page)
+            printf("  %s -> %s\n", given.c_str(), got ? got->c_str() : "nothing");
+        CHECK(got == page && PageLink(page) == page && SiteOf(page) == Site::Other && Service(page) == name);
+    }
+    // nothing on this computer or at home, no number addresses, no sign-in in the address, no other kinds of address
+    for (const char* bad : { "example.com/a", "https://localhost/a", "https://127.0.0.1/a", "https://192.168.1.1/a", "https://[::1]/a", "https://127.1/a",
+                             "https://2130706433/a", "https://0x7f.0x1/a", "https://router.local/a", "https://nas.home/a", "https://pc.lan:8443/a", "https://nas/a",
+                             "https://example.com./a", "https://.example.com/a", "https://example..com/a", "https://user:pw@example.com/a", "https://example.com@evil.org/",
+                             "https://example.com:0/a", "https://example.com:99999/a", "https://example.com:8x/a", "https://example.com:/a", "https:///a", "https://",
+                             "https://example.com\\@evil.org/", "https://example.com/a b", "https://example.com/\"--exec", "ftp://example.com/a", "file:///C:/a.mp4" })
+    {
+        if (PageLink(bad))
+            printf("  taken: %s\n", bad);
+        CHECK(!PageLink(bad) && !StreamUrl(bad, Site::Other));
+    }
+    // YouTube's and Twitch's own, but no video
+    for (const char* bad : { "https://youtube.com:8443/watch?v=dQw4w9WgXcQ", "https://studio.youtube.com/x", "https://x.googlevideo.com/v?sig=1", "https://x.ttvnw.net/a.m3u8" })
+        CHECK(!PageLink(bad));
+    CHECK(!StreamUrl("http://example.com/a", Site::Other) && StreamUrl("https://example.com:8443/a?b", Site::Other));
+    CHECK(DirectFile("https://a.org/x/Film.MP4?k=1") && DirectFile("https://a.org/x.webm") && !DirectFile("https://a.org/wiki/File:Film.webm") &&
+          !DirectFile("https://a.org/watch?f=x.mp4") && !DirectFile("https://a.org/x.m3u8") && !DirectFile("https://a.org/x.mp4/info"));
+    for (const char* start : { "\0\0\0\x18""ftypisom", "\0\0\0\x08""wide\0\0\0\0", "\0\0\x01\0""moov\0\0\0\x6c", "\x1a\x45\xdf\xa3\0\0\0\0\0\0\0\0" })
+        CHECK(VideoFile(std::string(start, 12)));
+    for (const char* start : { "", "ftyp", "<!DOCTYPE ht", "#EXTM3U\n#EX", "<html><moov>" })
+        CHECK(!VideoFile(start));
+    CHECK(FileTitle("https://a.org/x/My%20film.mp4?k=1") == "My film.mp4" && FileTitle("https://a.org/%C4%85%0A%3Cb%3E%zz.webm") == "\xc4\x85<b>%zz.webm");
+    CHECK(Secret("https://a.org/object?X-Amz-Signature=1") && Secret("https://a.org/v.mp3?Token=1"));
+    CHECK(Secret("https://a.org/x.mp4?k=1") && Secret("https://a.org/x.m3u8?k=1") && !Secret("https://a.org/x.m3u8") && !Secret("https://a.org/watch?v=1") &&
+          !Secret("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
     const std::string host = "https://x.playlist.ttvnw.net/a.m3u8";
-    CHECK(StreamUrl(host, true) && !StreamUrl(host) && StreamUrl("https://d1.cloudfront.net/a", true) && !StreamUrl("https://x.googlevideo.com/a", true));
-    CHECK(!StreamUrl("http://x.playlist.ttvnw.net/a.m3u8", true) && !StreamUrl("https://ttvnw.net.evil.org/a", true));
+    CHECK(StreamUrl(host, Site::Twitch) && !StreamUrl(host) && StreamUrl("https://d1.cloudfront.net/a", Site::Twitch) && !StreamUrl("https://x.googlevideo.com/a", Site::Twitch));
+    CHECK(!StreamUrl("http://x.playlist.ttvnw.net/a.m3u8", Site::Twitch) && !StreamUrl("https://ttvnw.net.evil.org/a", Site::Twitch));
 }
 
 // What yt-dlp 2026.12.12 gave for real streams, shortened
@@ -195,11 +245,109 @@ void Live()
                    "https://clips.twitch.tv/AggressiveResourcefulGoblin", {});
     CHECK(v.qualities.size() == 1 && v.qualities[0].width == 1280 && !v.qualities[0].source.playlist && v.duration == 42);
 
-    // an ordinary YouTube video still has no use for playlists
-    CHECK(Has(Thrown([&] { ParseVideo(over + f("96", "m3u8_native", both, hd, google) + "]}", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", {}); }), "no streams"));
-    CHECK(ErrorSentence("ERROR: [twitch:stream] monstercat: The channel is not currently live", true) == "This channel is not live right now.");
-    CHECK(ErrorSentence("ERROR: [twitch:vod] 1: Video 1 does not exist", true) == "This video is not available. It may have been removed.");
-    CHECK(Has(ErrorSentence("ERROR: x: timed out", true), "No connection to Twitch"));
+    // an ordinary YouTube video takes playlists only where there is nothing else: what the embedded player gets
+    const char* const watch = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    const std::string list = f("96", "m3u8_native", both, hd, google);
+    v = ParseVideo(over + list + "," + f("18", "https", both, "\"width\":640,\"height\":360,\"fps\":30.0", "rr1.googlevideo.com") + "]}", watch, {});
+    CHECK(!v.live && v.duration == 7556 && v.qualities.size() == 2 && v.qualities[0].height == 1080 && v.qualities[0].source.playlist && !v.qualities[0].source.live &&
+          v.qualities[0].source.sound.empty() && v.qualities[0].source.duration == 7556 && !v.qualities[1].source.playlist && v.qualities[1].height == 360);
+    v = ParseVideo(over + list + "," + f("136", "https", silent, p720, "rr1.googlevideo.com") + "," + f("140", "https", "\"vcodec\":\"none\",\"acodec\":\"mp4a.40.2\"", "\"height\":null", "rr1.googlevideo.com") + "]}", watch, {});
+    CHECK(v.qualities.size() == 1 && v.qualities[0].height == 720 && !v.qualities[0].source.playlist && !v.qualities[0].source.sound.empty());
+    CHECK(Has(Thrown([&] { ParseVideo(over + f("96", "m3u8_native", both, hd, "evil.org") + "]}", watch, {}); }), "no streams"));
+    RunResult r;
+    r.err = "ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot. Use --cookies";
+    CHECK(!BotCheck(r));
+    r.code = 1;
+    CHECK(BotCheck(r));
+    r.err = "ERROR: [youtube] x: Private video. Sign in if you've been granted access";
+    CHECK(!BotCheck(r));
+    CHECK(ErrorSentence("ERROR: [twitch:stream] monstercat: The channel is not currently live", "Twitch") == "This channel is not live right now.");
+    CHECK(ErrorSentence("ERROR: [twitch:vod] 1: Video 1 does not exist", "Twitch") == "This video is not available. It may have been removed.");
+    CHECK(Has(ErrorSentence("ERROR: x: timed out", "Twitch"), "No connection to Twitch"));
+}
+
+// Other sites, after what yt-dlp 2026.12.12 gave for real pages; the addresses are invented
+void Others()
+{
+    const std::string link = "https://video.example.org/w/1";
+    const auto f = [](const std::string& id, const char* protocol, const std::string& rest)
+    { return "{\"format_id\":\"" + id + "\",\"protocol\":\"" + protocol + "\",\"url\":\"https://cdn.example.net/" + id + "\"," + rest + "}"; };
+    const auto page = [](const std::string& formats, const std::string& more = "") { return "{\"title\":\"t\",\"duration\":60" + more + ",\"formats\":[" + formats + "]}"; };
+    const auto names = [](const Video& v)
+    {
+        std::string s;
+        for (const Quality& q : v.qualities)
+            s += q.source.video.substr(q.source.video.rfind('/') + 1) + (q.source.sound.empty() ? "" : "+" + q.source.sound.substr(q.source.sound.rfind('/') + 1)) + " ";
+        return s;
+    };
+    const auto gives = [&](const std::string& json, const char* want)
+    {
+        std::string got;
+        if (const std::string error = Thrown([&] { got = names(ParseVideo(json, link, { true, true })); }); !error.empty())
+            got = error;
+        if (got != want)
+            printf("  %s, not %s\n", got.c_str(), want);
+        CHECK(got == want);
+    };
+    const std::string avc = "\"vcodec\":\"avc1.64001f\",\"acodec\":\"mp4a.40.2\"", silent = "\"vcodec\":\"avc1.64001f\",\"acodec\":\"none\"";
+    const std::string sound = "\"vcodec\":\"none\",\"acodec\":\"mp4a.40.2\"", unknown = "\"vcodec\":null,\"acodec\":null";
+    const auto size = [](int height) { return ",\"width\":" + std::to_string(height * 16 / 9) + ",\"height\":" + std::to_string(height); };
+
+    // PeerTube: each height as a file that says little and as a playlist: the one whose codec is known
+    gives(page(f("p240", "m3u8_native", avc + size(240)) + "," + f("f240", "https", unknown + ",\"height\":240,\"width\":null") + "," + f("p480", "m3u8_native", avc + size(480))), "p480 p240 ");
+    // TED: playlists with the sound apart, the better one later and its codec unsaid, and a file without a size
+    gives(page(f("low", "m3u8_native", "\"vcodec\":\"none\",\"acodec\":null") + "," + f("medium", "m3u8_native", "\"vcodec\":\"none\",\"acodec\":null") + "," +
+               f("file", "https", unknown) + "," + f("a", "m3u8_native", silent + size(480)) + "," + f("b", "m3u8_native", silent + size(480))), "b+medium ");
+    // Instagram: files with sound of unknown size, and a larger picture that has none
+    gives(page(f("0", "https", unknown) + "," + f("1", "https", unknown) + "," + f("dash", "https", silent + size(640))), "1 ");
+    // Bilibili: files apart, two codecs a height; a playlist's sound is not for them
+    gives(page(f("s1", "https", sound) + "," + f("s2", "https", sound) + "," + f("sp", "m3u8_native", sound) + "," + f("av1", "https", "\"vcodec\":\"av01.0.00M.10\",\"acodec\":\"none\"" + size(1080)) + "," +
+               f("avc", "https", silent + size(1080))), "av1+s2 ");
+    gives(page(f("mute", "https", silent + size(720))), "mute "); // there is no sound anywhere: played without
+    gives(page(f("x", "https", "\"vcodec\":\"bytevc2\",\"acodec\":\"aac\"" + size(1080)) + "," + f("y", "http_dash_segments", avc + size(1080)) + "," + f("z", "http", avc + size(1080)) + "," +
+               f("h", "https", "\"vcodec\":\"hvc1.2\",\"acodec\":\"aac\",\"dynamic_range\":\"HDR10\"" + size(1080)) + "," + f("ok", "https", "\"vcodec\":\"h265\",\"acodec\":\"aac\"" + size(540))), "ok ");
+    // archive.org: the largest is an AVI, which a link does not play
+    gives(page(f("ogv", "https", unknown + ",\"ext\":\"ogv\"" + size(300)) + "," + f("mp4", "https", unknown + ",\"ext\":\"mp4\"" + size(360)) + "," + f("avi", "https", unknown + ",\"ext\":\"avi\"" + size(720))), "mp4 ");
+    // a page with several videos: the first that has any
+    gives("{\"_type\":\"playlist\",\"title\":\"p\",\"entries\":[null,{\"title\":\"e\"}," + page(f("e1", "https", avc + size(720))) + "," + page(f("e2", "https", avc + size(1080))) + "]}", "e1 ");
+
+    Video v = ParseVideo(page(f("a", "m3u8_native", avc + size(720) + ",\"fps\":60"), ",\"is_live\":true"), link, {});
+    CHECK(v.live && v.duration == 0 && v.qualities.size() == 1 && v.qualities[0].source.live && v.qualities[0].source.playlist && v.qualities[0].source.fps == 60);
+    CHECK(Has(Thrown([&] { ParseVideo(page(f("s", "m3u8_native", sound) + "," + f("a", "m3u8_native", silent + size(720)), ",\"is_live\":true"), link, {}); }), "sound apart"));
+    CHECK(Has(Thrown([&] { ParseVideo(page(f("a", "https", avc + size(720) + ",\"has_drm\":true")), link, {}); }), "copy-protected"));
+    CHECK(Has(Thrown([&] { ParseVideo(page(f("s", "https", sound)), link, {}); }), "no streams"));
+    CHECK(Has(Thrown([&] { ParseVideo("{\"title\":\"t\"}", link, {}); }), "no streams"));
+    CHECK(Has(Thrown([&] { ParseVideo("{\"entries\":[1,null,[]]}", link, {}); }), "no streams"));
+    for (const char* bad : { "http://cdn.example.net/a", "https://192.168.1.1/a", "https://localhost/a", "file:///C:/a", "https://a.example.net@evil.org/a", "https://a.example.net/a\\r\\nX: y" })
+        CHECK(Has(Thrown([&] { ParseVideo("{\"formats\":[{\"protocol\":\"https\",\"height\":720," + avc + ",\"url\":\"" + bad + "\"}]}", link, {}); }), "no streams"));
+
+    // what the streams' requests carry
+    const std::string headers = ",\"http_headers\":{\"User-Agent\":\"agent\",\"Referer\":\"https://video.example.org/\",\"X-Other\":\"no\"}";
+    v = ParseVideo(page(f("a", "https", avc + size(720) + headers + ",\"cookies\":\"tt=a=b; Domain=.example.net; Path=/; Secure; Expires=1800000000; id=2; Domain=cdn.example.net; Path=/v\"")), link, {});
+    CHECK(v.qualities[0].source.cookies == "tt=a=b; Domain=.example.net; Path=/; Secure\nid=2; Domain=cdn.example.net; Path=/v");
+    CHECK(v.qualities[0].source.userAgent == "agent" && v.qualities[0].source.referer == "https://video.example.org/" && v.qualities[0].source.anySite && v.qualities[0].source.network);
+    v = ParseVideo(page(f("s", "https", sound + ",\"cookies\":\"s=1; Domain=sound.example.net\"") + "," + f("a", "https", silent + size(720) + ",\"cookies\":\"p=1; Domain=cdn.example.net\"")), link, {});
+    CHECK(v.qualities[0].source.cookies == "p=1; Domain=cdn.example.net\ns=1; Domain=sound.example.net"); // the sound's too
+    v = ParseVideo(page(f("a", "https", avc + size(720) + ",\"http_headers\":{\"Referer\":\"x\\r\\nHost: y\"},\"cookies\":\"a=1\\nb=2\"")), link, {});
+    CHECK(v.qualities[0].source.cookies.empty() && v.qualities[0].source.referer.empty());
+
+    const auto says = [](const char* line, const char* part)
+    {
+        const std::string s = ErrorSentence(line, "example.org");
+        if (!Has(s, part))
+            printf("  %s -> %s\n", line, s.c_str());
+        CHECK(Has(s, part) && !Has(s, "://"));
+    };
+    says("ERROR: Unsupported URL: https://example.org/", "no video at this link");
+    says("ERROR: [facebook] 1: No video found. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser", "after signing in");
+    says("ERROR: [Reddit] 1: Account authentication is required. Use --cookies-from-browser or --cookies", "after signing in");
+    says("ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies", "after signing in");
+    says("ERROR: [DRM] The requested site is known to use DRM protection. It will NOT be supported.", "copy-protected");
+    says("ERROR: [generic] a: Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404>)", "not there any more");
+    says("ERROR: [Rumble] a: Unable to download webpage: HTTP Error 403: Forbidden", "turned the player away");
+    says("ERROR: Unsupported URL: https://example.org/login-drm-blocked", "no video at this link"); // not by the link's own words
+    says("ERROR: [generic] hdrmovies-login: Unable to download webpage: HTTP Error 404: Not Found", "not there any more");
+    says("ERROR: [x] a: getaddrinfo failed", "No connection to example.org");
 }
 
 void Parse()
@@ -231,11 +379,11 @@ void Parse()
             s += q.source.video.substr(q.source.video.rfind('/') + 1) + " ";
         return s;
     };
-    const Video both = ParseVideo(Json(formats), "dQw4w9WgXcQ", { true, true });
+    const Video both = ParseVideo(Json(formats), "https://www.youtube.com/watch?v=dQw4w9WgXcQ", { true, true });
     CHECK(names(both) == "av1-2160 av1-1080 vp9-720-60 ");
-    const Video vp9 = ParseVideo(Json(formats), "dQw4w9WgXcQ", { false, true });
+    const Video vp9 = ParseVideo(Json(formats), "https://www.youtube.com/watch?v=dQw4w9WgXcQ", { false, true });
     CHECK(names(vp9) == "vp9-2160 vp9-1080 vp9-720-60 ");
-    const Video none = ParseVideo(Json(formats), "dQw4w9WgXcQ", {});
+    const Video none = ParseVideo(Json(formats), "https://www.youtube.com/watch?v=dQw4w9WgXcQ", {});
     CHECK(names(none) == "av1-2160 avc-1080 vp9-720-60 "); // 2160: no H.264, the fewer bits
     CHECK(both.title == "A title \xed\x95\x9c");
     CHECK(both.duration == 266);
@@ -252,7 +400,7 @@ void Parse()
     double latest = -1;
     ParseVideo(Json(V("v", "vp9", 720, 30, 1) + "," + Format("251", "none", "opus", 0, 0, 1, ",\"available_at\":1800000005") +
                     "," + Format("w", "vp9", "none", 480, 30, 1, ",\"available_at\":1800000002")),
-               "dQw4w9WgXcQ", {}, &latest);
+               "https://www.youtube.com/watch?v=dQw4w9WgXcQ", {}, &latest);
     CHECK(latest == 1800000005);
     const auto now = []
     { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); };
@@ -273,7 +421,7 @@ void Parse()
     // no opus: AAC
     const Video aac = ParseVideo(Json(V("v", "vp9", 720, 30, 1) + "," + A("139", "mp4a.40.5", 48, -1) + "," +
                                       A("140", "mp4a.40.2", 129, -1)),
-                                 "dQw4w9WgXcQ", {});
+                                 "https://www.youtube.com/watch?v=dQw4w9WgXcQ", {});
     CHECK(aac.qualities.size() == 1 && aac.qualities[0].source.sound == "https://test.googlevideo.com/140");
 
     CHECK(Choose(both.qualities, 1440) == 1);
@@ -290,17 +438,17 @@ void Parse()
     for (int i = 0; i < 300; ++i)
         longTitle += "\\ud83d\\ude00";
     const std::string v1 = V("v", "vp9", 720, 30, 1) + "," + A("251", "opus", 100, 10);
-    CHECK(ParseVideo("{\"title\":\"" + longTitle + "\",\"formats\":[" + v1 + "]}", "x", {}).title.size() == 200 * 4);
+    CHECK(ParseVideo("{\"title\":\"" + longTitle + "\",\"formats\":[" + v1 + "]}", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", {}).title.size() == 200 * 4);
     // an agent that could split a header, or is too long, is left out
     for (const std::string agent : { std::string("a\\r\\nHost: evil"), std::string(301, 'a') })
     {
         std::string f = v1;
         for (size_t at; (at = f.find("Agent/1")) != std::string::npos;)
             f.replace(at, 7, agent);
-        CHECK(ParseVideo(Json(f), "x", {}).qualities[0].source.userAgent.empty());
+        CHECK(ParseVideo(Json(f), "https://www.youtube.com/watch?v=dQw4w9WgXcQ", {}).qualities[0].source.userAgent.empty());
     }
 
-    const auto error = [](const std::string& json) { return Thrown([&] { ParseVideo(json, "dQw4w9WgXcQ", {}); }); };
+    const auto error = [](const std::string& json) { return Thrown([&] { ParseVideo(json, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", {}); }); };
     const std::string good = Json(formats);
     CHECK(error(good).empty());
     // good in every other way, only nested deeper than any real answer
@@ -332,7 +480,7 @@ void Parse()
     };
     says("ERROR: [youtube] x: Private video. Sign in if you've been granted access", "private");
     says("ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate", "age-restricted");
-    says("ERROR: [youtube] x: Sign in to confirm you're not a bot", "sign-in from this connection");
+    says("ERROR: [youtube] x: Sign in to confirm you're not a bot", "asked to confirm that you are not a bot");
     says("ERROR: [youtube] x: Video unavailable. The uploader has not made this video available in your country", "country");
     says("ERROR: [youtube] x: Video unavailable. This video has been removed by the uploader", "removed");
     says("ERROR: [youtube] x: This video is not available", "removed");
@@ -343,6 +491,47 @@ void Parse()
 }
 
 // --- child processes: this program plays the child
+
+// Lists of videos: ids, titles and lengths of somebody else's making
+void Lists()
+{
+    CHECK(ChannelId("UCuAXFkgsw1L7xaCfnd5JJOw") && !ChannelId("UCuAXFkgsw1L7xaCfnd5JJO") && !ChannelId("UCuAXFkgsw1L7xaCfnd5JJO/") &&
+          !ChannelId("--exec=calc.exe.........") && !ChannelId(""));
+    CHECK(SearchWords("  cats\n\t and dogs \x7f ") == "cats and dogs" && SearchWords(" \r\n ").empty() && SearchWords("--exec calc") == "--exec calc");
+    CHECK(SearchWords(std::string(150, 'a')).size() == 100 && SearchWords(std::string(99, 'a') + "\xC3\xA9") == std::string(99, 'a') &&
+          SearchWords(std::string(98, 'a') + "\xC3\xA9") == std::string(98, 'a') + "\xC3\xA9");
+    const auto list = [](const std::string& entries) { return ParseList("{\"entries\":[" + entries + "]}"); };
+    const std::vector<Found> one = list(R"({"id":"dQw4w9WgXcQ","title":"A\u0007 <b>\u202Ename","channel":"C","duration":212.0,"url":"https://evil.example/x"})");
+    CHECK(one.size() == 1 && one[0].link == "https://www.youtube.com/watch?v=dQw4w9WgXcQ" && one[0].title == "A <b>name" && one[0].channel == "C" &&
+          one[0].duration == 212 && !one[0].live);
+    const std::vector<Found> live = list(R"({"id":"dQw4w9WgXcQ","title":"L","live_status":"is_live","duration":5})");
+    CHECK(live.size() == 1 && live[0].live && live[0].duration == 0);
+    for (const char* none : { R"({"id":"dQw4w9WgXcQ&x=1","title":"t"})", R"({"id":"../../../../x","title":"t"})", R"({"id":"UCuAXFkgsw1L7xaCfnd5JJOw","title":"t"})",
+                              R"({"id":"","title":"t"})", R"({"id":7,"title":"t"})", R"({"title":"t"})", R"({"id":"dQw4w9WgXcQ","title":null})",
+                              R"({"id":"dQw4w9WgXcQ","title":"t","live_status":"is_upcoming"})", "null", "[]", "7", R"({"id":"dQw4w9WgXcQ\r\nx","title":"t"})" })
+    {
+        const size_t got = list(none).size();
+        if (got)
+            printf("  taken: %s\n", none);
+        CHECK(got == 0);
+    }
+    for (const char* length : { "-5", "1e300", "null", "\"12\"" })
+        CHECK(list(std::string(R"({"id":"dQw4w9WgXcQ","title":"t","duration":)") + length + "}").at(0).duration == 0);
+    std::string many;
+    for (int k = 0; k < 300; ++k)
+        many += std::string(k ? "," : "") + R"({"id":"aaaaaaaa)" + std::to_string(100 + k) + R"(","title":")" + std::string(5000, 'x') + "\"}";
+    CHECK(list(many).size() == size_t(kListed) && list(many)[0].title.size() == 200);
+    CHECK(list("").empty());
+    for (const std::string bad : { std::string(), std::string("{}"), std::string("[]"), std::string("{\"entries\":7}"), std::string("{\"entries\":[{]}"),
+                                   "{\"entries\":" + std::string(5000, '[') + std::string(5000, ']') + "}", std::string((4u << 20) + 1, ' ') })
+        CHECK(Has(Thrown([&] { ParseList(bad); }), "could not be read"));
+    const std::vector<Found> once = list(R"({"id":"aaaaaaaaaa1","title":"[Private video]"},{"id":"aaaaaaaaaa2","title":"A"},{"id":"aaaaaaaaaa3","title":"[Deleted video]"},)"
+                                         R"({"id":"aaaaaaaaaa2","title":"A"},{"id":"aaaaaaaaaa4","title":"B"})");
+    CHECK(once.size() == 2 && once[0].title == "A" && once[1].title == "B");
+    const std::atomic<bool> cancel { false };
+    CHECK(Has(Thrown([&] { List("nowhere", "--exec", "", cancel); }), "nothing to look for") && Has(Thrown([&] { List("nowhere", "", " \n", cancel); }), "nothing to look for"));
+    CHECK(Has(Thrown([&] { List("nowhere", "", "cats", cancel); }), "not installed"));
+}
 
 void Spawn(const std::wstring& arguments, const fs::path& pidFile)
 {
@@ -678,16 +867,18 @@ int ResolveOne(const fs::path& folder, const std::string& id)
         {
             const Quality& q = v.qualities[i];
             printf("  %s %dx%d %.0f %s%s\n", i == chosen ? "*" : " ", q.width, q.height, q.fps, q.codec.c_str(),
-                   StreamUrl(q.source.video) && StreamUrl(q.source.sound) && !q.source.userAgent.empty() ? "" : "  BAD SOURCE");
+                   StreamUrl(q.source.video, SiteOf(v.link)) && (SiteOf(v.link) == Site::YouTube && !q.source.playlist ? StreamUrl(q.source.sound) && !q.source.userAgent.empty() : q.source.sound.empty() || StreamUrl(q.source.sound, SiteOf(v.link))) ? "" : "  BAD SOURCE");
         }
         // and both streams of the one to start with really answer
         int failed = 0;
         for (const std::string* url : { &v.qualities[chosen].source.video, &v.qualities[chosen].source.sound })
         {
+            if (url->empty())
+                continue;
             // (the server may send a stream on to another of its hosts)
             std::string next = *url, why;
             int moved = 0;
-            for (; why.empty() && moved < 4 && StreamUrl(next); ++moved)
+            for (; why.empty() && moved < 4 && StreamUrl(next, SiteOf(v.link)); ++moved)
                 why = Thrown([&] { next = HttpHop(next, [](const char*, size_t) { throw std::runtime_error("data"); }, cancel); });
             printf("  stream %s%s\n", why == "data" ? "answers" : why.empty() ? "redirected somewhere unexpected" : why.c_str(),
                    moved > 1 ? " (after a redirect)" : "");
@@ -780,13 +971,25 @@ int wmain(int argc, wchar_t** argv)
         return Network(fs::absolute(argv[2]));
     if (argc == 4 && std::wstring(argv[1]) == L"resolve")
         return ResolveOne(fs::absolute(argv[2]), fs::path(argv[3]).string());
+    if (argc == 4 && std::wstring(argv[1]) == L"list") // a channel's id, or words to search for
+    {
+        const std::string what = fs::path(argv[3]).string();
+        const std::atomic<bool> cancel { false };
+        const std::vector<Found> found = ChannelId(what) ? List(fs::absolute(argv[2]), what, "", cancel) : List(fs::absolute(argv[2]), "", what, cancel);
+        for (const Found& f : found)
+            printf("%s %6.0f s %s | %s\n", f.link.c_str(), f.duration, f.title.c_str(), f.channel.c_str());
+        printf("%zu videos; the first picture: %zu bytes\n", found.size(), found.empty() ? 0 : FetchPicture(found[0].link, cancel).size());
+        return found.empty();
+    }
 
     const fs::path work = fs::temp_directory_path() / L"ytaddon-test" / (L"unit-" + std::to_wstring(GetCurrentProcessId()));
     fs::create_directories(work);
     Links();
     Pages();
     Live();
+    Others();
     Parse();
+    Lists();
     Signatures();
     Processes(work);
     Installs(work);

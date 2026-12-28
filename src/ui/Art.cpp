@@ -101,6 +101,11 @@ std::map<std::string, Icon> Icons()
     i["windowed"] = { 18, 18, { Stroke(1.8f, "M6 1V6H1M12 1V6H17M17 12H12V17M6 17V12H1") } };
     i["check"] = { 16, 16, { Stroke(2.2f, "M2 8.5L6 12.5L14 4") } };
     i["arrow"] = { 26, 16, { Stroke(3, "M0 8H23M16 1L23 8L16 15") } };
+    i["search"] = { 18, 18, { Stroke(2, "M13 7.5L12.3 10.3L10.3 12.3L7.5 13L4.7 12.3L2.7 10.3L2 7.5L2.7 4.7L4.7 2.7L7.5 2L10.3 2.7L12.3 4.7L13 7.5M11.5 11.5L16.5 16.5") } };
+    i["out"] = { 16, 16, { Stroke(1.6f, "M7 3H2.5V13.5H13V9M9.5 2H14V6.5M14 2L7.5 8.5") } };
+    i["again"] = { 22, 22, { Stroke(2.4f, "M4 4V9.5H9.5M4.6 9L7 5.8L11 4.4L15 5.6L17.6 9L17.6 13L15 16.5L11 17.8L7 16.6L4.6 13.8") } };
+    i["next"] = { 18, 18, { Fill("M2 2L12 9L2 16ZM13 2H16V16H13Z") } };
+    i["previous"] = { 18, 18, { Fill("M16 2L6 9L16 16ZM2 2H5V16H2Z") } };
     return i;
 }
 

@@ -67,6 +67,11 @@ def make_link():
             whole = numbered(f"piece_{letter}.mkv", 30, seconds, size=size, extra=["-g", "60", "-sc_threshold", "0"])
             ffmpeg("-i", whole, "-c", "copy", "-output_ts_offset", start, "-f", "segment", "-segment_time", 2, "-segment_format", "mpegts",
                    CLIPS / f"{letter}%d.ts")
+    if not (CLIPS / "odd.m3u8").exists():  # a playlist with encrypted pieces, whose names say nothing
+        (CLIPS / "odd.key").write_bytes(bytes(range(16)))
+        (WORK / "odd.txt").write_text("odd.key\n" + (CLIPS / "odd.key").as_posix() + "\n")
+        ffmpeg("-i", CLIPS / "link_v20.mp4", "-c", "copy", "-hls_time", 4, "-hls_segment_type", "mpegts", "-hls_list_size", 0, "-hls_key_info_file", WORK / "odd.txt",
+               "-hls_segment_filename", CLIPS / "odd%d", CLIPS / "odd.m3u8")
     openssl = shutil.which("openssl")
     if openssl and not (WORK / "cert.pem").exists():
         (WORK / "cert.cnf").write_text("[req]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=127.0.0.1\n"

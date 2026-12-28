@@ -44,7 +44,7 @@ class Target : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassF
             std::wstring out;
             if (const auto* from = static_cast<const wchar_t*>(GlobalLock(held.hGlobal)))
             {
-                out.assign(from, wcsnlen(from, (std::min<size_t>)(GlobalSize(held.hGlobal) / 2, 2000)));
+                out.assign(from, wcsnlen(from, (std::min<size_t>)(GlobalSize(held.hGlobal) / 2, 20000)));
                 GlobalUnlock(held.hGlobal);
             }
             ReleaseStgMedium(&held);

@@ -63,7 +63,8 @@ class Demuxer
     // cancel: setting it (from any thread) makes opening, reading and seeking throw, also while they wait on the
     // network. A file on a stalled network share is read by Windows itself and cannot be interrupted.
     // link: given, `file` is one of its https streams; else it is a file on this computer and anything like an address
-    // is refused. A playlist opens its own pieces, from its own servers only. A link's failures are final: every call
+    // is refused. A playlist opens its own pieces, from its own servers only
+    // (anySite: from public ones). A link's failures are final: every call
     // has a time limit and nothing is tried a second time here.
     explicit Demuxer(const std::string& file, const std::atomic<bool>* cancel = nullptr, const MediaSource* link = nullptr);
     ~Demuxer();
@@ -93,6 +94,7 @@ class Demuxer
     void CheckCancel() const;
     void Check(int result, const char* what) const; // CheckCancel and CheckAv, in a link's words for a link
     void Limit(); // a link's call starts: it has so long
+    bool Allowed(const std::string& url) const; // may this link lead there?
     bool Astray(AVIOContext* io);
     void CheckMoved() const; // throws when a redirect has led away from the video service
     void Discard();
@@ -100,8 +102,8 @@ class Demuxer
     AVFormatContext* _format = nullptr;
     std::vector<std::string> _files; // what a local one may open
     const std::atomic<bool>* _cancel;
-    bool _network = false, _playlist = false, _live = false;
-    std::string _userAgent;
+    bool _network = false, _playlist = false, _live = false, _anySite = false;
+    std::string _userAgent, _referer, _cookies;
     int _missed = 0; // addresses in a row that could not be opened
     int _lost = 0;   // why nothing more is tried: the FFmpeg error of the last one
     bool _moved = false; // sent on to somewhere else

@@ -40,8 +40,18 @@ pushed can be read and copied by anyone, for good.
 ## Security rules of the code
 
 - Video files, subtitles, playlists and yt-dlp's answers are untrusted input: bound every size, refuse what is odd.
-- A local file never opens another file or an address. A link opens the video service's own servers only, over https.
-- Stream addresses are secrets: never in a log, a message, the window title or the recent list.
+- A local file never opens another file or an address. A link opens https addresses only: for YouTube and Twitch
+  their own servers, for other sites nothing is played from an address that
+  names this computer or the home network. That is no wall: names are not looked up, FFmpeg and yt-dlp follow redirects
+  themselves (where FFmpeg ended up is checked after), and what yt-dlp asks for on its way is not checked.
+- Stream addresses are secrets: never in a log, a message, the window title or the recent list. Of a link to
+  another site the log has the site's name only, and the recent list keeps no link to a file and none that looks as if
+  it had a key in it; the link to a page it does keep.
+- The words of a search and what a list holds are in no log. The clipboard is read on Ctrl+V, and once after a site was opened from Home.
+- Twitch: the key is kept in `twitch.key`, encrypted by Windows for this user, and goes to Twitch's two servers only. Keys,
+  codes and the account's name are in no log. A key that can do more than read the followed channels is refused. What the
+  sign-in card says must stay true: change the text with the code. The client ID in `src/twitch/Twitch.h` is no secret; a
+  client secret must never be in this repository.
 - Programs are started without a shell, with checked arguments; downloaded ones are checked against their hash.
 
 ## Where things are
@@ -49,6 +59,7 @@ pushed can be read and copied by anyone, for good.
 | Folder | What |
 |---|---|
 | `src/media`, `src/audio`, `src/subs` | reading, decoding, sound, subtitles |
+| `src/twitch` | the sign-in at Twitch, the followed channels that are live |
 | `src/fg`, `src/nr`, `src/upscale` | frame generators, Neural Rendering, enlarging |
 | `src/pipeline` | from the file to timed pictures; threads |
 | `src/player` | the window, input, settings, links in the window |

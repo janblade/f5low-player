@@ -1,6 +1,7 @@
 #pragma once
-// YouTube and Twitch links for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the add-on's
+// Links to videos on the internet for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the add-on's
 // blocking calls (src/youtube). No GPU, no window.
+#include "twitch/Twitch.h"
 #include "youtube/YouTube.h"
 
 #include <memory>
@@ -18,7 +19,14 @@ struct LinkBackend
     void (*remove)(const std::filesystem::path& folder);
     youtube::Video (*resolve)(const std::filesystem::path& folder, const std::string& pageLink, const youtube::Decodes& gpu,
                               const std::atomic<bool>& cancel);
+    // key: 'c' and a channel's id, 'p' and a playlist's, or 's' and words to search for
+    std::vector<youtube::Found> (*list)(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel);
+    std::string (*picture)(const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
+    void (*browser)(const std::string& address); // opens it in the computer's own browser
+    unsigned (*copies)(); // changes with every copy, without a look at what it is
     std::string (*clipboard)(); // UTF-8, as it is there: CleanText it
+    void (*copy)(void* window, const std::string& text); // plain text, on the window's thread
+    twitch::Service twitch;
 };
 LinkBackend Backend();
 
@@ -29,11 +37,12 @@ struct Given
 {
     enum Kind
     {
-        Link,    // to a video or a live stream of YouTube or Twitch
+        Link,    // to a page with a video, a live stream or a video file
         Refused, // any other "://" text
         Other    // a path, or plain words
     } kind = Other;
     std::string link; // the page, built anew: youtube::PageLink
+    std::string list; // the playlist it is in, or is
 };
 Given Classify(const std::string& text);
 
@@ -73,16 +82,19 @@ class Links
     {
         Install,
         Resolve,
-        Remove
+        Remove,
+        List
     };
     struct News // of the newest request only
     {
         Job job = Job::Resolve;
         bool done = false;
+        bool needsAddOn = false; // done: asked to resolve, and this link needs the add-on
         std::string error; // done: empty if it worked
         std::string what;  // Install: what is being fetched
         double share = 0;
         youtube::Video video; // Resolve
+        std::vector<youtube::Found> found; // List
     };
 
     Links(const LinkBackend& backend, std::filesystem::path folder);
@@ -90,6 +102,7 @@ class Links
     Links(const Links&) = delete;
     Links& operator=(const Links&) = delete;
 
+    // pageLink: for List the key (LinkBackend::list)
     void Start(Job job, const std::string& pageLink = {}, youtube::Decodes gpu = {}); // cancels the one before
     void Cancel();
     std::optional<News> Take(); // what changed since the last Take

@@ -3,6 +3,7 @@
    stall=AT:S  once, before the byte at AT (a fraction of the file): nothing for S seconds
    cut=AT      once, the connection is closed at AT
    forbid=AT   nothing from AT on: the answer ends there, later requests for it get 403 (0: at once)
+   needs=1     403 without the Referer and the Cookie of the test
    status=N    every request gets this status
    move=AT     a request that begins at AT or later is sent on (302) to to=<server>, else to this one
    dead=AT     from AT on nothing is ever sent
@@ -11,6 +12,8 @@
    Playlists, made here of 2 s pieces in the folder:  /<tag>/<piece>-<piece>-....m3u8  (a change of the first letter: a break)
    live=N      N pieces are there at the first request, one more every 2 s, the newest 6 listed; else all, a recording
    gone=N      N pieces long; then the playlist gets 404 instead of an end mark
+   aes=1       the playlist is the folder's odd.m3u8, made by ffmpeg: encrypted pieces with odd names and their key. It
+               sets a cookie, without which, and the test's own, the pieces and the key get 403
    away=N      piece N is said to be on another server; key=1: the pieces are said to be encrypted, by a key in a local file"""
 import socket
 import ssl
@@ -73,11 +76,16 @@ class Handler(BaseHTTPRequestHandler):
         self.seen["agents"].add(self.headers.get("User-Agent"))
         url = urlsplit(self.path)
         how = {k: v[0] for k, v in parse_qs(url.query).items()}
-        if url.path.endswith(".m3u8"):
+        if url.path.endswith(".m3u8") and "aes" not in how:
             return self.playlist(Path(url.path).stem.split("-"), how)
         file = self.server.folder / Path(url.path).name
         if not file.is_file():
             return self.refuse(404)
+        if "needs" in how and (self.headers.get("Referer") != "https://video.example.org/" or self.headers.get("Cookie") != "a=1"):
+            return self.refuse(403)
+        odd = file.name.startswith("odd") and file.suffix != ".m3u8"
+        if odd and self.headers.get("Cookie") not in ("a=1; srv=9", "srv=9; a=1"):
+            return self.refuse(403)
         if "status" in how:
             return self.refuse(int(how["status"]))
         size = file.stat().st_size
@@ -104,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
         if asked:
             self.send_header("Content-Range", f"bytes {begin}-{end}/{size}")
         self.send_header("Accept-Ranges", "bytes")
+        if "aes" in how:
+            self.send_header("Set-Cookie", "srv=9; Path=/")
         self.end_headers()
         if "idle" in how:  # little room in between, so that a reader that stops is noticed
             self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 16)

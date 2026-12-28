@@ -117,8 +117,8 @@ struct SoundReader
                 }
                 continue;
             }
-            const bool full = s.source.network ? s.audioRead >= s.clock.Now() + kReadAhead || s.audioPackets.size() >= kMostSoundPackets
-                                               : s.audioPackets.size() >= kAudioPackets;
+            const bool full = s.audioPackets.size() >= kAudioPackets &&
+                              (!s.source.network || s.audioRead >= s.clock.Now() + kReadAhead || s.audioPackets.size() >= kMostSoundPackets);
             if (!s.opened || !s.hasSound || s.soundEof || full)
             {
                 s.Wait(lock, s.paused ? 100 : 20);

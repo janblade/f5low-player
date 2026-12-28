@@ -200,6 +200,7 @@ struct Window
         }
         if (WaitForSingleObject(thread, 0) != WAIT_OBJECT_0)
             ExitProcess(3); // the thread hangs in a driver: nothing of ours is left to save
+        ShowWindow(hwnd, SW_HIDE); // a key that is just being renewed is waited for
         presenter.reset();
     }
 
@@ -452,6 +453,18 @@ struct Window
         {
             std::unique_ptr<std::wstring> title(reinterpret_cast<std::wstring*>(l));
             SetWindowTextW(hwnd, title->c_str());
+            return 0;
+        }
+        case WM_PLAYER_BROWSER:
+        {
+            const std::unique_ptr<std::string> address(reinterpret_cast<std::string*>(l));
+            player::Backend().browser(*address);
+            return 0;
+        }
+        case WM_PLAYER_COPY:
+        {
+            const std::unique_ptr<std::string> words(reinterpret_cast<std::string*>(l));
+            player::Backend().copy(hwnd, *words);
             return 0;
         }
         case WM_PLAYER_FATAL:

@@ -81,15 +81,16 @@ inline constexpr const char* SharpenFailed = "OptiSharpen could not start. The n
 inline constexpr const char* OpenHead = "Open a video";
 inline constexpr const char* OpenHint = "Drop a file anywhere in this window, or choose one.";
 inline constexpr const char* ChooseFile = "Choose file";
-inline constexpr const char* LinkHint = "Paste a YouTube or Twitch link";
+inline constexpr const char* LinkHint = "Paste a link to a video";
 inline constexpr const char* PlayLink = "Play";
-inline constexpr const char* NotALink = "That is not a link to a YouTube or Twitch video.";
+inline constexpr const char* NotALink = "That is not a link to a video. Copy the whole address of its page, from https:// on.";
 inline constexpr const char* Quality = "Quality";
+inline constexpr const char* OnlyQuality = "Original"; // a link that does not say its height
 inline constexpr const char* AddOnLine = "Link add-on: yt-dlp {y}, Deno {d}";
 inline constexpr const char* AddOnUpdate = "Update";
 inline constexpr const char* AddOnRemove = "Remove";
-inline constexpr const char* AskHead = "Play YouTube and Twitch links?";
-inline constexpr const char* AskText = "Playing YouTube and Twitch needs two free programs: yt-dlp (finds the video) and Deno (runs "
+inline constexpr const char* AskHead = "Play videos from links?";
+inline constexpr const char* AskText = "Playing a link needs two free programs: yt-dlp (finds the video on its page) and Deno (runs "
                                        "YouTube's page code for it). They are downloaded from their official GitHub pages, "
                                        "about {n} MB, into the player's own folder.";
 inline constexpr const char* DownloadAndPlay = "Download and play";
@@ -102,7 +103,8 @@ inline constexpr const char* Resolving = "Getting the video from {service}...";
 inline constexpr const char* LinkFailed = "That did not work";
 inline constexpr const char* LinkLost = "The connection to {service} was lost again.";
 inline constexpr const char* NoStreams = "This video has no streams the player can play.";
-inline constexpr const char* NoFolder = "Windows gave the player no folder of its own, so YouTube and Twitch links cannot be used.";
+inline constexpr const char* ListNeedsAddOn = "The link add-on is needed for this list.";
+inline constexpr const char* NoFolder = "Windows gave the player no folder of its own, so links cannot be used.";
 inline constexpr const char* Cancel = "Cancel";
 inline constexpr const char* TryAgain = "Try again";
 inline constexpr const char* Live = "LIVE";
@@ -110,6 +112,83 @@ inline constexpr const char* LiveRecent = "Live";
 inline constexpr const char* LiveOver = "The live stream has ended";
 inline constexpr const char* RecentHead = "Continue watching";
 inline constexpr const char* NoRecent = "Files you open appear here.";
+
+inline constexpr const char* FindTip = "Search YouTube or Twitch in the player (Y)";
+inline constexpr const char* SearchVideos = "Search videos";
+inline constexpr const char* TabYouTube = "YouTube";
+inline constexpr const char* TabTwitch = "Twitch";
+inline constexpr const char* FindHint = "Words to search for";
+inline constexpr const char* FindGo = "Search";
+inline constexpr const char* FindStart = "Type words and press Enter. The results open here, in the player.";
+inline constexpr const char* FindWait = "Searching YouTube...";
+inline constexpr const char* FindCount = "{n} videos";
+inline constexpr const char* FindFailed = "The search did not work.";
+inline constexpr const char* FindNone = "No videos found. Try other words.";
+inline constexpr const char* Finished = "Finished";
+inline constexpr const char* PlayAgain = "Play again";
+inline constexpr const char* PlayAgainTip = "Play again (Space)";
+inline constexpr const char* MoreFrom = "More from {channel}";
+inline constexpr const char* NextInList = "Next in the playlist";
+inline constexpr const char* UpNext = "Up next in {n} s";
+inline constexpr const char* PlayNow = "Play now";
+inline constexpr const char* Previous = "Previous in the playlist (Page Up)";
+inline constexpr const char* Next = "Next in the playlist (Page Down)";
+inline constexpr const char* ThisChannel = "this channel";
+inline constexpr const char* ListFailed = "The list did not load.";
+inline constexpr const char* ListNone = "This channel shows no other videos.";
+inline constexpr const char* RefusedHead = "{service} did not play this video";
+inline constexpr const char* OpenInBrowser = "Open in browser";
+// Sites opened in the computer's own browser. Only ones whose videos were seen to play here
+struct Site
+{
+    const char *name, *shown, *address;
+};
+inline constexpr Site Sites[] = { { "YouTube", "youtube.com", "https://www.youtube.com/" },
+                                  { "Twitch", "twitch.tv", "https://www.twitch.tv/" },
+                                  { "Dailymotion", "dailymotion.com", "https://www.dailymotion.com/" },
+                                  { "TED", "ted.com", "https://www.ted.com/talks" } };
+inline constexpr const char* SitesHead = "Open in your browser";
+inline constexpr const char* SitesHint = "Copy a video's link there and come back. The player asks before it plays.";
+inline constexpr const char* SiteTip = "Opens {address} in your browser";
+inline constexpr const char* SiteOpened = "Opened {address} in your browser. Copy a video's link and come back.";
+inline constexpr const char* OfferHead = "Play the link you copied?";
+inline constexpr const char* OfferWhy = "You opened {site} from here, so the player looked at the clipboard once. Nothing plays unless you say so.";
+
+// The connection to Twitch. Every sentence must be true of src/twitch and src/player/Account.cpp
+inline constexpr const char* AcctHead = "Channels you follow";
+inline constexpr const char* AcctOffer = "Connect Twitch to search it here and to see which channels you follow are live. Optional. No password is typed in the player.";
+inline constexpr const char* ConnectTwitch = "Connect Twitch...";
+inline constexpr const char* ConnectedAs = "Connected to Twitch as {name}";
+inline constexpr const char* SignOut = "Sign out";
+inline constexpr const char* LiveWait = "Asking Twitch...";
+inline constexpr const char* LiveFirst = "The first {n} that are live.";
+inline constexpr const char* LiveNone = "None of them is live right now.";
+// Its search. Twitch has none in the titles of videos: nothing here may promise one
+inline constexpr const char* TwitchHint = "A channel or a game";
+inline constexpr const char* TwitchStart = "Type the name of a channel or a game and press Enter. Twitch cannot search by a video's title.";
+inline constexpr const char* TwitchPick = "What Twitch found for your words: games and channels.";
+inline constexpr const char* TwitchNone = "Twitch found no channel or game for these words. Try the start of a channel's name.";
+inline constexpr const char* TwitchPast = "Past videos";
+inline constexpr const char* TwitchGame = "Game: most watched videos this week";
+inline constexpr const char* BackToResults = "Back to the results";
+inline constexpr const char* PastOf = "Past videos of {name}";
+inline constexpr const char* GameTop = "{name}: most watched this week";
+inline constexpr const char* PastNone = "This channel keeps no past videos.";
+inline constexpr const char* GameNone = "No videos of this game this week.";
+inline constexpr const char* SignHead = "Connect Twitch";
+inline constexpr const char* SignWhat = "Lets you search Twitch and shows which channels you follow are live, here in the player. It does not unlock subscriber-only videos.";
+inline constexpr const char* SignCodeWait = "Asking Twitch for a code...";
+inline constexpr const char* SignStep1 = "Open Twitch's page in your browser.";
+inline constexpr const char* SignOpen = "Open twitch.tv/activate";
+inline constexpr const char* SignStep2 = "The code there must be this one.";
+inline constexpr const char* CopyCode = "Copy code";
+inline constexpr const char* Copied = "Copied";
+inline constexpr const char* SignStep3 = "Twitch shows what the player asks for. Say yes there.";
+inline constexpr const char* SignFact1 = "No password here. You type it only on twitch.tv. The player never sees it.";
+inline constexpr const char* SignFact2 = "Twitch tells the player your account's name and the channels you follow, and sees what you search for and open here. The player cannot chat, post, buy or change anything.";
+inline constexpr const char* SignFact3 = "Sign out any time in Search, under Twitch. That deletes the player's key from this PC.";
+inline constexpr const char* SignWaiting = "Waiting for Twitch... The code works for {n} more min.";
+inline constexpr const char* SignNewCode = "Get a new code";
 
 inline constexpr const char* ErrorHead = "This video cannot be played";
 inline constexpr const char* OpenAnother = "Open another file";

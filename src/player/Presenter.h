@@ -1,7 +1,9 @@
 #pragma once
 // The presenter's thread: the swap chain, one picture per vblank, and everything that must not be shared between
 // threads (the Player, the Ui). The window thread talks to it through Post.
+#include "Account.h"
 #include "Links.h"
+#include "Pictures.h"
 #include "Logic.h"
 #include "SubtitleFeed.h"
 #include "Video.h"
@@ -24,6 +26,8 @@ enum : UINT
     WM_PLAYER_CURSOR,     // wParam: hidden
     WM_PLAYER_KEEP_AWAKE, // wParam: on
     WM_PLAYER_TITLE,      // lParam: new std::wstring
+    WM_PLAYER_BROWSER,    // lParam: new std::string, an https address
+    WM_PLAYER_COPY,       // lParam: new std::string
     WM_PLAYER_FATAL,      // lParam: new std::wstring
     // test switch only (--test-window): posted by the test script
     WM_TEST_DPI = WM_APP + 100, // wParam: DPI
@@ -60,7 +64,7 @@ class Presenter
     LRESULT HitTest(int x, int y);
 
     // All below: on the presenter's thread, through Post.
-    // A file, or a link to YouTube or Twitch; any other "://" text is refused.
+    // A file, or a link to a video on the internet; any other "://" text is refused.
     void Open(const std::string& text);
     void Input(const std::function<void(Ui&)>& input);
     void Resize(int width, int height);
@@ -106,9 +110,41 @@ class Presenter
         Ask,     // may the add-on be downloaded?
         Install, // for the link _link, or an update if that is empty
         Resolve,
-        Failed
+        Failed,
+        Offer // the link copied in the browser
     };
-    void OpenLink(const std::string& pageLink);
+    // list: the playlist it is in
+    void OpenLink(const std::string& pageLink, const std::string& list = {});
+    void Follow(const std::string& pageLink, const std::string& list = {}); // the open video stays until this one can start
+    const std::string& Asked() const { return _next.empty() ? _link : _next; } // the link the message is about
+    // Lists of videos (youtube::List): the ended video's channel, and a search
+    struct Lookup
+    {
+        std::unique_ptr<player::Links> links;
+        std::string key; // LinkBackend::list; empty: nothing asked
+        bool loading = false;
+        std::string error;
+        std::vector<youtube::Found> found;
+    };
+    bool Refused() const { return _step == LinkStep::Failed && !_over && (!_next.empty() || _file.empty()) && !_installFailed && !Asked().empty() && !youtube::DirectFile(Asked()); }
+    void Look(Lookup& lookup, const std::string& key);
+    bool LookupNews(Lookup& lookup);
+    void Lists();
+    void AccountNews();
+    void UpNext();
+    int InList() const; // the open video's place in the playlist; -1: in none
+    bool Neighbour(int by) const { const int at = InList(); return at >= 0 && at + by >= 0 && at + by < static_cast<int>(_playlist.found.size()); }
+    void PlayInList(int at);
+    std::vector<youtube::Found> Following() const;
+    void Search(const std::string& typed);
+    void OpenSite(int site);
+    void LeaveSite();
+    void OfferCopied();
+    UiList Show(const Lookup& lookup) const;
+    UiList Show(const player::Account::Results& r) const;
+    std::vector<UiRow> Rows(const std::vector<youtube::Found>& found) const;
+    bool AtEnd() const { return !_file.empty() && !Live() && _status.state == PlayerStatus::Ended; }
+    std::string LinkName() const;
     void Install();
     void Resolve();
     void DropLink();
@@ -170,6 +206,24 @@ class Presenter
     youtube::Decodes _decodes;
     LinkStep _step = LinkStep::None;
     bool _installFailed = false; // what "Try again" does
+    double _siteAt = 0, _endedAt = 0;
+    std::string _ownCopy;        // what the player itself put into the clipboard
+    int _site = -1;              // opened in the browser; until the window comes back to the front
+    unsigned _copies = 0;        // LinkBackend::copies then
+    std::string _offered, _offeredList, _siteNote;
+    int _videos = 0;             // opened in this run
+    std::string _wantedWords; // of a search that waits for the add-on
+    std::string _next; // Follow's link until it plays; empty: none
+    bool _forSearch = false; // the add-on is wanted for a search
+    Lookup _channel, _search, _playlist;
+    std::string _askedList;    // the playlist of the link being opened; it counts once that plays
+    double _nextAt = 0;        // when the next one of the playlist starts; 0: it does not
+    bool _nextOff = false;     // the user does not want it, or it was tried
+    std::map<std::string, std::pair<double, std::vector<youtube::Found>>> _listed; // by key: when, and what came
+    std::unique_ptr<player::Pictures> _pictures;
+    std::unique_ptr<player::Account> _account; // Twitch
+    player::Account::View _twitch; // its last news
+    int _codeMinutes = 0;
     std::string _link, _linkError, _linkProblem, _addOn, _what;
     bool _over = false; // Failed: a live stream has ended
     double _pausedAt = 0; // a live stream; 0: not paused

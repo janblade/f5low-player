@@ -109,6 +109,28 @@ UiState Home(bool recent)
     return s;
 }
 
+UiList Videos(int count, bool channels)
+{
+    static const char* const names[] = { "Glazing a moon jar, start to finish", "Why my kiln shelves keep cracking", "A week at the wood kiln: firing, waiting, opening, and everything that went wrong in between",
+                                         "Trimming feet: three ways", "Studio tour 2026", "Mixing a celadon from scratch" };
+    UiList list;
+    list.done = true;
+    for (int k = 0; k < count; ++k)
+        list.rows.push_back({ names[k % 6], channels ? "Kiln & Compass" : "", k == 4 ? "LIVE" : "18:4" + std::to_string(k % 10), k % 5 == 3 ? nullptr : Thumbnail(k) });
+    return list;
+}
+
+UiState AtEnd(bool link)
+{
+    UiState s = Sample();
+    s.ended = true;
+    s.position = s.duration;
+    s.recent = Home(true).recent;
+    if (link)
+        s.channel = "Kiln & Compass", s.more = Videos(20, false);
+    return s;
+}
+
 // A render target the UI draws on, several frames in flight as a swap chain has them.
 class Screen
 {
@@ -327,8 +349,64 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     live.quality = 0;
     UiState moving = Home(true);
     moving.animate = true;
+    UiState refused = AtEnd(true);
+    refused.cardHead = "YouTube did not play this video";
+    refused.cardText = "YouTube asked to confirm that you are not a bot. This often passes after a while. The browser may still play it.";
+    refused.cardYes = "Try again", refused.cardMore = "Open in browser", refused.cardNo = "Close";
+    UiState noList = AtEnd(true);
+    noList.more = {};
+    noList.more.error = "YouTube did not answer.";
+    UiState offer = Home(true);
+    offer.cardHead = "Play the link you copied?";
+    offer.cardLink = "www.youtube.com/watch?v=Qx7mB2tLw9k";
+    offer.cardText = "You opened YouTube from here, so the player looked at the clipboard once. Nothing plays unless you say so.";
+    offer.cardYes = "Play", offer.cardNo = "Not now";
+    UiState results = playing;
+    results.found = Videos(20, true);
+    UiState counting = AtEnd(true);
+    counting.inList = counting.previous = counting.next = true;
+    counting.upNext = 3.2f, counting.upTitle = "Paper Mountains, episode 5: the long way down to the harbour";
+    UiState inList = Sample();
+    inList.inList = inList.next = true;
+    UiState connect = Home(true);
+    connect.accountOffered = true;
+    UiState connected = connect;
+    connected.accountName = "moonjar_fan";
+    connected.onAir.done = true;
+    for (const char* name : { "Kiln & Compass", "PaperMountains", "A channel with a very long name that has to be cut somewhere" })
+        connected.onAir.rows.push_back({ name, "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", nullptr });
+    UiState twitchFound = connected;
+    twitchFound.twitch.done = true;
+    twitchFound.twitch.rows = { { "Kiln Simulator 2026", "Game: most watched videos this week", "", nullptr, "game 1", true },
+                                { "KilnAndCompass", "LIVE \xC2\xB7 A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "", nullptr, "l1" },
+                                { "KilnAndCompass", "Past videos", "", nullptr, "channel 1", true }, { "kiln_of_the_north", "Past videos", "", nullptr, "channel 2", true } };
+    UiState inside = twitchFound;
+    inside.opened = true, inside.insideHead = "Past videos of KilnAndCompass", inside.inside.done = true;
+    for (int k = 0; k < 20; ++k)
+        inside.inside.rows.push_back({ "Building a kiln from scratch, part " + std::to_string(20 - k), "3:08:33 \xC2\xB7 2026-12-" + std::to_string(28 - k), "", nullptr, "v" + std::to_string(k) });
+    UiState insideFailed = inside;
+    insideFailed.inside = {}, insideFailed.inside.done = true, insideFailed.inside.error = "Twitch did not answer. Check the internet connection.";
+    UiState sign = connect;
+    sign.signing = true;
+    sign.cardHead = "Connect Twitch", sign.cardText = "Lets you search Twitch and shows which channels you follow are live, here in the player. It does not unlock subscriber-only videos.", sign.cardNo = "Cancel";
+    sign.signCode = "ABCDWXYZ", sign.signMinutes = 28;
+    UiState signOver = sign;
+    signOver.signCode.clear();
+    signOver.cardText = "The code ran out. Nothing was connected.", signOver.cardYes = "Get a new code";
+    UiState failedSearch = Home(true);
+    failedSearch.found.error = "YouTube did not answer. Check the internet connection.";
     std::vector<State> states = {
+        { "end", AtEnd(true), {} },              { "end-local", AtEnd(false), {} },
+        { "end-nolist", noList, {} },            { "refused", refused, {} },
+        { "offer", offer, {} },                  { "find", results, { 'Y', VK_DOWN, VK_DOWN } },
+        { "find-home", Home(true), { 'Y' } },    { "find-failed", failedSearch, { 'Y' } },
         { "live", live, {} },
+        { "upnext", counting, {} },              { "in-list", inList, {} },
+        { "acct", connect, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } }, { "acct-in", connected, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "find-tabs", connected, { 'Y', VK_UP } },
+        { "twitch", twitchFound, { 'Y', VK_UP, VK_RIGHT, VK_RETURN, -2, VK_DOWN } }, { "twitch-inside", inside, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "twitch-failed", insideFailed, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "sign", sign, { 'Y' } },              { "sign-over", signOver, { 'Y' } },
         { "panel", Sample(), { 'G' } },          { "playing", playing, {} },
         { "limited", limited, { 'G' } },         { "tracks", Sample(), { 'S' } },
         { "slowed", slowed, { 'G' } },          { "none", none, { 'G' } },
@@ -342,7 +420,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     {
         uint32_t w, h;
         float scale;
-    } sizes[] = { { 2560, 1440, 1 }, { 1920, 1080, 1 }, { 1280, 720, 1 }, { 1280, 720, 1.5f }, { 1920, 1080, 1.5f }, { 1440, 900, 1 } };
+    } sizes[] = { { 2560, 1440, 1 }, { 1920, 1080, 1 }, { 1280, 720, 1 }, { 1280, 720, 1.5f }, { 1920, 1080, 1.5f }, { 1440, 900, 1 }, { 960, 540, 1.5f } };
     fs::create_directories(folder);
     Screen screen(gpu);
     for (const auto& size : sizes)
@@ -365,6 +443,8 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
                     ui->MouseUp(0);
                     ui->MouseMove(2, size.h / 2);
                 }
+                else if (key == -2)
+                    ui->Text('k');
                 else
                     ui->Key(key, false, false);
                 ui->Update(state.state, 0);
@@ -645,7 +725,7 @@ void Inputs(Gpu& gpu)
     {
         UiState home = Home(true);
         Input in(gpu, home);
-        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "choose", "linkfield", "linkplay", "rec0", "rec1", "rec2", "rec3" }, "home");
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "choose", "linkfield", "linkplay", "findbtn", "site0", "site1", "site2", "site3", "rec0", "rec1", "rec2", "rec3" }, "home");
         for (int k = 0; k < 20 && in.ui->Focused() != "rec1"; ++k)
             in.Key(VK_TAB);
         auto c = in.Key(VK_RETURN);
@@ -773,6 +853,304 @@ void Inputs(Gpu& gpu)
         in.Key(VK_TAB);
         Expect(in.ui->Focused() == "cardyes", "Tab after typing reaches the message: " + in.ui->Focused());
         One(in.Key(VK_RETURN), UiCommand::CardYes, 0, "and Enter answers");
+    }
+    {
+        // the end of a video: what the keys and the mouse do there
+        Input in(gpu, AtEnd(true));
+        Expect(in.ui->Focused() == "again", "Play again has the focus: " + in.ui->Focused());
+        One(in.Key(VK_SPACE), UiCommand::Play, 0, "Space plays again");
+        One(in.Key(VK_RETURN), UiCommand::Play, 0, "Enter plays again");
+        in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "more0", "Right goes to the list: " + in.ui->Focused());
+        Expect(in.Key(VK_UP).empty() && in.ui->Focused() == "more0", "Up stays in the list: " + in.ui->Focused());
+        in.Key(VK_DOWN), in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "more2", "Down moves in the list: " + in.ui->Focused());
+        in.state.more.rows[2].picture = Thumbnail(3); // a picture arrives
+        in.Step();
+        Expect(in.ui->Focused() == "more2", "an arriving picture moves nothing");
+        One(in.Key(VK_RETURN), UiCommand::PlayListed, 2, "Enter plays the row");
+        // a refused one: the message, and back to the same row
+        in.state.cardHead = "no", in.state.cardYes = "again", in.state.cardMore = "browser", in.state.cardNo = "close";
+        in.Step();
+        in.Key(VK_TAB), in.Key(VK_TAB);
+        Expect(in.ui->Focused() == "cardmore", "Tab reaches the third button: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::CardMore, 0, "the browser");
+        One(in.Key(VK_ESCAPE), UiCommand::CardNo, 0, "Escape closes the message");
+        in.state.cardHead = in.state.cardYes = in.state.cardMore = in.state.cardNo = "";
+        in.Step();
+        Expect(in.ui->Focused() == "more2", "the row has the focus again: " + in.ui->Focused());
+        in.Key(VK_LEFT);
+        Expect(in.ui->Focused() == "again", "Left goes back: " + in.ui->Focused());
+        One(in.Click("more1"), UiCommand::PlayListed, 1, "a click on a row");
+        One(in.Click("minis0"), UiCommand::OpenRecent, 0, "a click on a recent one");
+        in.state.fullscreen = true;
+        in.Step();
+        One(in.Key(VK_ESCAPE), UiCommand::GoHome, 0, "Escape goes home");
+        in.state.more = {};
+        in.state.more.error = "no";
+        in.Step();
+        One(in.Click("moreagain"), UiCommand::ListAgain, 0, "Try again");
+        in.state = playing;
+        in.Step();
+        One(in.Key(VK_SPACE), UiCommand::Pause, 0, "the gone card keeps no focus");
+    }
+    {
+        // the search over a playing video
+        UiState s = playing;
+        Input in(gpu, s);
+        in.Key('Y');
+        in.ui->Text('y'); // Windows sends the key's character after it
+        Expect(in.ui->Typing() && in.ui->Focused() == "findfield", "Y opens the search: " + in.ui->Focused());
+        Expect(in.Key(VK_RETURN).empty(), "no words, no search");
+        for (const char c : std::string("my cats"))
+            in.ui->Key(toupper(c), false, false), in.ui->Text(c);
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::Search && c[0].text == "my cats", "Enter searches, letters do nothing else");
+        in.state.found.loading = true;
+        in.Step();
+        One(in.Click("findcancel"), UiCommand::CancelSearch, 0, "Cancel");
+        in.state.found = Videos(20, true);
+        in.Step();
+        in.Click("findfield");
+        in.Key(VK_DOWN), in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "found1", "Down goes into the results: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::PlayFound, 1, "Enter plays it");
+        One(in.Click("playbtn"), UiCommand::Pause, 0, "the player works beside it");
+        in.Step(20);
+        Expect(!in.ui->CursorHidden(), "nothing hides while it is open");
+        in.Key(VK_ESCAPE);
+        int x = 0, y = 0;
+        Expect(!in.ui->Find("find", x, y), "Escape closes it");
+        in.Key('Y');
+        Expect(in.ui->Find("found1", x, y), "the results are still there");
+        ++in.state.started;
+        in.Step();
+        Expect(!in.ui->Find("find", x, y), "a video that starts closes it");
+        One(in.Key(VK_SPACE), UiCommand::Pause, 0, "and the keys are the player's again");
+    }
+    {
+        // Home: the sites, and the search over it
+        Input in(gpu, Home(false));
+        One(in.Click("site1"), UiCommand::OpenSite, 1, "a site");
+        in.Click("findbtn");
+        Expect(in.ui->Typing(), "the button opens the search");
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "findclose", "findfield", "findgo" }, "search over Home");
+    }
+    {
+        // what is hidden is not pressed by Space or Enter
+        UiState s = playing;
+        s.found.done = true;
+        s.found.rows = { { "a", "a", "1:00", nullptr, "link-a" }, { "b", "b", "1:00", nullptr, "link-b" } };
+        Input in(gpu, s);
+        in.Key('Y');
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "found0", "a result has the focus");
+        in.Key('G');
+        One(in.Key(VK_SPACE), UiCommand::Pause, 0, "after G Space pauses");
+        in.Key('G');
+        in.state = AtEnd(true);
+        in.state.more = {};
+        in.state.more.error = "no";
+        in.Step();
+        in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "moreagain", "Right goes to the list's side: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::ListAgain, 0, "Try again");
+        in.state.more = {};
+        in.state.more.loading = true;
+        in.Step();
+        for (const UiCommand& c : in.Key(VK_SPACE))
+            Expect(c.type == UiCommand::Play, "asked once, then Space plays again");
+        // another list comes under the focus: it stays with the video or goes
+        in.state.more = {};
+        in.state.more.done = true;
+        in.state.more.rows = s.found.rows;
+        in.Step();
+        in.Key(VK_RIGHT);
+        in.Key(VK_DOWN);
+        in.state.more.rows.insert(in.state.more.rows.begin(), { "new", "new", "1:00", nullptr, "link-new" });
+        in.Step();
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayListed && c[0].text == "link-b", "the same video in the new list: " + in.ui->Focused() + (c.empty() ? "" : " " + c[0].text));
+        in.state.more.rows.pop_back();
+        in.Step();
+        c = in.Key(VK_RIGHT);
+        Expect(c.empty() && in.ui->Focused() == "more0", "its video is gone: from the start, " + in.ui->Focused());
+        in.state.cardHead = "?", in.state.cardNo = "No";
+        in.Step();
+        Expect(in.Key(VK_BACK).empty(), "Backspace does nothing behind a message");
+    }
+    {
+        // a playlist: beside the play button, and the next one's countdown
+        int x = 0, y = 0;
+        UiState s = playing;
+        Input in(gpu, s);
+        Expect(in.Key(VK_NEXT).empty() && !in.ui->Find("nextbtn", x, y), "no playlist, no next");
+        in.state.inList = in.state.next = true;
+        in.Step();
+        One(in.Click("nextbtn"), UiCommand::NextVideo, 0, "next");
+        One(in.Key(VK_NEXT), UiCommand::NextVideo, 0, "Page Down");
+        Expect(in.Key(VK_PRIOR).empty(), "the first has none before it");
+        in.state = AtEnd(true);
+        in.state.inList = in.state.next = true, in.state.upNext = 5, in.state.upTitle = "<button id=\"evil\">x</button>";
+        in.Step();
+        Expect(!in.ui->Find("evil", x, y) && in.ui->Focused() == "playnow", "Play now has the focus: " + in.ui->Focused());
+        One(in.Click("playnow"), UiCommand::NextVideo, 0, "Play now");
+        One(in.Click("upcancel"), UiCommand::CancelNext, 0, "Cancel");
+        One(in.Key(VK_ESCAPE), UiCommand::CancelNext, 0, "Escape stops the countdown first");
+        One(in.Key('Y'), UiCommand::CancelNext, 0, "and so does the search");
+        in.Key(VK_ESCAPE);
+        in.Key(VK_ESCAPE);
+        in.state.upNext = 0;
+        in.Step();
+        Expect(!in.ui->Find("upnext", x, y), "then it is gone");
+        in.Key('Y');
+        in.state.upNext = 5;
+        in.Step();
+        in.state.upNext = 0;
+        One(in.Take(), UiCommand::CancelNext, 0, "a search that was open already stops it too");
+        Expect(in.Key(VK_NEXT).empty(), "Page Down in the search opens nothing");
+        in.state.upNext = 0;
+        in.Step();
+        in.Key(VK_ESCAPE);
+        in.Key(VK_ESCAPE);
+        One(in.Key(VK_ESCAPE), UiCommand::GoHome, 0, "and Escape goes home");
+    }
+    {
+        // the connection to Twitch, in the search only
+        int x = 0, y = 0;
+        UiState s = Home(false);
+        Input in(gpu, s);
+        in.Click("findbtn");
+        Expect(!in.ui->Find("acct", x, y), "no sign-in without the player's registration");
+        in.state.accountOffered = true;
+        in.Step();
+        Expect(!in.ui->Find("acct", x, y) && in.ui->Find("findfield", x, y), "YouTube's side is as it was");
+        Expect(in.Click("findtw").empty() && !in.ui->Find("findfield", x, y), "Twitch's side without a connection: no field, nobody is asked");
+        One(in.Click("connect"), UiCommand::ConnectAccount, 0, "Connect");
+        in.state.signing = true, in.state.cardHead = "Connect", in.state.cardText = "wait", in.state.cardNo = "Cancel";
+        in.Step();
+        Expect(!in.ui->Find("signopen", x, y), "no steps before there is a code");
+        in.state.signCode = "ABCDEFGH", in.state.signMinutes = 30;
+        in.Step();
+        Same(Reach(in), { "signopen", "signcopy", "cardno" }, "the sign-in's buttons");
+        One(in.Click("signopen"), UiCommand::OpenSignIn, 0, "Twitch's page");
+        One(in.Click("signcopy"), UiCommand::CopyCode, 0, "copy the code");
+        One(in.Key(VK_ESCAPE), UiCommand::CardNo, 0, "Escape cancels");
+        in.state.signing = false, in.state.signCode = in.state.cardHead = in.state.cardText = in.state.cardNo = "";
+        in.state.accountName = "<button id=\"evil\">x</button>";
+        in.state.onAir.done = true;
+        in.state.onAir.rows = { { in.state.accountName, in.state.accountName, "LIVE", nullptr }, { "b", "b", "LIVE", nullptr } };
+        in.Step();
+        Expect(in.ui->Find("signout", x, y) && in.ui->Find("findfield", x, y) && !in.ui->Find("connect", x, y) && !in.ui->Find("evil", x, y), "connected");
+        One(in.Click("signout"), UiCommand::SignOut, 0, "Sign out");
+        in.Click("findfield");
+        in.Key(VK_DOWN);
+        in.Key(VK_DOWN);
+        One(in.Key(VK_RETURN), UiCommand::PlayLive, 1, "a live channel by the keys");
+        in.Click("findfield");
+        in.ui->Text('c');
+        in.state.twitch.loading = true;
+        in.Step();
+        Expect(!in.ui->Find("acct", x, y), "a search takes its place");
+        in.state.twitch = {};
+        in.Key(VK_ESCAPE);
+        in.Key(VK_ESCAPE);
+        One(in.Key('Y'), UiCommand::LookLive, 0, "opening the search asks who is live");
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "findtw", "Up goes to the side that shows: " + in.ui->Focused());
+        in.Key(VK_LEFT);
+        Expect(in.ui->Focused() == "findyt" && in.Key(VK_RETURN).empty() && in.ui->Focused() == "findfield", "the other side, by the keys");
+        in.Key(VK_ESCAPE);
+        in.Key(VK_ESCAPE);
+        Expect(in.Key('Y').empty(), "YouTube's side does not ask Twitch");
+    }
+    {
+        // Twitch's search: rows that play, rows that open a list, and back
+        int x = 0, y = 0;
+        UiState s = Home(false);
+        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        Input in(gpu, s);
+        in.Key('Y'), in.ui->Text('y');
+        in.Key(VK_UP), in.Key(VK_RIGHT);
+        One(in.Key(VK_RETURN), UiCommand::LookLive, 0, "Twitch's side asks who is live");
+        Expect(in.ui->Focused() == "findfield", "and the field is ready: " + in.ui->Focused());
+        in.ui->Key('K', false, false), in.ui->Text('k');
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "k", "Enter searches Twitch");
+        in.state.twitch.loading = true;
+        in.Step();
+        One(in.Click("findcancel"), UiCommand::StopTwitch, 0, "Cancel");
+        in.state.twitch = {}, in.state.twitch.done = true;
+        const std::string hostile = "<button id=\"evil\">x</button>";
+        in.state.twitch.rows = { { hostile, hostile, "", nullptr, "game 1", true }, { "a", "LIVE", "", nullptr, "live-a" }, { "a", "Past videos", "", nullptr, "channel 1", true } };
+        in.Step();
+        Expect(!in.ui->Find("evil", x, y), "names are text");
+        in.Click("findfield");
+        in.Key(VK_DOWN), in.Key(VK_DOWN);
+        Expect(in.Key(VK_RIGHT).empty(), "Right on a row that plays does nothing");
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFound && c[0].text == "live-a", "a live row plays");
+        in.Key(VK_DOWN);
+        c = in.Key(VK_RIGHT);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "channel 1", "Right opens a list");
+        in.state.opened = true, in.state.inside.loading = true, in.state.insideHead = hostile, in.state.insideNone = "none";
+        in.Step();
+        Expect(in.ui->Focused() == "findback" && !in.ui->Find("findfield", x, y) && !in.ui->Find("findtw", x, y) && !in.ui->Find("found0", x, y), "inside, waiting: " + in.ui->Focused());
+        in.state.inside = {}, in.state.inside.done = true;
+        in.state.inside.rows = { { "v1", "1:00", "", nullptr, "link-1" }, { "v2", "1:00", "", nullptr, "link-2" } };
+        in.Step();
+        Expect(in.ui->Focused() == "found0" && !in.ui->Find("evil", x, y), "its first row: " + in.ui->Focused());
+        in.Key(VK_DOWN);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFound && c[0].text == "link-2", "a video plays");
+        One(in.Key(VK_LEFT), UiCommand::LeaveInside, 0, "Left goes back");
+        One(in.Key(VK_ESCAPE), UiCommand::LeaveInside, 0, "Escape too");
+        One(in.Click("findback"), UiCommand::LeaveInside, 0, "and the button");
+        in.Key(VK_TAB);
+        in.state.opened = false, in.state.inside = {};
+        in.Step();
+        Expect(in.ui->Focused() == "found2", "the row it came from has the focus: " + in.ui->Focused());
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "found1", "and the arrows go on: " + in.ui->Focused());
+        in.state.opened = true, in.state.inside.done = true, in.state.inside.error = "no";
+        in.Step();
+        One(in.Click("findcancel"), UiCommand::OpenInside, 0, "a failed list: once more");
+        in.state.inside = {}, in.state.inside.loading = true;
+        in.Click("findclose");
+        const UiState search = in.state;
+        in.state = AtEnd(true);
+        in.state.accountOffered = true, in.state.accountName = "me", in.state.opened = true, in.state.twitch = search.twitch;
+        in.Step();
+        in.Key(VK_RIGHT), in.Key(VK_LEFT);
+        Expect(in.ui->Focused() == "again" && in.Key(VK_LEFT).empty(), "Left on the end card leaves the opened list alone: " + in.ui->Focused());
+        in.state = search;
+        in.Step();
+        in.Click("findbtn");
+        Expect(in.ui->Find("findback", x, y) && in.ui->Focused() == "findback", "opened again while the list is on its way: " + in.ui->Focused());
+        in.state.accountName.clear(), in.state.opened = false, in.state.twitch = in.state.inside = {};
+        in.Step();
+        Expect(!in.ui->Find("found0", x, y) && in.ui->Find("connect", x, y), "signed out: nothing of it is left");
+        in.Key(VK_ESCAPE);
+        Expect(!in.ui->Find("find", x, y), "Escape closes the search");
+    }
+    {
+        const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}} & \"q\" '{}'";
+        int x = 0, y = 0;
+        UiState s = AtEnd(true);
+        s.channel = s.title = hostile;
+        s.more.rows = { { hostile, hostile, hostile, nullptr } };
+        s.found = s.more;
+        s.recent = { { "a", hostile, hostile, 0.5f, nullptr } };
+        Input in(gpu, s);
+        Expect(!in.ui->Find("evil", x, y), "titles in the lists are text");
+        in.Key('Y');
+        Expect(!in.ui->Find("evil", x, y), "and in the search");
+        in.state.more.error = in.state.found.error = hostile;
+        in.Step();
+        Expect(!in.ui->Find("evil", x, y), "and what went wrong");
+        in.state.cardHead = in.state.cardLink = hostile;
+        in.Step();
+        Expect(in.ui->Find("cardlink", x, y) && !in.ui->Find("evil", x, y), "and a copied link");
     }
     {
         // Home after the player: a focused button that is gone does not keep Tab among its hidden neighbours

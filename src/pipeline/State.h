@@ -114,10 +114,11 @@ constexpr size_t kGenQueue = 1;     // prepared pictures waiting for the generat
 constexpr size_t kVideoPackets = 8, kAudioPackets = 32;
 constexpr size_t kPacketBytes = 96u << 20; // whatever the counts say
 constexpr double kLongGap = 0.25;          // a gap in the timestamps longer than this: nothing made across it
-// A link: read this far ahead of the place played (within kPacketBytes) instead of a count of packets. The clock and
+// A link: read this far ahead of the place played (within kPacketBytes), and never fewer packets than of a file: behind a
+// hole longer than that the decoders need some before anything comes out, and the clock waits for it. The clock and
 // the sound hold when less than kDry of the picture or the sound is left, and go on when both have kEnough.
-constexpr double kReadAhead = 30, kDry = 0.5, kEnough = 2;
-constexpr size_t kMostSoundPackets = 4000; // whatever their times say: kReadAhead is some 1500
+constexpr double kReadAhead = 5, kDry = 0.5, kEnough = 2;
+constexpr size_t kMostSoundPackets = 4000; // whatever their times say: kReadAhead is some 250
 constexpr int kLinkSound = 1 << 20;        // the track of a split source's sound: no stream index of the video's file
 constexpr double kNever = 1e30;
 

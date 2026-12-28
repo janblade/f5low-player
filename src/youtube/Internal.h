@@ -8,14 +8,17 @@ namespace youtube
 {
 // An https address: the host in lower case, `rest` = path and query. No user, no other port, printable ASCII only.
 bool SplitHttps(const std::string& url, std::string& host, std::string& rest);
-bool StreamUrl(const std::string& url, bool twitch = false); // https, on a server of the service's
+bool StreamUrl(const std::string& url, Site site = Site::YouTube); // https, on a server of the service's; Other: on a public one
 
 // yt-dlp's -J output into the video. Throws a sentence for the user; the input is not trusted. availableAt: when the
 // last of the streams starts to answer, in seconds since 1970 (before that the server says 403); 0: at once.
 Video ParseVideo(const std::string& json, const std::string& pageLink, const Decodes& gpu, double* availableAt = nullptr);
 // Until that time has passed, at most 20 s; throws Cancelled
 void WaitUntil(double availableAt, const std::atomic<bool>& cancel);
-std::string ErrorSentence(const std::string& stderrText, bool twitch = false); // what yt-dlp's complaint means, in our words
+std::string ErrorSentence(const std::string& stderrText, const std::string& service = "YouTube"); // what yt-dlp's complaint means, in our words
+
+bool ChannelId(const std::string& id);
+std::vector<Found> ParseList(const std::string& json, size_t most = kListed);   // not trusted either; throws a sentence
 
 // --- child processes
 
@@ -41,12 +44,22 @@ struct RunResult
 RunResult Run(const std::filesystem::path& exe, const std::vector<std::wstring>& args, const std::filesystem::path& cwd,
               const std::filesystem::path& temp, DWORD limitMs, size_t maxOut, const std::atomic<bool>& cancel);
 
+// yt-dlp with our fixed options, `own` behind them, and what it is asked for last, where it cannot be an option
+RunResult Ask(const std::filesystem::path& folder, const std::vector<std::wstring>& own, const std::string& what, const std::atomic<bool>& cancel);
+
+bool BotCheck(const RunResult& r); // YouTube wants to know whether a person asks
+
 // --- downloads
 
 using Sink = std::function<void(const char* data, size_t size)>;
 // One request, no redirect followed. A 200 goes into the sink and "" comes back; a redirect gives its Location.
 using Hop = std::function<std::string(const std::string& url, const Sink& sink, const std::atomic<bool>& cancel)>;
+bool VideoFile(const std::string& start); // the first 12 bytes of one
+std::string FileTitle(std::string link);
 std::string HttpHop(const std::string& url, const Sink& sink, const std::atomic<bool>& cancel); // WinHTTP
+
+// One request with headers of ours; a POST if form is not empty. The status, whatever it is; no redirect followed.
+int HttpAsk(const std::string& url, const std::string& headers, const std::string& form, const Sink& sink, const std::atomic<bool>& cancel);
 
 // Where Install gets things from and what it holds them against. Only tests pass anything but Real(); nothing the
 // program reads at run time (settings, environment, command line) reaches this.

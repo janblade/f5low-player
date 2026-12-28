@@ -328,7 +328,8 @@ void Remove(const fs::path& folder)
     std::error_code ec, failed;
     for (const wchar_t* name : { L"versions.txt", L"yt-dlp.exe", L"deno.exe" })
     {
-        fs::remove(folder / name, ec);
+        for (int tries = 0; !fs::remove(folder / name, ec) && ec && tries < 40; ++tries)
+            Sleep(50); // a list that was just cancelled still runs it
         if (ec)
             failed = ec;
     }

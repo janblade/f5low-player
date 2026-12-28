@@ -214,7 +214,7 @@ add_custom_command(TARGET pipeline_test POST_BUILD COMMAND ${CMAKE_COMMAND} -E c
 # The player: window, presenter and drawing (src/player). f5player links the playback pipeline once there is a target
 # "pipeline" (src/pipeline, added above this block); f5player_fake links a stand-in that shows numbered test pictures.
 add_library(shell OBJECT src/player/Logic.cpp src/player/Video.cpp src/player/Presenter.cpp src/player/Window.cpp
-  src/player/SubtitleFeed.cpp src/player/Links.cpp src/player/Pictures.cpp src/player/Account.cpp src/player/Drop.cpp)
+  src/player/SubtitleFeed.cpp src/player/Links.cpp src/player/Pictures.cpp src/player/Account.cpp src/player/Drop.cpp src/player/Folders.cpp)
 target_link_libraries(shell PUBLIC ui upscale media subs youtube dxgi dwmapi shell32 ole32 gdi32 user32 advapi32)
 target_compile_options(shell PRIVATE /W4 /external:W0 /external:I${FFMPEG}/include)
 target_compile_definitions(shell PRIVATE UNICODE _UNICODE)
@@ -234,7 +234,7 @@ if(TARGET pipeline)
   target_link_libraries(f5player PRIVATE pipeline)
   add_dependencies(f5player runtime)
 endif()
-add_executable(player_test tests/player_test.cpp src/player/Logic.cpp src/player/Links.cpp src/player/Drop.cpp)
+add_executable(player_test tests/player_test.cpp src/player/Logic.cpp src/player/Links.cpp src/player/Drop.cpp src/player/Folders.cpp)
 target_include_directories(player_test PRIVATE src)
 target_link_libraries(player_test PRIVATE youtube ole32 shell32)
 target_compile_options(player_test PRIVATE /W4)

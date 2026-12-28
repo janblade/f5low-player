@@ -1,12 +1,15 @@
 // The window's decisions without a window: src/player/Logic.
 #include "check.h"
 #include "player/Drop.h"
+#include "player/Folders.h"
 #include "player/Links.h"
 #include "player/Logic.h"
 
 #include <shlobj.h>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 
 using namespace player;
 
@@ -227,6 +230,18 @@ void Files()
         CHECK(g.volume == d.volume && g.multiplier == 0 && g.neuralStrength == 1 && g.upscale == UpscalePlain && g.sharpen == SharpenEnlarged && g.sharpenStrength == 0.4f && !g.placed && g.generator.empty());
     }
     CHECK(ReadSettings("F5Low settings 1\r\nvolume=0.5\r\n").volume == 0.5f);
+
+    // where Home was: the source, and each source's own tab
+    Settings h;
+    CHECK(h.source == SourceLocal && h.tabs[SourceLocal] == TabRecents && h.tabs[SourceTwitch] == TabRecents);
+    h.source = SourceTwitch, h.tabs[SourceLocal] = TabBrowse, h.tabs[SourceTwitch] = TabBrowse;
+    const Settings home = ReadSettings(WriteSettings(h));
+    CHECK(home.source == SourceTwitch && home.tabs[0] == TabBrowse && home.tabs[1] == TabRecents && home.tabs[2] == TabBrowse && home.tabs[3] == TabRecents);
+    for (const char* bad : { "source=4\ntabs=2 0 0 0\n", "source=-1\ntabs=1 1 1\n", "source=1x\ntabs=1 1 1 1 1\n", "source=\ntabs=\n", "source=99999999999\ntabs=1 1 1 9999999999999\n" })
+    {
+        const Settings g = ReadSettings(std::string("F5Low settings 1\n") + bad);
+        CHECK(g.source == SourceLocal && g.tabs[0] == TabRecents && g.tabs[1] == TabRecents && g.tabs[2] == TabRecents && g.tabs[3] == TabRecents);
+    }
     CHECK(!ReadSettings("F5Low settings 1\nwindow=0 0 10 10\n").placed);
     CHECK(!ReadSettings("F5Low settings 1\nwindow=0 0 800 600 7\n").placed);
 
@@ -247,6 +262,99 @@ void Files()
     const auto odd = ReadRecent("F5Low recent 1\nD:\\a.mp4\tinf\t100\t\t\nD:\\b.mp4\t1\tnan\t\t\nD:\\c.mp4\t1\t2\t\tsettings.txt\n");
     CHECK(odd.size() == 1 && odd[0].thumbnail.empty());
 }
+// Which tab a source opens on, and what the keys do between its bar, its tabs and what is under them
+void HomePlaces()
+{
+    CHECK(OpensOn(TabRecents, false) == TabRecents && OpensOn(TabBrowse, false) == TabBrowse);
+    CHECK(OpensOn(TabRecents, true) == TabBrowse && OpensOn(TabBrowse, true) == TabBrowse); // nothing to go on with
+
+    HomeAt bar { .place = HomePlace::Bar }, tabs { .place = HomePlace::Tabs }, top { .place = HomePlace::View, .top = true }, low { .place = HomePlace::View };
+    CHECK(HomeStep(bar, HomeKey::Down) == HomeGo::Tabs && HomeStep(bar, HomeKey::Up) == HomeGo::Stay);
+    CHECK(HomeStep(tabs, HomeKey::Down) == HomeGo::View && HomeStep(tabs, HomeKey::Up) == HomeGo::Bar);
+    CHECK(HomeStep(top, HomeKey::Up) == HomeGo::Tabs && HomeStep(top, HomeKey::Down) == HomeGo::Move);
+    CHECK(HomeStep(low, HomeKey::Up) == HomeGo::Move && HomeStep(low, HomeKey::Down) == HomeGo::Move);
+    CHECK(HomeStep({ .place = HomePlace::None }, HomeKey::Down) == HomeGo::View && HomeStep({ .place = HomePlace::None }, HomeKey::Up) == HomeGo::Bar);
+    bar.hasTabs = top.hasTabs = false; // a source that cannot work here has none
+    CHECK(HomeStep(bar, HomeKey::Down) == HomeGo::View && HomeStep(top, HomeKey::Up) == HomeGo::Bar);
+
+    CHECK(HomeStep(low, HomeKey::Escape) == HomeGo::Stay && HomeStep(tabs, HomeKey::Escape) == HomeGo::Stay && HomeStep(low, HomeKey::Backspace) == HomeGo::Stay);
+    HomeAt field { .place = HomePlace::View, .field = true, .top = true };
+    CHECK(HomeStep(field, HomeKey::Escape) == HomeGo::Tabs && HomeStep(field, HomeKey::Up) == HomeGo::Tabs && HomeStep(field, HomeKey::Down) == HomeGo::Move);
+    low.opened = tabs.opened = field.opened = true; // a folder, or a channel's list
+    CHECK(HomeStep(low, HomeKey::Escape) == HomeGo::Back && HomeStep(low, HomeKey::Backspace) == HomeGo::Back && HomeStep(tabs, HomeKey::Escape) == HomeGo::Back);
+    CHECK(HomeStep(field, HomeKey::Escape) == HomeGo::Tabs && HomeStep(field, HomeKey::Backspace) == HomeGo::Stay); // it deletes a letter there
+
+    CHECK(SourceOf("D:\\Videos\\youtube.com.mkv") == SourceLocal && SourceOf("https://www.youtube.com/watch?v=abcdefghij1") == SourceYouTube);
+    CHECK(SourceOf("https://www.twitch.tv/some_name") == SourceTwitch && SourceOf("https://example.com/v/1") == SourceLocal);
+}
+
+void Forgetting()
+{
+    std::vector<Recent> list { { "D:\\a.mkv", "", "1.thumb", 40, 100 }, { "https://www.youtube.com/watch?v=abcdefghij1", "", "2.thumb", 40, 100 }, { "D:\\b.mkv", "", "3.thumb", 40, 100 } };
+    CHECK(Forget(list, [](const Recent& r) { return r.path == "D:\\nothing"; }).empty() && list.size() == 3);
+    const auto one = Forget(list, [](const Recent& r) { return r.path == "D:\\a.mkv"; });
+    CHECK(one.size() == 1 && one[0].thumbnail == "1.thumb" && list.size() == 2 && ReadRecent(WriteRecent(list)).size() == 2);
+    const auto all = Forget(list, [](const Recent& r) { return SourceOf(r.path) == SourceLocal; });
+    CHECK(all.size() == 1 && all[0].thumbnail == "3.thumb" && list.size() == 1 && SourceOf(list[0].path) == SourceYouTube); // the others keep theirs
+}
+
+void FolderNames()
+{
+    std::vector<std::string> list;
+    for (int k = 0; k < 12; ++k)
+        RememberFolder(list, "D:\\v" + std::to_string(k));
+    CHECK(list.size() == MaxFolders && list.front() == "D:\\v11");
+    RememberFolder(list, "D:\\v9");
+    CHECK(list.size() == MaxFolders && list.front() == "D:\\v9" && list[1] == "D:\\v11");
+    CHECK(ReadFolders(WriteFolders(list)) == list);
+    CHECK(ReadFolders("").empty() && ReadFolders("junk\nD:\\a\n").empty());
+    // only a folder's own full name: nothing relative, no device, no link, nothing with a control character
+    const auto odd = ReadFolders("F5Low folders 1\n..\\x\nD:\n\\\\?\\C:\\x\n\\\\.\\pipe\\x\nhttps://example.com/\nD:\\a\tb\nD:\\good\r\n\\\\nas\\films\nD:\\good\nD:\\../x\n\n");
+    CHECK(odd.size() == 2 && odd[0] == "D:\\good" && odd[1] == "\\\\nas\\films");
+    CHECK(ReadFolders("F5Low folders 1\nD:\\" + std::string(40000, 'a') + "\n").empty());
+}
+
+// A made-up folder: only plain video files count, a name is whatever the disk holds, and a link is not followed
+void FolderFiles()
+{
+    namespace fs = std::filesystem;
+    wchar_t temp[MAX_PATH] {};
+    GetTempPathW(MAX_PATH, temp);
+    const fs::path folder = fs::path(temp) / (L"f5p_folder_" + std::to_wstring(GetCurrentProcessId()));
+    fs::create_directories(folder / L"inner.mkv"); // a folder with a video's name
+    const auto put = [&](const wchar_t* name) { std::ofstream(folder / name) << "x"; };
+    for (const wchar_t* name : { L"Part 10.mkv", L"part 2.MP4", L"&lt;b&gt; {{x}} 'q' %s.webm", L"\u202Egnp.mov", L"notes.txt", L"mkv", L"x.mkv.exe", L"clip.ts", L".mkv" })
+        put(name);
+    std::ofstream(folder.parent_path() / L"f5p_outside.mkv") << "x";
+    const bool linked = CreateSymbolicLinkW((folder / L"link.mkv").c_str(), (folder.parent_path() / L"f5p_outside.mkv").c_str(), SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE);
+    printf("  a link among the files: %s\n", linked ? "made" : "not allowed on this PC");
+
+    const FolderVideos seen = VideosIn(folder.wstring());
+    CHECK(seen.read && seen.names.size() == 5);
+    CHECK(seen.names.size() == 5 && std::find(seen.names.begin(), seen.names.end(), L"&lt;b&gt; {{x}} 'q' %s.webm") != seen.names.end()); // the name as it is
+    const auto at = [&](const wchar_t* name) { return std::find(seen.names.begin(), seen.names.end(), name) - seen.names.begin(); };
+    CHECK(at(L"part 2.MP4") < at(L"Part 10.mkv")); // as Explorer sorts them
+    CHECK(VideosIn(folder.wstring(), 3).names.size() <= 3);
+    CHECK(!VideosIn((folder / L"gone").wstring()).read && !VideosIn((folder / L"clip.ts").wstring()).read && !VideosIn(L"").read);
+    for (const wchar_t* name : { L"a.mkv", L"a.M2TS", L"a b.c.webm" })
+        CHECK(IsVideo(name));
+    for (const wchar_t* name : { L"a.mkv ", L"a.mkv:stream", L"a.exe", L"mkv", L"" })
+        CHECK(!IsVideo(name));
+
+    // the worker gives the same answer
+    Folders worker;
+    const std::wstring path = folder.wstring();
+    worker.Look(path);
+    bool news = false;
+    for (int k = 0; k < 400 && !(news = worker.Take()); ++k)
+        Sleep(50);
+    const FolderVideos* found = worker.Found(path);
+    CHECK(news && found && found->read && found->names == seen.names && !worker.Found(L"D:\\not asked for") && !worker.Take());
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+    fs::remove(folder.parent_path() / L"f5p_outside.mkv", ignored);
+}
+
 void LinkTexts()
 {
     for (const char* good : { "https://www.youtube.com/watch?v=abcdefghij1", "youtu.be/abcdefghij1", " https://m.youtube.com/watch?t=4&v=abcdefghij1\r\n" })
@@ -421,6 +529,10 @@ int main()
     Subtitles();
     Vblanks();
     Files();
+    HomePlaces();
+    Forgetting();
+    FolderNames();
+    FolderFiles();
     LinkTexts();
     Qualities();
     Lost();

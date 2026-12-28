@@ -513,21 +513,32 @@ void Presenter::Lists()
     const bool changed = LookupNews(_channel) | LookupNews(_search) | LookupNews(_playlist) | LookupNews(_inside);
     if (changed || _pictures->News())
         _dirty = true;
-    std::vector<std::string> links;
+    _pictures->Want(WantedPictures());
+}
+
+// Of the rows on screen and near them, as the Ui says
+std::vector<std::string> Presenter::WantedPictures()
+{
     const player::Account::View& of = Shown().now;
-    for (const player::Page* page : std::initializer_list<const player::Page*> { &_inside.page, &_search.page, &_channel.page, &of.videos.page, &of.recents.page, &of.live, &of.found.page })
+    const player::Page& inside = OnYouTube() ? _inside.page : of.videos.page;
+    std::vector<player::Row> rows;
+    std::string about; // the one picture beside them
+    switch (_inView.list)
     {
-        if (!page->picture.empty())
-            links.push_back(page->picture);
-        for (const player::Row& f : page->Rows())
-            if (!f.picture.empty())
-                links.push_back(f.picture);
+    case UiInView::None: break;
+    case UiInView::Found: rows = _search.page.Rows(); break;
+    case UiInView::Account: rows = of.found.page.Rows(); break;
+    case UiInView::Inside: rows = inside.Rows(); break;
+    case UiInView::OnAir: rows = of.live.Rows(); break;
+    case UiInView::Recent: rows = OnCrunchyroll() ? of.recents.page.Rows() : std::vector<player::Row>(); break; // the others' are thumbnails
+    case UiInView::More: rows = !AtEnd() ? std::vector<player::Row>() : Neighbour(1) ? Following() : _channel.page.Rows(); break;
     }
-    if (AtEnd() && Neighbour(1))
-        for (const player::Row& f : Following())
-            if (!f.picture.empty())
-                links.push_back(f.picture);
-    _pictures->Want(links);
+    std::vector<std::string> links = player::PicturesAt(rows, _inView.first, _inView.end);
+    if (OnYouTube() ? !_inside.key.empty() : of.opened)
+        about = !inside.picture.empty() ? inside.picture : inside.About() ? of.of.picture : "";
+    if (!about.empty())
+        links.insert(links.begin(), about);
+    return links;
 }
 
 void Presenter::Search(const std::string& typed)
@@ -1362,7 +1373,7 @@ void Presenter::Commands()
     {
         const int k = static_cast<int>(c.number);
         Event("command " + std::to_string(c.type) + " " + std::to_string(c.number),
-              c.type == UiCommand::Seek || c.type == UiCommand::SetVolume || c.type == UiCommand::SetNeuralStrength || c.type == UiCommand::SetSharpenStrength);
+              c.type == UiCommand::Seek || c.type == UiCommand::SetVolume || c.type == UiCommand::SetNeuralStrength || c.type == UiCommand::SetSharpenStrength || c.type == UiCommand::InView);
         _dirty = true;
         // by the UI's place in its list to FFmpeg's stream index
         const auto stream = [&](Kind kind) {
@@ -1553,6 +1564,7 @@ void Presenter::Commands()
             if (_file.empty() && _step == LinkStep::None && !Signing() && !OnCrunchyroll())
                 _step = LinkStep::Clear;
             break;
+        case UiCommand::InView: _inView = UiInView::Of(c.number); break;
         case UiCommand::OpenFolder: OpenFolder(c.text); break;
         case UiCommand::LeaveFolder: OpenFolder({}); break;
         case UiCommand::PlayFile:

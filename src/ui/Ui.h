@@ -130,6 +130,28 @@ struct UiState // all texts UTF-8
     int quality = -1;
 };
 
+struct UiInView // which rows of a list are on screen, as the number of a command
+{
+    enum List
+    {
+        None,
+        Found,   // UiState::found
+        Account, // UiState::twitch
+        Inside,
+        OnAir,
+        Recent,
+        More
+    } list = None;
+    int first = 0, end = 0; // counted through its sections; end: the one after the last
+    double Number() const { return static_cast<int>(list) * 1e8 + first * 1e4 + end; }
+    static UiInView Of(double number)
+    {
+        const long long n = static_cast<long long>(number);
+        return { static_cast<List>(n / 100000000), static_cast<int>(n / 10000 % 10000), static_cast<int>(n % 10000) };
+    }
+    bool operator==(const UiInView&) const = default;
+};
+
 struct UiCommand
 {
     enum Type
@@ -191,7 +213,8 @@ struct UiCommand
         OpenFolder,   // text: the row's link
         LeaveFolder,
         PlayFile, // text: the row's link
-        GetAddOn  // it is not here yet, and what it is was shown
+        GetAddOn, // it is not here yet, and what it is was shown
+        InView    // number: UiInView, whenever it is another one: only rows near those need a picture
     };
     Type type;
     double number = 0;

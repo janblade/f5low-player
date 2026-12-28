@@ -152,6 +152,7 @@ struct Ui::Impl : Rml::EventListener
     size_t refocusOf = 0;    // how many there were
     bool pointing = false;   // the mouse was used last, not the keys
     int fills = 0;
+    UiInView inView;         // as it was told
     int looked = -1;         // the source with an account that was asked since it shows
     bool eaten = false;      // the key that opened the search types nothing into it
     bool panel = false, keyboard = false, activity = true, begun = false, hidden = false, wasOpen = false;
@@ -432,7 +433,7 @@ struct Ui::Impl : Rml::EventListener
             rml += "</div></div>";
         lines.resize(k);
         const bool rebuilt = Draw(box, id, rml, lines);
-        if (list.about && list.picture)
+        if (list.about)
             Picture("aboutpic", list.picture, rebuilt);
     }
 
@@ -440,7 +441,15 @@ struct Ui::Impl : Rml::EventListener
     {
         if (rebuilt)
             cache.erase(id + " src");
-        if (!picture || !El(id))
+        if (!picture) // none yet, or not kept any more
+        {
+            if (const auto at = cache.find(id + " src"); at == cache.end() || !at->second.starts_with("thumb:") || !El(id))
+                return;
+            Attribute(id.c_str(), "src", "icon:play");
+            El(id)->SetClass("none", true);
+            return El(id)->SetClass("wide", false);
+        }
+        if (!El(id))
             return;
         Attribute(id.c_str(), "src", "thumb:" + pictures[picture]);
         El(id)->SetClass("none", false);
@@ -706,6 +715,49 @@ struct Ui::Impl : Rml::EventListener
             Sections("foundrows", "found", "found", start ? UiList() : list);
         else
             Beside("foundrows", "found", list, side);
+    }
+
+    // Which rows are on screen, of the one list that shows
+    UiInView Seen() const
+    {
+        const bool plain = s.open && Twitch(); // no pictures there
+        struct
+        {
+            const char *box, *view; // view: what scrolls it
+            UiInView::List list;
+            bool pictures;
+        } const lists[] = { { "foundrows", "found", Inside() ? UiInView::Inside : Twitch() ? UiInView::Account : UiInView::Found, !plain },
+                            { "onair", "onair", UiInView::OnAir, !plain },
+                            { "rec", "view", UiInView::Recent, true },
+                            { "more", "more", UiInView::More, true } };
+        for (const auto& l : lists)
+        {
+            Rml::Element *box = El(l.box), *view = El(l.view);
+            if (!l.pictures || !box->IsVisible(true))
+                continue;
+            const float top = view->GetAbsoluteOffset(Rml::BoxArea::Padding).y, bottom = top + view->GetClientHeight();
+            UiInView seen { l.list, 0, 0 };
+            int k = 0;
+            const auto look = [&](const auto& self, Rml::Element* e) -> void {
+                for (int n = 0; n < e->GetNumChildren(); ++n)
+                {
+                    Rml::Element* const c = e->GetChild(n);
+                    if (c->GetTagName() != "button")
+                    {
+                        self(self, c);
+                        continue;
+                    }
+                    const float y = c->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+                    if (y < bottom && y + c->GetBox().GetSize(Rml::BoxArea::Border).y > top)
+                        seen.first = seen.end ? seen.first : k, seen.end = k + 1;
+                    ++k;
+                }
+            };
+            look(look, box);
+            if (seen.end)
+                return seen;
+        }
+        return {};
     }
 
     // The same beside a video: one row each. Twitch's have no picture there, so what stands on it goes into the words
@@ -1350,6 +1402,8 @@ struct Ui::Impl : Rml::EventListener
         PlaceRemove();
         PlaceRingAndTip();
         context->Update();
+        if (const UiInView at = Seen(); at != inView)
+            Emit(UiCommand::InView, (inView = at).Number());
     }
 
     static bool Within(const Rml::Element* e, const char* id)

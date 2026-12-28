@@ -53,6 +53,25 @@ std::vector<Row> Page::Rows() const
     return all;
 }
 
+std::vector<std::string> PicturesAt(const std::vector<Row>& rows, int first, int end)
+{
+    const int count = static_cast<int>(rows.size());
+    first = std::clamp(first, 0, count), end = std::clamp(end, first, count);
+    if (first == end)
+        return {};
+    const int near = (std::max)(end - first, 8);
+    std::vector<std::string> out;
+    const auto add = [&](int k) {
+        if (!rows[k].picture.empty() && std::find(out.begin(), out.end(), rows[k].picture) == out.end())
+            out.push_back(rows[k].picture);
+    };
+    for (int k = first; k < (std::min)(end + near, count); ++k)
+        add(k);
+    for (int k = first - 1; k >= (std::max)(first - near, 0); --k)
+        add(k);
+    return out;
+}
+
 namespace
 {
 // YouTube's address is made of the video's checked id; any other has to be on a server the source names

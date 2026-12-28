@@ -247,6 +247,21 @@ void Signing()
     CHECK(player::Load(file).login == Shown);
     CHECK(player::Delete(file) && !fs::exists(file));
 }
+// Pictures are asked for near what is on screen only: those that show first
+void NearPictures()
+{
+    std::vector<player::Row> rows(1000);
+    for (size_t k = 0; k < rows.size(); ++k)
+        rows[k].picture = std::to_string(k);
+    const std::vector<std::string> at = player::PicturesAt(rows, 100, 120);
+    CHECK(at.size() == 60 && at[0] == "100" && at[19] == "119" && at[20] == "120" && at[39] == "139" && at[40] == "99" && at.back() == "80");
+    CHECK(player::PicturesAt(rows, 0, 0).empty() && player::PicturesAt({}, 0, 20).empty());
+    CHECK(player::PicturesAt(rows, 998, 5000).front() == "998" && player::PicturesAt(rows, 5000, 6000).empty() && player::PicturesAt(rows, -5, 2).front() == "0");
+    for (player::Row& r : rows)
+        r.picture = "one";
+    rows[3].picture.clear();
+    CHECK(player::PicturesAt(rows, 0, 20) == std::vector<std::string> { "one" });
+}
 } // namespace
 
 int main()
@@ -258,5 +273,6 @@ int main()
     Pages();
     Playing();
     Signing();
+    NearPictures();
     return Report("source_test");
 }

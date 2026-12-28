@@ -647,9 +647,16 @@ struct Input
         time += seconds;
         ui->Update(state, time);
     }
-    std::vector<UiCommand> Take()
+    UiInView seen; // which rows were on screen last: not an answer to a key or a click
+    std::vector<UiCommand> Commands()
     {
         auto c = ui->TakeCommands();
+        std::erase_if(c, [this](const UiCommand& one) { return one.type == UiCommand::InView && (seen = UiInView::Of(one.number), true); });
+        return c;
+    }
+    std::vector<UiCommand> Take()
+    {
+        auto c = Commands();
         Step();
         return c;
     }
@@ -933,6 +940,36 @@ void Inputs(Gpu& gpu)
         One(in.Key(VK_RETURN), UiCommand::OpenFileDialog, 0, "open another file by keyboard");
     }
     {
+        // which rows are on screen is told, for their pictures; and a picture that is not kept any more leaves its place empty again
+        UiState many = On(player::SourceTwitch, player::TabBrowse);
+        many.accountOffered = many.connected = many.onAir.done = true;
+        for (int k = 0; k < 1000; ++k)
+            many.onAir.rows.push_back({ "Channel " + std::to_string(k), "", "", nullptr, "live" + std::to_string(k) });
+        many.onAir.sections = { { .as = player::AsGrid, .rows = 1000 } };
+        Input in(gpu, many);
+        in.Take();
+        Expect(in.seen.list == UiInView::OnAir && in.seen.first == 0 && in.seen.end >= 8 && in.seen.end <= 24, "the first rows: " + std::to_string(in.seen.end));
+        in.ui->MouseMove(600, 500);
+        in.ui->MouseWheel(-40);
+        for (int k = 0; k < 100; ++k) // it glides there
+            in.Take(), Sleep(5);
+        Expect(in.seen.first > 8 && in.seen.first % 4 == 0 && in.seen.end > in.seen.first && in.seen.end <= in.seen.first + 24, "further down after the wheel: " + std::to_string(in.seen.first));
+        const UiInView there = in.seen;
+        in.seen = {};
+        in.Step(), in.Take();
+        Expect(in.seen == UiInView {}, "it is told once");
+        in.state.onAir.rows[there.first].picture = Thumbnail(3);
+        in.Step(), in.Step();
+        const size_t said = messages.size();
+        in.state.onAir.rows[there.first].picture = nullptr;
+        in.Step(), in.Step();
+        Expect(messages.size() == said, "a picture that is gone is no trouble");
+        in.state.tab = player::TabRecents;
+        in.state.recent.clear();
+        in.Step(), in.Take();
+        Expect(in.seen == UiInView {}, "no rows, nothing to fetch");
+    }
+    {
         // auto-hide
         Input in(gpu, playing);
         in.ui->MouseMove(400, 300);
@@ -1152,13 +1189,13 @@ void Inputs(Gpu& gpu)
 
         in.state = Crunchyroll(player::TabRecents, true);
         in.state.accountName.clear();
-        in.ui->TakeCommands(), in.Step();
+        in.Commands(), in.Step();
         in.ui->MouseMove(5, 300), in.Step();
         Expect(in.ui->Find("homename", x, y) && in.ui->Find("homeout", x, y) && in.ui->Find("rec0", x, y) && in.ui->Find("recentnote", x, y), "connected without a name: said so, and the list");
         Expect(!in.ui->Find("clearlist", x, y), "it is not the player's to clear");
         in.Point("rec0"), in.Step(1);
         Expect(!in.ui->Find("recremove", x, y), "or to remove from");
-        in.ui->TakeCommands();
+        in.Commands();
         auto c = in.Click("rec0");
         One(c, UiCommand::OpenRecent, 0, "a card gives one command");
         Expect(!c.empty() && c[0].text == in.state.recent[0].path, "with the checked link");
@@ -1166,10 +1203,10 @@ void Inputs(Gpu& gpu)
             in.Key(VK_TAB);
         Expect(in.ui->Focused() == "rec1" && in.Key(VK_DELETE).empty(), "Delete does nothing there");
 
-        in.state.source = player::SourceTwitch, in.Step(), in.ui->TakeCommands(); // each is asked when it shows
+        in.state.source = player::SourceTwitch, in.Step(), in.Commands(); // each is asked when it shows
         in.state.source = player::SourceCrunchyroll, in.state.tab = player::TabBrowse;
         in.ui->Key(VK_SHIFT, false, false), in.Step();
-        One(in.ui->TakeCommands(), UiCommand::LookLive, 0, "its page is asked for once it shows");
+        One(in.Commands(), UiCommand::LookLive, 0, "its page is asked for once it shows");
         Expect(in.ui->Find("findfield", x, y) && in.ui->Find("onair0", x, y) && in.ui->Find("onair12", x, y), "a field over rows of shows");
         c = in.Click("onair13");
         One(c, UiCommand::OpenInside, 0, "a show opens");
@@ -1230,7 +1267,7 @@ void Inputs(Gpu& gpu)
         for (int k = 0; k < player::Sources; ++k)
         {
             in.ui->Key('1' + k, true, false);
-            const auto c = in.ui->TakeCommands();
+            const auto c = in.Commands();
             if (k == player::SourceLocal)
                 Expect(c.empty(), "the source that shows is not picked again");
             else
@@ -1240,7 +1277,7 @@ void Inputs(Gpu& gpu)
         }
         Expect(in.ui->Find("blockedhead", x, y) && !in.ui->Find("tab0", x, y) && !in.ui->Find("rec0", x, y), "a source that cannot work: a sentence, no tabs");
         in.ui->Key(VK_TAB, true, false);
-        Expect(in.ui->TakeCommands().empty(), "and none to change");
+        Expect(in.Commands().empty(), "and none to change");
         lands(player::SourceLocal, player::TabRecents, "src3", "the focus stays on the bar");
         in.Key(VK_LEFT), in.Key(VK_LEFT), in.Key(VK_LEFT);
         Expect(in.ui->Focused() == "src0" && in.Key(VK_LEFT).empty() && in.ui->Focused() == "src0", "Left on the bar moves, and stops at its end");
@@ -1259,7 +1296,7 @@ void Inputs(Gpu& gpu)
         in.Key(VK_UP);
         Expect(in.ui->Focused() == "src0", "and to the bar: " + in.ui->Focused());
         in.ui->Key(VK_TAB, true, false);
-        One(in.ui->TakeCommands(), UiCommand::PickTab, player::TabBrowse, "Ctrl+Tab");
+        One(in.Commands(), UiCommand::PickTab, player::TabBrowse, "Ctrl+Tab");
         lands(player::SourceLocal, player::TabBrowse, "tab1", "the focus is on the new tab");
         in.Click("linkfield");
         in.Key(VK_ESCAPE);
@@ -1272,7 +1309,7 @@ void Inputs(Gpu& gpu)
         in.Step();
         in.ui->Key('2', true, false);
         in.ui->Key(VK_TAB, true, false);
-        Expect(in.ui->TakeCommands().empty(), "nothing behind a message");
+        Expect(in.Commands().empty(), "nothing behind a message");
     }
     {
         // Recents: an entry goes away, the focus stays near; the whole list
@@ -1344,7 +1381,7 @@ void Inputs(Gpu& gpu)
         in.state.accountName = "me", in.state.onAir.done = true;
         in.state.onAir.rows = { { "a", "a", "LIVE", nullptr, "a" }, { "b", "b", "LIVE", nullptr, "b" } };
         in.Step();
-        in.ui->TakeCommands(); // it asks who is live
+        in.Commands(); // it asks who is live
         Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src2", "tab1", "homeout", "findfield", "findgo", "onair0", "onair1" }, "Twitch, connected");
         One(in.Click("homeout"), UiCommand::SignOut, 0, "Sign out");
         in.Click("findfield");
@@ -1368,7 +1405,7 @@ void Inputs(Gpu& gpu)
         in.state.source = player::SourceTwitch;
         in.Step();
         in.Click("findfield");
-        in.ui->TakeCommands(); // it asks who is live
+        in.Commands(); // it asks who is live
         c = in.Key(VK_RETURN);
         Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "k", "Twitch's words are still there");
         in.state.accountOffered = false, in.state.accountName.clear();
@@ -1382,7 +1419,7 @@ void Inputs(Gpu& gpu)
         UiState s = On(player::SourceYouTube, player::TabBrowse);
         s.channels = { { "One", "", "", nullptr, "cone", true }, { hostile, "", "", nullptr, "ctwo", true } };
         Input in(gpu, s);
-        Expect(in.ui->TakeCommands().empty(), "showing it asks for nothing");
+        Expect(in.Commands().empty(), "showing it asks for nothing");
         Expect(!in.ui->Find("evil", x, y), "a channel's name is text");
         Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src1", "tab1", "findfield", "findgo", "chip0", "chip1", "openyt" }, "YouTube before a search");
         in.Click("findfield");
@@ -1473,7 +1510,7 @@ void Inputs(Gpu& gpu)
             s.onAir.rows.push_back({ hostile, hostile, "LIVE", nullptr, "l" + std::to_string(k), false, true });
         s.onAir.sections = { { player::AsPosters, hostile, hostile, "", 7 }, { player::AsList, hostile, "", hostile, 0 }, { player::AsPosters, "Two", "", "", 3 } };
         Input in(gpu, s);
-        in.ui->TakeCommands();
+        in.Commands();
         Expect(!in.ui->Find("evil", x, y), "heads, hints and what an empty one says are text");
         in.Click("findfield");
         in.Key(VK_DOWN);

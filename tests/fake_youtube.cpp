@@ -6,11 +6,13 @@
 //   twitch-no      the sign-in is refused on Twitch's page               twitch.txt     written: what Twitch was asked
 //   crunchyroll.client   Crunchyroll can be used       crunchyroll-no   its sign-in is refused       crunchyroll.txt   written: what it was asked
 //   crunchyroll-old      its first key ran out         crunchyroll-ended   and no new one is given out
+//   many-pictures        its front page has a thousand cards, each with a large picture of its own
 //   clipboard.txt  what Ctrl+V pastes                                    calls.txt      written: one line a resolve
 // The video's id says the rest: short.. is 3 s long, shortnolist.. has a channel without a list; slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
 // twice.. every time; gone.. is refused at every open; live.. is a live stream, liveend.. one that ends after 4 s; host.. has a title made of markup.
 // A link to a file with "page" in it turns out to be a page: it needs the add-on.
 #include "made_up_source.h"
+#include "make_jpeg.h"
 #include "player/Links.h"
 #include "player/Sources.h"
 
@@ -144,6 +146,12 @@ std::vector<youtube::Found> List(const fs::path& folder, const std::string& key,
 std::string Picture(const std::vector<player::Source>&, const std::string& link, const std::atomic<bool>&)
 {
     std::ofstream(data / L"pictures.txt", std::ios::app) << link << '\n';
+    if (fs::exists(data / L"many-pictures"))
+    {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        static const std::string large = MakeJpeg(640, 360);
+        return large;
+    }
     std::ifstream in(data / L"picture.jpg", std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
@@ -227,8 +235,32 @@ crunchyroll::Answer Crunchyroll(const crunchyroll::Request& r, const crunchyroll
 }
 } // namespace
 
+// Crunchyroll, and with "many-pictures" as much on its front page as the player lets through
+namespace
+{
+player::Source CrunchyrollOf(const fs::path& folder)
+{
+    player::Source s = player::CrunchyrollSource(folder, Crunchyroll);
+    s.open = [real = s.open](const fs::path& addOn, const std::string& id, const player::Key& key, const std::atomic<bool>& cancel) {
+        player::Page page = real(addOn, id, key, cancel);
+        if (id.empty() && fs::exists(data / L"many-pictures"))
+        {
+            page = {};
+            for (int k = 0; k < 40; ++k)
+            {
+                page.sections.push_back({ .as = player::AsTall, .head = "Shelf " + std::to_string(k + 1) });
+                for (int n = 0; n < 25; ++n)
+                    page.sections.back().rows.push_back({ .id = "vGSHOW1.", .title = "Show", .picture = "https://static.crunchyroll.com/" + std::to_string(k * 25 + n) + ".jpg", .opens = true });
+            }
+        }
+        return page;
+    };
+    return s;
+}
+} // namespace
+
 player::LinkBackend player::Backend(const fs::path& folder)
 {
     const AddOnCalls addOn { State, Resolve, List };
-    return { State, Install, Remove, Picture, Browser, Copies, Clipboard, Copy, { LocalSource(addOn), YouTubeSource(addOn), TwitchSource(addOn, { Twitch, "fake" }), CrunchyrollSource(folder, Crunchyroll), made_up::Source() } };
+    return { State, Install, Remove, Picture, Browser, Copies, Clipboard, Copy, { LocalSource(addOn), YouTubeSource(addOn), TwitchSource(addOn, { Twitch, "fake" }), CrunchyrollOf(folder), made_up::Source() } };
 }

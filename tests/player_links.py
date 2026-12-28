@@ -1,11 +1,11 @@
 # YouTube links in the window, driven as tests/player_run.py drives it: f5player_fake with its stand-in add-on and resolver
 # (tests/fake_youtube.cpp), posted messages to the test window only. No internet, no clipboard: paste reads clipboard.txt.
 #   python tests/player_links.py <work folder> <case> | shots <picture folder> [size..]
-# The cases: home flow sites source failure lost live cancel end search browser playlist twitch crunchyroll recents browse secrets.
+# The cases: home flow sites source failure lost live cancel end search browser playlist twitch crunchyroll pictures recents browse secrets.
 # "secrets" looks through everything the runs before it wrote in that work folder.
 import os, re, shutil, sys, time
 
-from player_run import Player, check, drop, png, user, ctypes, KEYDOWN, DPI, SHOT
+from player_run import Player, check, drop, png, used, user, ctypes, KEYDOWN, DPI, SHOT
 
 CHAR, TEST_KEY = 0x102, 0x8066
 TAB, ENTER, ESC, SPACE, BACK, LEFT, UP, RIGHT, DOWN = 9, 13, 27, 32, 8, 37, 38, 39, 40
@@ -926,6 +926,42 @@ def crunchyroll(work):
     p.until("^crunchyroll: Crunchyroll says no", timeout=15)
     p.keys(ESC, then=0.5)
     check(not os.path.exists(os.path.join(p.data, "crunchyroll.key")) and p.process.poll() is None, "a No on Crunchyroll connects nothing")
+    p.close()
+
+
+def pictures(work):
+    """a front page of a thousand cards with a large picture each: only those near the screen are fetched, and the memory for them has an end"""
+    q = Run(work, "pictures", installed=True)
+    q.close()
+    with open(os.path.join(q.data, "crunchyroll.client"), "w", newline="\n") as f:
+        f.write("made-up-id\nmade-up-secret\n")
+    p = Run(work, "pictures", clear=False, installed=True, marks=["many-pictures"])
+    asked = lambda: [int(re.search(r"(\d+)\.jpg", a)[1]) for a in lines(p, "pictures.txt") if re.search(r"/\d+\.jpg", a)]
+    def settled():
+        last, same = -1, 0
+        while same < 6:
+            p.wait(0.5)
+            same = same + 1 if len(asked()) == last else 0
+            last = len(asked())
+        return used(p).private / 2**20
+    p.wait(1.5)
+    p.ctrl("4")
+    p.wait(1)
+    before = used(p).private / 2**20
+    p.keys(ENTER)
+    p.until("^crunchyroll: 1000 listed$", timeout=20)
+    first = settled()
+    top = asked()
+    check(top and max(top) < 250, "the pictures near the top only: %d, the last %s" % (len(top), max(top or [-1])))
+    most = first
+    for k in range(38):
+        p.keys(DOWN, then=0.4)
+        most = max(most, used(p).private / 2**20)
+    last = settled()
+    check(max(asked()) > 900, "further down, those there: up to %d" % max(asked()))
+    print("  private bytes: %.0f MB before, %.0f with the first page, at most %.0f on the way, %.0f at the end" % (before, first, most, last))
+    # 64 MB of pictures, the same of textures, what brings them to the card, and some room for the driver
+    check(max(first, most, last) < before + 400 and last < before + 260, "the memory has an end")
     p.close()
 
 

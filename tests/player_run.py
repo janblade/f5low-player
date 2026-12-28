@@ -434,12 +434,22 @@ def timing(work):
         log.report(30 if name == "asis" else 24, 2, skip=3)
 
 
+class Counters(ctypes.Structure):
+    _fields_ = [("cb", w.DWORD), ("faults", w.DWORD)] + [(n, ctypes.c_size_t) for n in
+                ("peak", "working", "qpp", "qp", "qnpp", "qnp", "page", "peakpage", "private")]
+
+
+def used(p):
+    """the player's memory: .private, .working, in bytes"""
+    handle = ctypes.windll.kernel32.OpenProcess(0x1000 | 0x10, False, p.process.pid)
+    c = Counters(cb=ctypes.sizeof(Counters))
+    ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(c), c.cb)
+    ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
+    return c
+
+
 def memory(work):
     """five pieces of 55 s on show, minimised between them (and the GPU lock free for others)"""
-    class Counters(ctypes.Structure):
-        _fields_ = [("cb", w.DWORD), ("faults", w.DWORD)] + [(n, ctypes.c_size_t) for n in
-                    ("peak", "working", "qpp", "qp", "qnpp", "qnp", "page", "peakpage", "private")]
-
     lock = "H:/Temp/gpu-test.lock"
 
     def take():
@@ -465,8 +475,7 @@ def memory(work):
             samples = []
             for k in range(11):
                 p.wait(5)
-                c = Counters(cb=ctypes.sizeof(Counters))
-                ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(c), c.cb)
+                c = used(p)
                 handles = w.DWORD()
                 ctypes.windll.kernel32.GetProcessHandleCount(ctypes.c_void_p(handle), ctypes.byref(handles))
                 samples.append((c.private / 2**20, c.working / 2**20, handles.value))

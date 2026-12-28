@@ -41,6 +41,9 @@ struct Page // drawn from top to bottom
     std::vector<Row> Rows() const; // of all sections, in their order
 };
 
+// The pictures to have while the rows first..end - 1 are on screen, each once: theirs, then as many rows' after them, then before them
+std::vector<std::string> PicturesAt(const std::vector<Row>& rows, int first, int end);
+
 struct Resolved
 {
     youtube::Video video;

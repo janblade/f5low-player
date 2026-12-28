@@ -19,7 +19,13 @@ class RenderDx12 : public Rml::RenderInterface
     void Begin(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE target, uint64_t submit, uint64_t completed);
     void End() { _list = nullptr; }
     // "name" of a texture source "thumb:name".
-    void SetImage(const std::string& name, std::shared_ptr<const Image> image) { _images[name] = std::move(image); }
+    void SetImage(const std::string& name, std::shared_ptr<const Image> image) // null: gone
+    {
+        if (image)
+            _images[name] = std::move(image);
+        else
+            _images.erase(name);
+    }
 
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) override;
     void RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle texture) override;
@@ -48,6 +54,7 @@ class RenderDx12 : public Rml::RenderInterface
     {
         ComPtr<ID3D12Resource> resource;
         std::vector<uint8_t> pending; // pixels not yet copied to the GPU
+        std::shared_ptr<const Image> image; // the same, of a picture that is there anyway
         UINT slot = 0;
         uint64_t used = 0;
     };

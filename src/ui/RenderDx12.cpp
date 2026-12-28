@@ -100,6 +100,8 @@ void RenderDx12::Begin(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HAN
         _freeSlots.push_back(t->slot);
         return true;
     });
+    // what many pictures at once needed is given back when no frame used it for a while
+    std::erase_if(_pages, [&](const std::unique_ptr<Page>& page) { return page->fence <= completed && page->fence + 120 < submit; });
     for (auto& page : _pages)
         if (page->fence <= completed)
             page->filled = 0;
@@ -170,7 +172,7 @@ void RenderDx12::ReleaseGeometry(Rml::CompiledGeometryHandle geometry)
 
 bool RenderDx12::Prepare(Texture& t)
 {
-    if (t.pending.empty())
+    if (t.pending.empty() && !t.image)
         return t.resource != nullptr;
     const D3D12_RESOURCE_DESC desc = t.resource->GetDesc();
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT foot {};
@@ -181,14 +183,15 @@ bool RenderDx12::Prepare(Texture& t)
     uint64_t offset = 0;
     uint8_t* to = Upload(total, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, address, buffer, offset);
     for (UINT y = 0; y < desc.Height; ++y)
-        memcpy(to + static_cast<size_t>(y) * foot.Footprint.RowPitch, t.pending.data() + y * rowBytes, rowBytes);
+        memcpy(to + static_cast<size_t>(y) * foot.Footprint.RowPitch, (t.image ? t.image->pixels : t.pending).data() + y * rowBytes, rowBytes);
     foot.Offset = offset;
     D3D12_TEXTURE_COPY_LOCATION from { buffer, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, {} };
     from.PlacedFootprint = foot;
     D3D12_TEXTURE_COPY_LOCATION dest { t.resource.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {} };
     _list->CopyTextureRegion(&dest, 0, 0, 0, &from, nullptr);
     Gpu::Barrier(_list, t.resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    t.pending.clear();
+    t.pending = {}; // the memory too
+    t.image.reset();
     return true;
 }
 
@@ -275,7 +278,10 @@ Rml::TextureHandle RenderDx12::LoadTexture(Rml::Vector2i& size, const Rml::Strin
         Unsupported("a thumbnail that is not R8G8B8A8");
         return {};
     }
-    return GenerateTexture({ image.pixels.data(), image.pixels.size() }, size);
+    const Rml::TextureHandle handle = GenerateTexture({ image.pixels.data(), image.pixels.size() }, size);
+    if (Texture* const t = reinterpret_cast<Texture*>(handle))
+        t->pending = {}, t->image = found->second;
+    return handle;
 }
 
 void RenderDx12::ReleaseTexture(Rml::TextureHandle texture)

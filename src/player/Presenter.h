@@ -138,6 +138,7 @@ class Presenter
     bool LookupNews(Lookup& lookup);
     void Lists();
     void AccountNews();
+    std::vector<std::string> WantedPictures();
     // The connections to the sources that have a sign-in. On Home the one of the source that shows, else Twitch's
     struct Connection
     {
@@ -263,6 +264,7 @@ class Presenter
     bool _nextOff = false;     // the user does not want it, or it was tried
     std::map<std::pair<int, std::string>, std::pair<double, player::Page>> _listed; // by source and page: when, and what came
     std::unique_ptr<player::Pictures> _pictures;
+    UiInView _inView;
     std::map<int, Connection> _accounts; // by source, one for each with a sign-in
     int _codeMinutes = 0;
     std::string _link, _linkError, _linkProblem, _addOn, _addOnWhy, _what;

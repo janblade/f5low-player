@@ -50,8 +50,55 @@ std::string Encoded(const std::string& s)
 
 void Refused(const Answer& a)
 {
-    if (a.status == 429 || a.status >= 500)
+    if (a.status == 429)
+        throw std::runtime_error("Twitch asks the player to wait. Try again in a minute.");
+    if (a.status >= 500)
         throw std::runtime_error("Twitch is busy. Try again later.");
+}
+
+bool Id(const std::string& s) { return Plain(s, 20) && s.find_first_not_of("0123456789") == std::string::npos; }
+
+// The objects in the answer's "data"; what else is in there is left out
+template <typename Work> void Each(const Answer& a, Work work)
+{
+    try
+    {
+        const IJsonValue data = Get(Read(a), L"data", JsonValueType::Array);
+        if (!data)
+            throw std::runtime_error(kOdd);
+        for (const IJsonValue& v : data.GetArray())
+            if (v.ValueType() == JsonValueType::Object)
+                work(v.GetObject());
+    }
+    catch (const winrt::hresult_error&)
+    {
+        throw std::runtime_error(kOdd);
+    }
+}
+
+double Seconds(const std::string& s) // "3h8m33s"; 0: something else
+{
+    double all = 0, number = 0;
+    int digits = 0;
+    const char* unit = "hms";
+    for (const char c : s)
+        if (isdigit(static_cast<unsigned char>(c)) && ++digits <= 4)
+            number = number * 10 + (c - '0');
+        else if (const char* at = c && digits > 0 && digits <= 4 ? strchr(unit, c) : nullptr)
+            all += number * (c == 'h' ? 3600 : c == 'm' ? 60 : 1), number = 0, digits = 0, unit = at + 1;
+        else
+            return 0;
+    return digits ? 0 : all;
+}
+
+std::string Day(const std::string& s) // of "2026-12-28T10:11:12Z"
+{
+    if (s.size() < 10)
+        return {};
+    for (int k = 0; k < 10; ++k)
+        if (k == 4 || k == 7 ? s[k] != '-' : !isdigit(static_cast<unsigned char>(s[k])))
+            return {};
+    return s.substr(0, 10);
 }
 } // namespace
 
@@ -152,27 +199,71 @@ bool Service::Live(const Key& key, std::vector<Found>& found, const std::atomic<
     if (a.status != 200)
         throw std::runtime_error("Twitch did not hand out the list.");
     found.clear();
-    try
-    {
-        const IJsonValue data = Get(Read(a), L"data", JsonValueType::Array);
-        if (!data)
-            throw std::runtime_error(kOdd);
-        for (const IJsonValue& v : data.GetArray())
-        {
-            if (v.ValueType() != JsonValueType::Object || found.size() == kListed)
-                continue;
-            const JsonObject o = v.GetObject();
-            const std::string login = winrt::to_string(Text(o, L"user_login"));
-            const std::string name = Title(Text(o, L"user_name")), title = Title(Text(o, L"title"));
-            const std::string link = "https://www.twitch.tv/" + login;
-            if (Login(login) && PageLink(link) == link)
-                found.push_back({ link, name.empty() ? login : name, title, 0, true });
-        }
-    }
-    catch (const winrt::hresult_error&)
-    {
+    Each(a, [&](const JsonObject& o) {
+        const std::string login = winrt::to_string(Text(o, L"user_login"));
+        const std::string name = Title(Text(o, L"user_name")), title = Title(Text(o, L"title"));
+        const std::string link = "https://www.twitch.tv/" + login;
+        if (found.size() < kListed && Login(login) && PageLink(link) == link)
+            found.push_back({ link, name.empty() ? login : name, title, 0, true });
+    });
+    return true;
+}
+
+bool Service::Search(const Key& key, const std::string& words, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
+{
+    const Answer games = call({ "https://api.twitch.tv/helix/search/categories?first=3&query=" + Encoded(words), key.access, "" }, clientId, cancel);
+    Refused(games);
+    if (games.status == 401)
+        return false;
+    const Answer channels = call({ "https://api.twitch.tv/helix/search/channels?first=10&query=" + Encoded(words), key.access, "" }, clientId, cancel);
+    Refused(channels);
+    if (channels.status == 401)
+        return false;
+    if (games.status != 200 || channels.status != 200)
+        throw std::runtime_error("Twitch did not hand out the list.");
+    found.clear();
+    const std::wstring start(winrt::to_hstring(words));
+    Each(games, [&](const JsonObject& o) {
+        const std::wstring name = Text(o, L"name");
+        const std::string id = winrt::to_string(Text(o, L"id")), shown = Title(name);
+        // Twitch also finds other spellings, and words inside the name: more than the window says
+        if (found.size() < 3 && Id(id) && !shown.empty() && !start.empty() && name.size() >= start.size() &&
+            CompareStringOrdinal(name.c_str(), static_cast<int>(start.size()), start.c_str(), static_cast<int>(start.size()), TRUE) == CSTR_EQUAL)
+            found.push_back({ Entry::Game, id, shown });
+    });
+    Each(channels, [&](const JsonObject& o) {
+        const std::string login = winrt::to_string(Text(o, L"broadcaster_login")), id = winrt::to_string(Text(o, L"id"));
+        const std::string name = Title(Text(o, L"display_name")), link = "https://www.twitch.tv/" + login;
+        const IJsonValue live = Get(o, L"is_live", JsonValueType::Boolean);
+        if (found.size() + 2 > kListed || !Id(id) || !Login(login) || PageLink(link) != link)
+            return;
+        if (live && live.GetBoolean())
+            found.push_back({ Entry::Live, id, name.empty() ? login : name, Title(Text(o, L"title")), "", 0, link });
+        found.push_back({ Entry::Channel, id, name.empty() ? login : name });
+    });
+    return true;
+}
+
+bool Service::Videos(const Key& key, bool ofGame, const std::string& id, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
+{
+    if (!Id(id))
         throw std::runtime_error(kOdd);
-    }
+    const Answer a = call({ "https://api.twitch.tv/helix/videos?first=" + std::to_string(kListed) + (ofGame ? "&sort=views&period=week&game_id=" : "&sort=time&type=all&user_id=") + id,
+                            key.access, "" }, clientId, cancel);
+    Refused(a);
+    if (a.status == 401)
+        return false;
+    if (a.status != 200 && a.status != 404) // 404: Twitch has nothing under that game
+        throw std::runtime_error("Twitch did not hand out the list.");
+    found.clear();
+    if (a.status == 404)
+        return true;
+    Each(a, [&](const JsonObject& o) {
+        const std::string link = "https://www.twitch.tv/videos/" + winrt::to_string(Text(o, L"id")), title = Title(Text(o, L"title"));
+        if (found.size() < kListed && PageLink(link) == link)
+            found.push_back({ Entry::Video, "", title.empty() ? "Twitch" : title, Title(Text(o, L"user_name")), Day(winrt::to_string(Text(o, L"created_at"))),
+                              Seconds(winrt::to_string(Text(o, L"duration"))), link });
+    });
     return true;
 }
 

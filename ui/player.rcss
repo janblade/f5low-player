@@ -236,6 +236,12 @@ body.counting #again img { image-color: #f6f1ed; }
 #findhead { font-family: "Chakra Petch"; font-weight: bold; font-size: 20dp; }
 #findclose { width: 44dp; height: 44dp; margin-right: 4dp; }
 #findclose:hover { background-color: #2b2522; }
+#findtabs { display: none; flex: 0 0 40dp; height: 40dp; margin: 4dp 16dp 0 16dp; }
+#findtabs button { display: block; flex: 1 1 0; box-sizing: border-box; height: 40dp; line-height: 37dp; text-align: center; border-bottom: 3dp #2b2522; color: #b9afa8; font-weight: 600; font-size: 15dp; }
+#findtabs button:hover { background-color: #2b2522; }
+#findtabs button.on { background-color: #221e1c; color: #f6f1ed; border-bottom: 3dp #ff6a13; }
+#findback { display: none; flex: 0 0 auto; align-items: center; justify-content: flex-start; margin: 6dp 16dp 0 16dp; }
+#findback span { display: block; margin-left: 8dp; }
 #findbox { display: flex; flex: 0 0 48dp; height: 48dp; margin: 6dp 16dp 0 16dp; background-color: #221e1c; }
 #findfield { flex: 1 1 0; min-width: 0; width: 0; height: 48dp; box-sizing: border-box; padding: 14dp 14dp 0 14dp; line-height: 20dp; color: #f6f1ed; font-size: 16dp; tab-index: auto; cursor: text; }
 #findfield:placeholder-shown { color: #8a7d75; }
@@ -257,6 +263,7 @@ body.counting #again img { image-color: #f6f1ed; }
 .onair { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: 52dp; padding: 0 16dp 0 4dp; text-align: left; }
 .onair:hover { background-color: #2b2522; }
 .onairpic { display: none; }
+.goes { flex: 0 0 16dp; width: 16dp; height: 10dp; margin-left: 12dp; image-color: #b9afa8; }
 
 /* its message: three steps */
 body.signing #card { width: 600dp; max-height: 98%; overflow-y: auto; }

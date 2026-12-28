@@ -173,6 +173,12 @@ twitch::Answer Twitch(const twitch::Request& r, const char*, const std::atomic<b
         return { 200, R"({"client_id":"fake","login":"hidden_name","scopes":["user:read:follows"],"user_id":"12345"})" };
     if (what == "revoke")
         return { 200, "" };
+    if (what.starts_with("categories"))
+        return { 200, R"({"data":[{"id":"77","name":"Hidden Game"}]})" };
+    if (what.starts_with("channels"))
+        return { 200, R"({"data":[{"id":"501","broadcaster_login":"hidden_one","display_name":"Hidden One","is_live":true,"title":"HIDDENTITLE"},{"id":"502","broadcaster_login":"hidden_two","display_name":"Hidden Two","is_live":false,"title":""}]})" };
+    if (what.starts_with("videos"))
+        return { 200, R"({"data":[{"id":"9001","title":"HIDDENTITLE one","user_name":"Hidden Two","created_at":"2026-12-20T10:00:00Z","duration":"1h2m3s"},{"id":"9002","title":"HIDDENTITLE two","user_name":"Hidden Two","created_at":"2026-12-19T10:00:00Z","duration":"3m1s"}]})" };
     return { 200, R"({"data":[{"user_login":"liverow1","user_name":"Live Row One","title":"building a boat"},{"user_login":"liverow2","user_name":"<b>Two</b>","title":"{{x}}"}]})" };
 }
 } // namespace

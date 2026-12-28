@@ -6,15 +6,16 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 
 | State | What shows |
 |---|---|
-| Nothing open | Home: "Open a video" card with link field (YouTube, Twitch, other sites) and "Search YouTube", buttons that open sites in the computer's browser, recent files or "Files you open appear here." |
+| Nothing open | Home: "Open a video" card with link field (YouTube, Twitch, other sites) and "Search videos", buttons that open sites in the computer's browser, recent files or "Files you open appear here." |
 | Playing | Video with title bar, footer; all controls and the cursor hide after 3 s without input |
 | Paused | Controls stay |
 | Loading | "Loading..." above the footer, controls stay |
-| Ended | End card over the last picture: Play again, Search YouTube; for a YouTube video its channel's other videos (asked for once, when the card shows), else the recent files. Nothing plays by itself |
-| Search YouTube | Column at the right, over Home or beside the video: field, up to 20 results. One request per search; the words are in no log |
-| Twitch, not connected | In the search before a word is typed: what connecting does, "Connect Twitch...". Not shown while `twitch::ClientId` is empty |
+| Ended | End card over the last picture: Play again, Search videos; for a YouTube video its channel's other videos (asked for once, when the card shows), else the recent files. Nothing plays by itself |
+| Search videos | Column at the right, over Home or beside the video: YouTube or Twitch (YouTube at each start), field, up to 20 results. The words are in no log |
+| Twitch, not connected | On the search's Twitch side, no field: what connecting does, "Connect Twitch...". Nobody is asked. The two sides are not shown while `twitch::ClientId` is empty |
 | Connecting | Card: Twitch's page in the browser, the code, what is shared and what not. Over or refused: the reason and "Get a new code" |
-| Twitch, connected | In the same place: the name, Sign out, the followed channels that are live. Asked for when the search opens, at most once a minute, after a failure again in 10 s. The first 20 |
+| Twitch, connected | Before a word is typed: the name, Sign out, the followed channels that are live. Asked for when this side shows, at most once a minute, after a failure again in 10 s. The first 20 |
+| Twitch, searched | Games, then channels, that begin with the words (two requests; Twitch has no search in video titles, and the window says so). A live row plays. A game opens this week's most watched videos, a channel its newest past ones (one request), with "Back to the results" |
 | In a playlist | A link that names a playlist (not YouTube's endless mixes): previous / next beside -10 / +30. At the end of a video "Up next in 5 s" with Play now and Cancel, and the rest of the playlist as the list. Nothing starts by itself outside a playlist |
 | Refused video | Card: the reason, Try again, Open in browser, Close. What was open stays open |
 | Copied link | Card on Home: "Play the link you copied?" Only after a site was opened from Home (for 30 minutes, until something else is opened), only if something was copied since, and once |
@@ -43,9 +44,10 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Volume | Slider | Up / Down, mouse wheel over the video |
 | Full screen | | F, F11, double-click the video |
 | Open file (Home) | The player shows the file dialog; files can also be dropped | O |
-| Search YouTube | Opens and closes the search | Y |
-| Lists (end card, search) | Pick a video | Up / Down, between the end card's columns Left / Right |
-| Escape | Closes menu, else search, else panel; stops "Up next"; on the end card: Home; else leaves full screen | |
+| Search videos | Opens and closes the search | Y |
+| YouTube / Twitch (search) | Which one is searched | Up from the field, then Left / Right and Enter |
+| Lists (end card, search) | Pick a video | Up / Down, between the end card's columns Left / Right; on Twitch's side Right opens a row's list, Left goes back |
+| Escape | Closes menu, else a list opened in the search, else search, else panel; stops "Up next"; on the end card: Home; else leaves full screen | |
 
 Tab / Shift+Tab reach every enabled control; Enter or Space presses the focused one; the focus is a cyan frame, shown
 after keyboard use only. A click on the video plays / pauses. Icon buttons have a tip with their name and key.

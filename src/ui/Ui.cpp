@@ -120,6 +120,10 @@ struct Ui::Impl : Rml::EventListener
     unsigned nextPicture = 0;
 
     bool find = false; // the search shows
+    bool twitch = false;    // and there its Twitch side
+    bool inside = false;    // a list opened from a row of it
+    bool insideWaits = false; // it had no row to give the focus to
+    std::string insideOf;   // that row's link
     int started = 0;
     bool atEnd = false;
     std::string beforeCard, beforeFind; // what had the focus
@@ -337,6 +341,7 @@ struct Ui::Impl : Rml::EventListener
         std::shared_ptr<const Image> picture;
         float progress = -1;
         std::string link;
+        bool opens = false;
     };
     std::map<std::string, std::vector<std::string>> links; // of the rows as they are drawn
     // Pictures come in later one by one: they are set on their rows, which are not built anew under the user's hands
@@ -352,7 +357,7 @@ struct Ui::Impl : Rml::EventListener
                    "\" class=\"none\" src=\"icon:play\"/>" + (l.length.empty() ? "" : "<span class=\"length\">" + Escape(l.length) + "</span>") +
                    (l.progress < 0 ? "" : "<span class=\"progress\"><div style=\"width: " + Number(std::clamp(l.progress, 0.0f, 1.0f) * 100) + "%;\"/></span>") +
                    "</span><span class=\"words\"><span class=\"name\">" + Escape(l.title) + "</span>" +
-                   (l.detail.empty() ? "" : "<span class=\"info\">" + Escape(l.detail) + "</span>") + "</span></button>";
+                   (l.detail.empty() ? "" : "<span class=\"info\">" + Escape(l.detail) + "</span>") + "</span>" + (l.opens ? "<img class=\"goes\" src=\"icon:arrow\"/>" : "") + "</button>";
         }
         const auto at = cache.find(id);
         const bool rebuilt = at == cache.end() || at->second != rml;
@@ -393,7 +398,7 @@ struct Ui::Impl : Rml::EventListener
     {
         std::vector<Line> lines;
         for (const UiRow& r : list.rows)
-            lines.push_back({ cmd, r.title, r.detail, r.length, r.picture, -1, r.link });
+            lines.push_back({ cmd, r.title, r.detail, r.length, r.picture, -1, r.link, r.opens });
         return lines;
     }
 
@@ -419,7 +424,7 @@ struct Ui::Impl : Rml::EventListener
             Words("playnow", text::PlayNow);
             Words("upcancel", text::Cancel);
         }
-        Words("endfindwords", text::SearchYouTube);
+        Words("endfindwords", text::SearchVideos);
         Attribute("endfind", "data-tip", text::FindTip);
         Show("endopen", !channel);
         Words("endopen", text::ChooseFile);
@@ -445,6 +450,73 @@ struct Ui::Impl : Rml::EventListener
 
     std::string Sought() const { return static_cast<Rml::ElementFormControl*>(El("findfield"))->GetValue(); }
 
+    bool Twitch() const { return twitch && s.accountOffered; }
+    bool Inside() const { return Twitch() && s.opened && !s.accountName.empty(); }
+    const UiList& Found() const { return !Twitch() ? s.found : Inside() ? s.inside : s.twitch; } // what #found shows
+
+    // Into a list opened from a row, and out of it: the focus goes along
+    void FollowInside(bool keys)
+    {
+        const bool now_ = Inside() && find;
+        if (!find || (now_ == inside && !insideWaits))
+            return;
+        context->Update();
+        if (now_)
+        {
+            Rml::Element* first = FirstRow();
+            const Rml::Element* focus = context->GetFocusElement();
+            if (keys && (now_ != inside || focus == El("findback")))
+                (first ? first : El("findback"))->Focus(keyboard = true);
+            insideWaits = !first && s.inside.loading;
+        }
+        else
+        {
+            insideWaits = false;
+            for (size_t k = 0; k < Found().rows.size() && Twitch(); ++k)
+                if (Rml::Element* row = Found().rows[k].link == insideOf ? El("found" + std::to_string(k)) : nullptr; row && row->IsVisible(true))
+                {
+                    if (keys)
+                        row->Focus(keyboard = true);
+                    row->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest));
+                }
+        }
+        inside = now_;
+    }
+
+    void OpenRow(size_t k)
+    {
+        const UiRow& row = Found().rows[k];
+        if (row.opens)
+            insideOf = row.link, Emit(UiCommand::OpenInside, 0, row.link);
+        else
+            Emit(UiCommand::PlayFound, static_cast<double>(k), row.link);
+    }
+
+    void FocusFind() // where the search begins
+    {
+        context->Update();
+        for (const char* id : { "findfield", "connect", "found0", "findback" })
+            if (Rml::Element* e = El(id); e && e->IsVisible(true))
+            {
+                e->Focus(keyboard);
+                return;
+            }
+    }
+
+    void Side(bool other)
+    {
+        twitch = other;
+        FillFind();
+        FocusFind();
+        LookLive();
+    }
+
+    void LookLive()
+    {
+        if (Twitch() && !s.accountName.empty())
+            Emit(UiCommand::LookLive);
+    }
+
     void FillFind()
     {
         Show("find", find, "flex");
@@ -454,25 +526,38 @@ struct Ui::Impl : Rml::EventListener
         if (!find)
             return;
         Style("find", "bottom", s.open ? Number(El("foot")->GetBox().GetSize(Rml::BoxArea::Border).y) + "px" : "0px");
-        Words("findhead", text::SearchYouTube);
+        Words("findhead", text::SearchVideos);
         Attribute("findclose", "data-tip", text::Close);
-        Attribute("findfield", "placeholder", text::FindHint);
+        const bool side = Twitch(), in = !s.accountName.empty(), within = Inside();
+        const UiList& list = Found();
+        Show("findtabs", s.accountOffered && !within, "flex");
+        Words("findyt", text::TabYouTube);
+        Words("findtw", text::TabTwitch);
+        El("findyt")->SetClass("on", !side);
+        El("findtw")->SetClass("on", side);
+        Show("findbox", !within && (!side || in), "flex");
+        Show("findback", within, "flex");
+        Words("findbackwords", text::BackToResults);
+        Attribute("findfield", "placeholder", side ? text::TwitchHint : text::FindHint);
         Words("findgo", text::FindGo);
         El("findgo")->SetClass("on", Sought().find_first_not_of(' ') != std::string::npos);
-        Show("findnote", true);
         // where the results are not in the way: before a search, and when its words are gone
         const bool words = Sought().find_first_not_of(' ') != std::string::npos;
-        const bool account = s.accountOffered && !s.found.loading && (!words || !s.found.done);
-        Words("findnote", s.found.loading           ? std::string(text::FindWait)
-                          : !s.found.error.empty()  ? std::string(text::FindFailed) + " " + s.found.error
-                          : !s.found.done || account ? std::string(text::FindStart)
-                          : s.found.rows.empty()    ? std::string(text::FindNone)
-                                                    : With(text::FindCount, "{n}", static_cast<int>(s.found.rows.size())));
+        const bool account = side && !within && !list.loading && (!in || !words || !list.done);
+        Show("findnote", !side || in);
+        Words("findnote", list.loading          ? std::string(side ? text::LiveWait : text::FindWait)
+                          : account             ? std::string(text::TwitchStart)
+                          : !list.error.empty() ? std::string(within ? text::ListFailed : text::FindFailed) + " " + list.error
+                          : !list.done          ? std::string(text::FindStart)
+                          : within              ? (list.rows.empty() ? s.insideNone : s.insideHead)
+                          : list.rows.empty()   ? std::string(side ? text::TwitchNone : text::FindNone)
+                          : side                ? std::string(text::TwitchPick)
+                                                : With(text::FindCount, "{n}", static_cast<int>(list.rows.size())));
         Show("found", !account);
         FillAccount(account);
-        Show("findcancel", s.found.loading || (!s.found.error.empty() && words));
-        Words("findcancel", s.found.loading ? text::Cancel : text::TryAgain);
-        Rows("found", "row", Lines(s.found, "found"));
+        Show("findcancel", list.loading ? !within : !list.error.empty() && !account && (words || within)); // from inside, Back is the way out
+        Words("findcancel", list.loading ? text::Cancel : text::TryAgain);
+        Rows("found", side ? "onair" : "row", Lines(list, "found"));
     }
 
     void FillAccount(bool shown)
@@ -481,6 +566,7 @@ struct Ui::Impl : Rml::EventListener
         if (!shown)
             return;
         const bool in = !s.accountName.empty();
+        Show("accthead", in);
         Words("accthead", text::AcctHead);
         Show("acctline", in, "flex");
         Words("acctname", With(text::ConnectedAs, "{name}", s.accountName));
@@ -495,6 +581,7 @@ struct Ui::Impl : Rml::EventListener
         Words("acctnote", note);
         Show("connect", !in);
         Words("connect", text::ConnectTwitch);
+        Show("onair", in);
         Rows("onair", "onair", in ? Lines(s.onAir, "onair") : std::vector<Line>());
     }
 
@@ -508,12 +595,12 @@ struct Ui::Impl : Rml::EventListener
         find = on;
         if (on && s.upNext > 0)
             Emit(UiCommand::CancelNext);
-        if (on && !s.accountName.empty())
-            Emit(UiCommand::LookLive);
+        if (on)
+            LookLive();
         FillFind();
         context->Update();
         if (on)
-            El("findfield")->Focus(keyboard);
+            FocusFind();
         else if (Rml::Element* back = keyboard && !beforeFind.empty() ? El(beforeFind) : nullptr; back && back->IsVisible(true))
             back->Focus(true);
         else
@@ -531,7 +618,7 @@ struct Ui::Impl : Rml::EventListener
     void SubmitSearch()
     {
         if (Sought().find_first_not_of(' ') != std::string::npos)
-            Emit(UiCommand::Search, 0, Sought());
+            Emit(Twitch() ? UiCommand::SearchTwitch : UiCommand::Search, 0, Sought());
     }
 
     // The list a focused element is in, for the arrow keys: they stay in it
@@ -568,7 +655,7 @@ struct Ui::Impl : Rml::EventListener
                      With(text::SiteTip, "{address}", text::Sites[k].shown) + "\"><span><span class=\"name\">" + text::Sites[k].name + "</span><span class=\"info\">" +
                      text::Sites[k].shown + "</span></span><img src=\"icon:out\"/></button>";
         Content("sites", sites);
-        Words("findbtnwords", text::SearchYouTube);
+        Words("findbtnwords", text::SearchVideos);
         Attribute("findbtn", "data-tip", text::FindTip);
         std::string cards;
         for (size_t k = 0; k < s.recent.size(); ++k)
@@ -675,7 +762,9 @@ struct Ui::Impl : Rml::EventListener
         if (!s.open)
             FillHome();
         FillEnd();
+        const bool byKeys = keyboard;
         FillFind();
+        FollowInside(byKeys);
         if (atEnd != s.ended)
         {
             atEnd = s.ended;
@@ -906,8 +995,10 @@ struct Ui::Impl : Rml::EventListener
             SubmitSearch();
         else if (cmd == "cancelsearch")
         {
-            if (s.found.loading)
-                Emit(UiCommand::CancelSearch);
+            if (Inside())
+                Emit(UiCommand::OpenInside);
+            else if (Found().loading)
+                Emit(Twitch() ? UiCommand::StopTwitch : UiCommand::CancelSearch);
             else
                 SubmitSearch();
         }
@@ -915,8 +1006,12 @@ struct Ui::Impl : Rml::EventListener
             Emit(UiCommand::ListAgain);
         else if (cmd == "listed" && k < static_cast<int>(s.more.rows.size()))
             Emit(UiCommand::PlayListed, k, s.more.rows[k].link);
-        else if (cmd == "found" && k < static_cast<int>(s.found.rows.size()))
-            Emit(UiCommand::PlayFound, k, s.found.rows[k].link);
+        else if (cmd == "found" && k < static_cast<int>(Found().rows.size()))
+            OpenRow(k);
+        else if (cmd == "side")
+            Side(k == 1);
+        else if (cmd == "leave" && Inside())
+            Emit(UiCommand::LeaveInside);
         else if (cmd == "site" && k < static_cast<int>(std::size(text::Sites)))
             Emit(UiCommand::OpenSite, k);
         else if (cmd == "next" && s.next)
@@ -1100,6 +1195,8 @@ struct Ui::Impl : Rml::EventListener
                 Seeking() ? SubmitSearch() : SubmitLink();
             else if (Rml::Element* first = key == VK_DOWN && Seeking() ? FirstRow() : nullptr)
                 keyboard = true, first->Focus(true);
+            else if (key == VK_UP && Seeking() && s.accountOffered)
+                keyboard = true, El(twitch ? "findtw" : "findyt")->Focus(true);
             else
                 Edit(key, ctrl, shift);
             return;
@@ -1113,6 +1210,8 @@ struct Ui::Impl : Rml::EventListener
         {
             if (!menu.empty())
                 OpenMenu(menu);
+            else if (find && Inside())
+                Emit(UiCommand::LeaveInside);
             else if (find)
                 OpenFind(false);
             else if (panel)
@@ -1162,6 +1261,20 @@ struct Ui::Impl : Rml::EventListener
                 context->ProcessKeyDown(KeyId(key), 0);
             return;
         }
+        if (arrow && !Card() && (id == "findyt" || id == "findtw"))
+        {
+            if (key == VK_DOWN)
+                FocusFind();
+            else if (key != VK_UP)
+                El(key == VK_LEFT ? "findyt" : "findtw")->Focus(true);
+            return;
+        }
+        if (arrow && !Card() && id == "findback")
+        {
+            if (Rml::Element* first = key == VK_DOWN ? FirstRow() : nullptr)
+                first->Focus(true);
+            return;
+        }
         if (const char* column = arrow && !Card() ? Column(focus) : nullptr)
         {
             if (key == VK_UP || key == VK_DOWN)
@@ -1174,6 +1287,10 @@ struct Ui::Impl : Rml::EventListener
                 GoRight();
             else if (key == VK_LEFT && std::string(column) == "endright")
                 El("again")->Focus(true);
+            else if (key == VK_LEFT && Inside())
+                Emit(UiCommand::LeaveInside);
+            else if (const size_t row = std::atoi(id.c_str() + 5); key == VK_RIGHT && std::string(column) == "found" && row < Found().rows.size() && Found().rows[row].opens)
+                OpenRow(row);
             return;
         }
         if ((key == VK_RETURN || key == VK_SPACE) && focus && focus != document && !focus->IsClassSet("slider"))
@@ -1310,7 +1427,8 @@ void Ui::Update(const UiState& state, double seconds)
     i.Fonts(i.Link());
     i.Fonts(i.Sought());
     i.Fonts(state.channel);
-    for (const UiList* list : { &state.more, &state.found, &state.onAir })
+    i.Fonts(state.insideHead);
+    for (const UiList* list : { &state.more, &state.found, &state.onAir, &state.twitch, &state.inside })
         for (const UiRow& r : list->rows)
             i.Fonts(r.title), i.Fonts(r.detail);
     for (const auto* list : { &state.audioTracks, &state.subtitleTracks })

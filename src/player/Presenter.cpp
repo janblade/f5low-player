@@ -411,6 +411,9 @@ void Presenter::AccountNews()
             Event("twitch: " + now.problem);
         if (now.listed && !now.loading && _twitch.loading)
             Event("twitch: " + std::to_string(now.live.size()) + " live");
+        for (const auto& [is, was] : { std::pair(&now.found, &_twitch.found), std::pair(&now.videos, &_twitch.videos) })
+            if (is->done && was->loading)
+                Event("twitch: " + (is->problem.empty() ? std::to_string(is->rows.size()) + " found" : is->problem)); // not what
         _twitch = std::move(now);
         _dirty = true;
     }
@@ -552,6 +555,21 @@ std::vector<youtube::Found> Presenter::Following() const
     return { from, from + (std::min<ptrdiff_t>)(_playlist.found.end() - from, youtube::kListed) };
 }
 
+namespace
+{
+std::string Length(double seconds) // empty: not known
+{
+    const long long t = std::llround(seconds);
+    char length[32] = "";
+    if (t >= 3600)
+        snprintf(length, sizeof(length), "%lld:%02lld:%02lld", t / 3600, t / 60 % 60, t % 60);
+    else if (t > 0)
+        snprintf(length, sizeof(length), "%lld:%02lld", t / 60, t % 60);
+    return length;
+}
+std::string RowOf(const twitch::Entry& e) { return (e.kind == twitch::Entry::Game ? "game " : "channel ") + e.id; } // in place of a link
+} // namespace
+
 UiList Presenter::Show(const Lookup& l) const
 {
     UiList out;
@@ -562,18 +580,30 @@ UiList Presenter::Show(const Lookup& l) const
     return out;
 }
 
+UiList Presenter::Show(const player::Account::Results& r) const
+{
+    using twitch::Entry;
+    UiList out { {}, r.loading, r.done, r.problem };
+    for (const Entry& e : r.rows)
+    {
+        const bool opens = e.kind == Entry::Channel || e.kind == Entry::Game;
+        std::string detail = e.kind == Entry::Game ? text::TwitchGame : e.kind == Entry::Channel ? text::TwitchPast : e.kind == Entry::Live ? text::Live : "";
+        const std::string length = Length(e.duration);
+        const bool ofGame = _twitch.of.kind == Entry::Game;
+        for (const std::string& more : { e.kind == Entry::Live || (e.kind == Entry::Video && ofGame) ? e.detail : "", length, e.kind == Entry::Video && !ofGame ? e.date : "" })
+            if (!more.empty())
+                detail += (detail.empty() ? "" : " \xC2\xB7 ") + more;
+        out.rows.push_back({ e.name, detail, "", nullptr, opens ? RowOf(e) : e.link, opens });
+    }
+    return out;
+}
+
 std::vector<UiRow> Presenter::Rows(const std::vector<youtube::Found>& found) const
 {
     std::vector<UiRow> out;
     for (const youtube::Found& f : found)
     {
-        const long long t = std::llround(f.duration);
-        char length[32] = "";
-        if (t >= 3600)
-            snprintf(length, sizeof(length), "%lld:%02lld:%02lld", t / 3600, t / 60 % 60, t % 60);
-        else if (t > 0)
-            snprintf(length, sizeof(length), "%lld:%02lld", t / 60, t % 60);
-        out.push_back({ f.title, f.channel, f.live ? text::Live : length, _pictures->Get(f.link), f.link });
+        out.push_back({ f.title, f.channel, f.live ? text::Live : Length(f.duration), _pictures->Get(f.link), f.link });
     }
     return out;
 }
@@ -1089,6 +1119,12 @@ UiState Presenter::State(const PlayerStatus& status)
     s.accountOffered = _twitch.offered;
     s.accountName = _twitch.name;
     s.onAir = { Rows(_twitch.live), _twitch.loading, _twitch.listed, _twitch.signing ? std::string() : _twitch.problem };
+    s.twitch = Show(_twitch.found);
+    s.opened = _twitch.opened;
+    s.inside = Show(_twitch.videos);
+    const bool game = _twitch.of.kind == twitch::Entry::Game;
+    s.insideHead = Replace(game ? text::GameTop : text::PastOf, "{name}", _twitch.of.name);
+    s.insideNone = game ? text::GameNone : text::PastNone;
     s.previous = Neighbour(-1), s.next = Neighbour(1);
     s.inList = s.previous || s.next;
     if (_nextAt > 0 && s.next)
@@ -1175,6 +1211,19 @@ void Presenter::Commands()
         case UiCommand::ConnectAccount: _account->Connect(); break;
         case UiCommand::SignOut: _account->SignOut(); break;
         case UiCommand::LookLive: _account->Look(); break;
+        case UiCommand::SearchTwitch: _account->Find(youtube::SearchWords(c.text)); break; // the words are not logged
+        case UiCommand::StopTwitch: _account->Stop(); break;
+        case UiCommand::LeaveInside: _account->Back(); break;
+        case UiCommand::OpenInside:
+            if (c.text.empty())
+                _account->Open(_twitch.of);
+            for (const twitch::Entry& e : _twitch.found.rows)
+                if (e.kind != twitch::Entry::Live && c.text == RowOf(e))
+                {
+                    _account->Open(e);
+                    break;
+                }
+            break;
         case UiCommand::OpenSignIn:
             if (!_twitch.page.empty())
                 PostMessageW(_window, WM_PLAYER_BROWSER, 0, reinterpret_cast<LPARAM>(new std::string(_twitch.page)));

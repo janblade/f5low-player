@@ -141,7 +141,9 @@
     <div id="findshade"/>
     <div id="find">
         <div id="findtop"><div id="findhead"/><button id="findclose" data-cmd="find"><img src="icon:close" class="win"/></button></div>
+        <div id="findtabs"><button id="findyt" data-cmd="side" data-arg="0"/><button id="findtw" data-cmd="side" data-arg="1"/></div>
         <div id="findbox"><input type="text" id="findfield" maxlength="100"/><button id="findgo" data-cmd="search"/></div>
+        <button id="findback" class="line" data-cmd="leave"><img src="icon:back" class="i16"/><span id="findbackwords"/></button>
         <div id="findnote" class="note"/>
         <button id="findcancel" class="line" data-cmd="cancelsearch"/>
         <div id="found"/>

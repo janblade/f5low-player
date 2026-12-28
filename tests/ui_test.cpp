@@ -375,9 +375,20 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     connected.onAir.done = true;
     for (const char* name : { "Kiln & Compass", "PaperMountains", "A channel with a very long name that has to be cut somewhere" })
         connected.onAir.rows.push_back({ name, "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", nullptr });
+    UiState twitchFound = connected;
+    twitchFound.twitch.done = true;
+    twitchFound.twitch.rows = { { "Kiln Simulator 2026", "Game: most watched videos this week", "", nullptr, "game 1", true },
+                                { "KilnAndCompass", "LIVE \xC2\xB7 A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "", nullptr, "l1" },
+                                { "KilnAndCompass", "Past videos", "", nullptr, "channel 1", true }, { "kiln_of_the_north", "Past videos", "", nullptr, "channel 2", true } };
+    UiState inside = twitchFound;
+    inside.opened = true, inside.insideHead = "Past videos of KilnAndCompass", inside.inside.done = true;
+    for (int k = 0; k < 20; ++k)
+        inside.inside.rows.push_back({ "Building a kiln from scratch, part " + std::to_string(20 - k), "3:08:33 \xC2\xB7 2026-12-" + std::to_string(28 - k), "", nullptr, "v" + std::to_string(k) });
+    UiState insideFailed = inside;
+    insideFailed.inside = {}, insideFailed.inside.done = true, insideFailed.inside.error = "Twitch did not answer. Check the internet connection.";
     UiState sign = connect;
     sign.signing = true;
-    sign.cardHead = "Connect Twitch", sign.cardText = "Shows which channels you follow are live, here in the player. It does not unlock subscriber-only videos.", sign.cardNo = "Cancel";
+    sign.cardHead = "Connect Twitch", sign.cardText = "Lets you search Twitch and shows which channels you follow are live, here in the player. It does not unlock subscriber-only videos.", sign.cardNo = "Cancel";
     sign.signCode = "ABCDWXYZ", sign.signMinutes = 28;
     UiState signOver = sign;
     signOver.signCode.clear();
@@ -391,7 +402,10 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
         { "find-home", Home(true), { 'Y' } },    { "find-failed", failedSearch, { 'Y' } },
         { "live", live, {} },
         { "upnext", counting, {} },              { "in-list", inList, {} },
-        { "acct", connect, { 'Y' } },            { "acct-in", connected, { 'Y' } },
+        { "acct", connect, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } }, { "acct-in", connected, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "find-tabs", connected, { 'Y', VK_UP } },
+        { "twitch", twitchFound, { 'Y', VK_UP, VK_RIGHT, VK_RETURN, -2, VK_DOWN } }, { "twitch-inside", inside, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "twitch-failed", insideFailed, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
         { "sign", sign, { 'Y' } },              { "sign-over", signOver, { 'Y' } },
         { "panel", Sample(), { 'G' } },          { "playing", playing, {} },
         { "limited", limited, { 'G' } },         { "tracks", Sample(), { 'S' } },
@@ -406,7 +420,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     {
         uint32_t w, h;
         float scale;
-    } sizes[] = { { 2560, 1440, 1 }, { 1920, 1080, 1 }, { 1280, 720, 1 }, { 1280, 720, 1.5f }, { 1920, 1080, 1.5f }, { 1440, 900, 1 } };
+    } sizes[] = { { 2560, 1440, 1 }, { 1920, 1080, 1 }, { 1280, 720, 1 }, { 1280, 720, 1.5f }, { 1920, 1080, 1.5f }, { 1440, 900, 1 }, { 960, 540, 1.5f } };
     fs::create_directories(folder);
     Screen screen(gpu);
     for (const auto& size : sizes)
@@ -429,6 +443,8 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
                     ui->MouseUp(0);
                     ui->MouseMove(2, size.h / 2);
                 }
+                else if (key == -2)
+                    ui->Text('k');
                 else
                     ui->Key(key, false, false);
                 ui->Update(state.state, 0);
@@ -1008,6 +1024,8 @@ void Inputs(Gpu& gpu)
         Expect(!in.ui->Find("acct", x, y), "no sign-in without the player's registration");
         in.state.accountOffered = true;
         in.Step();
+        Expect(!in.ui->Find("acct", x, y) && in.ui->Find("findfield", x, y), "YouTube's side is as it was");
+        Expect(in.Click("findtw").empty() && !in.ui->Find("findfield", x, y), "Twitch's side without a connection: no field, nobody is asked");
         One(in.Click("connect"), UiCommand::ConnectAccount, 0, "Connect");
         in.state.signing = true, in.state.cardHead = "Connect", in.state.cardText = "wait", in.state.cardNo = "Cancel";
         in.Step();
@@ -1023,7 +1041,7 @@ void Inputs(Gpu& gpu)
         in.state.onAir.done = true;
         in.state.onAir.rows = { { in.state.accountName, in.state.accountName, "LIVE", nullptr }, { "b", "b", "LIVE", nullptr } };
         in.Step();
-        Expect(in.ui->Find("signout", x, y) && !in.ui->Find("connect", x, y) && !in.ui->Find("evil", x, y), "connected");
+        Expect(in.ui->Find("signout", x, y) && in.ui->Find("findfield", x, y) && !in.ui->Find("connect", x, y) && !in.ui->Find("evil", x, y), "connected");
         One(in.Click("signout"), UiCommand::SignOut, 0, "Sign out");
         in.Click("findfield");
         in.Key(VK_DOWN);
@@ -1031,13 +1049,81 @@ void Inputs(Gpu& gpu)
         One(in.Key(VK_RETURN), UiCommand::PlayLive, 1, "a live channel by the keys");
         in.Click("findfield");
         in.ui->Text('c');
-        in.state.found.loading = true;
+        in.state.twitch.loading = true;
         in.Step();
         Expect(!in.ui->Find("acct", x, y), "a search takes its place");
-        in.state.found = {};
+        in.state.twitch = {};
         in.Key(VK_ESCAPE);
         in.Key(VK_ESCAPE);
         One(in.Key('Y'), UiCommand::LookLive, 0, "opening the search asks who is live");
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "findtw", "Up goes to the side that shows: " + in.ui->Focused());
+        in.Key(VK_LEFT);
+        Expect(in.ui->Focused() == "findyt" && in.Key(VK_RETURN).empty() && in.ui->Focused() == "findfield", "the other side, by the keys");
+        in.Key(VK_ESCAPE);
+        in.Key(VK_ESCAPE);
+        Expect(in.Key('Y').empty(), "YouTube's side does not ask Twitch");
+    }
+    {
+        // Twitch's search: rows that play, rows that open a list, and back
+        int x = 0, y = 0;
+        UiState s = Home(false);
+        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        Input in(gpu, s);
+        in.Key('Y'), in.ui->Text('y');
+        in.Key(VK_UP), in.Key(VK_RIGHT);
+        One(in.Key(VK_RETURN), UiCommand::LookLive, 0, "Twitch's side asks who is live");
+        Expect(in.ui->Focused() == "findfield", "and the field is ready: " + in.ui->Focused());
+        in.ui->Key('K', false, false), in.ui->Text('k');
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "k", "Enter searches Twitch");
+        in.state.twitch.loading = true;
+        in.Step();
+        One(in.Click("findcancel"), UiCommand::StopTwitch, 0, "Cancel");
+        in.state.twitch = {}, in.state.twitch.done = true;
+        const std::string hostile = "<button id=\"evil\">x</button>";
+        in.state.twitch.rows = { { hostile, hostile, "", nullptr, "game 1", true }, { "a", "LIVE", "", nullptr, "live-a" }, { "a", "Past videos", "", nullptr, "channel 1", true } };
+        in.Step();
+        Expect(!in.ui->Find("evil", x, y), "names are text");
+        in.Click("findfield");
+        in.Key(VK_DOWN), in.Key(VK_DOWN);
+        Expect(in.Key(VK_RIGHT).empty(), "Right on a row that plays does nothing");
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFound && c[0].text == "live-a", "a live row plays");
+        in.Key(VK_DOWN);
+        c = in.Key(VK_RIGHT);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "channel 1", "Right opens a list");
+        in.state.opened = true, in.state.inside.loading = true, in.state.insideHead = hostile, in.state.insideNone = "none";
+        in.Step();
+        Expect(in.ui->Focused() == "findback" && !in.ui->Find("findfield", x, y) && !in.ui->Find("findtw", x, y) && !in.ui->Find("found0", x, y), "inside, waiting: " + in.ui->Focused());
+        in.state.inside = {}, in.state.inside.done = true;
+        in.state.inside.rows = { { "v1", "1:00", "", nullptr, "link-1" }, { "v2", "1:00", "", nullptr, "link-2" } };
+        in.Step();
+        Expect(in.ui->Focused() == "found0" && !in.ui->Find("evil", x, y), "its first row: " + in.ui->Focused());
+        in.Key(VK_DOWN);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFound && c[0].text == "link-2", "a video plays");
+        One(in.Key(VK_LEFT), UiCommand::LeaveInside, 0, "Left goes back");
+        One(in.Key(VK_ESCAPE), UiCommand::LeaveInside, 0, "Escape too");
+        One(in.Click("findback"), UiCommand::LeaveInside, 0, "and the button");
+        in.Key(VK_TAB);
+        in.state.opened = false, in.state.inside = {};
+        in.Step();
+        Expect(in.ui->Focused() == "found2", "the row it came from has the focus: " + in.ui->Focused());
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "found1", "and the arrows go on: " + in.ui->Focused());
+        in.state.opened = true, in.state.inside.done = true, in.state.inside.error = "no";
+        in.Step();
+        One(in.Click("findcancel"), UiCommand::OpenInside, 0, "a failed list: once more");
+        in.state.inside = {}, in.state.inside.loading = true;
+        in.Click("findclose");
+        in.Click("findbtn");
+        Expect(in.ui->Find("findback", x, y) && in.ui->Focused() == "findback", "opened again while the list is on its way: " + in.ui->Focused());
+        in.state.accountName.clear(), in.state.opened = false, in.state.twitch = in.state.inside = {};
+        in.Step();
+        Expect(!in.ui->Find("found0", x, y) && in.ui->Find("connect", x, y), "signed out: nothing of it is left");
+        in.Key(VK_ESCAPE);
+        Expect(!in.ui->Find("find", x, y), "Escape closes the search");
     }
     {
         const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}} & \"q\" '{}'";

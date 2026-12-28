@@ -1,4 +1,4 @@
-// The sign-in at Twitch and the list of followed live channels (src/twitch, src/player/Account.cpp) against a stand-in. No internet.
+// The sign-in at Twitch, the list of followed live channels and the search (src/twitch, src/player/Account.cpp) against a stand-in. No internet.
 #include "check.h"
 #include "player/Account.h"
 
@@ -17,17 +17,23 @@ namespace
 const std::atomic<bool> go { false };
 std::mutex m;
 std::vector<Request> asked;
-std::string replies[5]; // device, token, validate, streams, revoke: "<status> <body>", "" = no connection
-const char* const Names[] = { "/oauth2/device", "/oauth2/token", "/oauth2/validate", "/helix/streams/followed", "/oauth2/revoke" };
+std::string replies[8]; // as Names: "<status> <body>", "" = no connection
+const char* const Names[] = { "/oauth2/device", "/oauth2/token", "/oauth2/validate", "/helix/streams/followed", "/oauth2/revoke", "/helix/search/categories", "/helix/search/channels", "/helix/videos" };
 std::function<void(const Request&)> onAsk, onAskFree; // under the lock, and before it: may block
-enum { Device, Token, Validate, Streams, Gone };
+enum { Device, Token, Validate, Streams, Gone, Games, Channels, Past };
 
 const std::string Good[] = {
     R"(200 {"device_code":"devSECRET","expires_in":1800,"interval":5,"user_code":"ABCDEFGH","verification_uri":"https://www.twitch.tv/activate?public=true&device-code=ABCDEFGH"})",
     R"(200 {"access_token":"acc1","expires_in":14400,"refresh_token":"ref1","scope":["user:read:follows"],"token_type":"bearer"})",
     R"(200 {"client_id":"us","login":"some_one","scopes":["user:read:follows"],"user_id":"12345","expires_in":14000})",
     R"(200 {"data":[{"user_login":"a_b","user_name":"A B","title":"playing\nchess","type":"live"},{"user_login":"x/../y","user_name":"evil","title":""},{"user_login":"cc","user_name":"","title":""},7]})",
-    "200 " };
+    "200 ",
+    R"(200 {"data":[{"id":"29595","name":"Dota 2"},{"id":"1","name":"Not DOTA"},{"id":"2x","name":"Dota evil"},{"id":"3","name":""},5]})",
+    R"(200 {"data":[{"id":"11","broadcaster_login":"dota_a","display_name":"Dota\nA","is_live":true,"title":"final <b>","thumbnail_url":"https://evil.example/"},
+        {"id":"12","broadcaster_login":"dotab","display_name":"","is_live":false,"title":"old"},{"id":"13","broadcaster_login":"x/../y","display_name":"evil","is_live":true},
+        {"id":"1&x","broadcaster_login":"dotac","is_live":true},{"id":"14","broadcaster_login":"dotad","display_name":"D","is_live":"true"},null]})",
+    R"(200 {"data":[{"id":"123","title":"one","user_name":"A","created_at":"2026-12-24T10:00:00Z","duration":"3h8m33s","url":"https://evil.example/"},
+        {"id":"124","title":"","user_name":"A","created_at":"<b>12-24T10","duration":"5x"},{"id":"../../x","title":"evil"},{"title":"none"}]})" };
 
 Answer Fake(const Request& r, const char* clientId, const std::atomic<bool>& cancel)
 {
@@ -38,7 +44,7 @@ Answer Fake(const Request& r, const char* clientId, const std::atomic<bool>& can
     std::lock_guard lock(m);
     asked.push_back(r);
     CHECK(std::string(clientId) == "us");
-    for (int k = 0; k < 5; ++k)
+    for (int k = 0; k < 8; ++k)
         if (r.url.find(Names[k]) != std::string::npos)
         {
             if (replies[k].empty())
@@ -58,7 +64,7 @@ void Reset()
     std::lock_guard lock(m);
     asked.clear();
     onAsk = nullptr;
-    for (int k = 0; k < 5; ++k)
+    for (int k = 0; k < 8; ++k)
         replies[k] = Good[k];
 }
 void Say(int which, const std::string& reply)
@@ -163,6 +169,56 @@ void Checking()
         Say(Streams, bad);
         CHECK(!Why([&] { service.Live(key, live, go); }).empty());
     }
+}
+
+void Searching()
+{
+    Reset();
+    const Key key { "acc1", "ref1", "some_one", "12345" };
+    std::vector<Entry> found;
+    CHECK(service.Search(key, "dOTa", found, go) && asked.size() == 2);
+    for (const Request& r : asked)
+        CHECK(r.key == "acc1" && r.form.empty() && r.url.starts_with("https://api.twitch.tv/helix/search/") && r.url.ends_with("&query=dOTa"));
+    CHECK(found.size() == 5);
+    CHECK(found[0].kind == Entry::Game && found[0].id == "29595" && found[0].name == "Dota 2" && found[0].link.empty()); // the one that begins with the words
+    CHECK(found[1].kind == Entry::Live && found[1].link == "https://www.twitch.tv/dota_a" && found[1].detail == "final <b>" && found[1].name.find('\n') == std::string::npos);
+    CHECK(found[2].kind == Entry::Channel && found[2].id == "11" && found[3].kind == Entry::Channel && found[3].name == "dotab" && found[4].id == "14");
+    CHECK(service.Search(key, "a&user_id=1 \xC3\xA9", found, go) && asked.back().url.ends_with("&query=a%26user%5Fid%3D1%20%C3%A9"));
+    std::string many = "200 {\"data\":[";
+    for (int k = 0; k < 40; ++k)
+        many += (k ? "," : "") + std::string("{\"id\":\"") + std::to_string(k) + "\",\"broadcaster_login\":\"c" + std::to_string(k) + "\",\"is_live\":true}";
+    Say(Channels, many + "]}");
+    CHECK(service.Search(key, "dota", found, go) && found.size() <= youtube::kListed && found.back().kind == Entry::Channel);
+    for (const int which : { Games, Channels })
+    {
+        Reset();
+        Say(which, "401 {}");
+        CHECK(!service.Search(key, "dota", found, go));
+        Say(which, "429 {}");
+        CHECK(Why([&] { service.Search(key, "dota", found, go); }) == "Twitch asks the player to wait. Try again in a minute.");
+        for (const char* bad : { "200 {}", "200 x", "400 {}", "503 {}", "" })
+        {
+            Say(which, bad);
+            CHECK(!Why([&] { service.Search(key, "dota", found, go); }).empty());
+        }
+    }
+
+    Reset();
+    CHECK(service.Videos(key, false, "11", found, go) && asked.back().url == "https://api.twitch.tv/helix/videos?first=20&sort=time&type=all&user_id=11");
+    CHECK(found.size() == 2 && found[0].link == "https://www.twitch.tv/videos/123" && found[0].duration == 3 * 3600 + 8 * 60 + 33 && found[0].date == "2026-12-24" && found[0].detail == "A");
+    CHECK(found[1].duration == 0 && found[1].date.empty() && !found[1].name.empty());
+    for (const auto& [text, seconds] : { std::pair("21s", 21.0), { "1h0m5s", 3605.0 }, { "2m", 120.0 }, { "5m2h", 0.0 }, { "12", 0.0 }, { "h", 0.0 }, { "99999h", 0.0 }, { "-1s", 0.0 }, { "", 0.0 } })
+    {
+        Say(Past, std::string(R"(200 {"data":[{"id":"1","title":"t","duration":")") + text + "\"}]}");
+        CHECK(service.Videos(key, false, "11", found, go) && found.size() == 1 && found[0].duration == seconds);
+    }
+    CHECK(service.Videos(key, true, "29595", found, go) && asked.back().url == "https://api.twitch.tv/helix/videos?first=20&sort=views&period=week&game_id=29595");
+    Say(Past, "404 {}");
+    CHECK(service.Videos(key, true, "29595", found, go) && found.empty());
+    Say(Past, "401 {}");
+    CHECK(!service.Videos(key, true, "29595", found, go));
+    const size_t before = asked.size();
+    CHECK(!Why([&] { service.Videos(key, true, "1&user_id=2", found, go); }).empty() && asked.size() == before);
 }
 
 void Files(const fs::path& file)
@@ -331,6 +387,117 @@ void Later(const fs::path& file)
     }
 }
 
+// The search beside the followed channels, one worker for both
+void Finding(const fs::path& file)
+{
+    Reset();
+    CHECK(Delete(file));
+    {
+        player::Account a(service, file);
+        a.Find("dota"), a.Open({ Entry::Channel, "11", "x" });
+        Sleep(50);
+        CHECK(Count("") == 0 && !a.Now().found.loading && !a.Now().opened); // not connected: nobody is asked
+    }
+    Save(file, Kept);
+    const auto Found = [](const View& v) { return v.found.done && !v.found.loading; };
+    const auto Inside = [](const View& v) { return v.videos.done && !v.videos.loading; };
+    {
+        player::Account a(service, file);
+        a.Look(), a.Find("dota"); // the search first, then the list that waited
+        CHECK(Until(a, Found) && a.Now().found.rows.size() == 5 && a.Now().found.problem.empty());
+        CHECK(Until(a, Listed) && a.Now().live.size() == 2 && a.Now().found.rows.size() == 5);
+        a.Open(a.Now().found.rows[1]); // a live one has no list
+        CHECK(!a.Now().opened);
+        a.Open(a.Now().found.rows[2]);
+        CHECK(a.Now().opened && a.Now().of.id == "11" && a.Now().videos.loading);
+        CHECK(Until(a, Inside) && a.Now().videos.rows.size() == 2);
+        const int before = Count("");
+        a.Back();
+        CHECK(!a.Now().opened && a.Now().videos.rows.empty() && a.Now().found.rows.size() == 5);
+        Sleep(50);
+        CHECK(Count("") == before);
+
+        Say(Past, "503 {}"); // said where it happened, and the rest stays
+        a.Open(a.Now().found.rows[0]);
+        CHECK(Until(a, Inside) && a.Now().videos.problem.starts_with("Twitch is busy") && a.Now().problem.empty() && a.Now().found.rows.size() == 5);
+        Say(Past, Good[Past]);
+        a.Open(a.Now().of);
+        CHECK(Until(a, Inside) && a.Now().videos.problem.empty() && a.Now().videos.rows.size() == 2);
+
+        Say(Channels, R"(200 {"data":[]})"), Say(Games, R"(200 {"data":[]})");
+        a.Find("nobody");
+        CHECK(!a.Now().opened && a.Now().found.rows.empty());
+        CHECK(Until(a, Found) && a.Now().found.rows.empty() && a.Now().found.problem.empty());
+    }
+    // the newest search wins; Stop and Back end what runs; the followed channels come after all of it
+    Reset();
+    std::atomic<bool> hold { true };
+    std::atomic<int> held { 0 };
+    onAskFree = [&](const Request& r) {
+        if (r.url.find("query=slow") != std::string::npos || r.url.find("user_id=11") != std::string::npos)
+            for (++held; hold;)
+                Sleep(1);
+    };
+    {
+        player::Account a(service, file);
+        a.Find("slow");
+        while (!held)
+            Sleep(1);
+        a.Look();
+        CHECK(a.Now().loading);
+        a.Find("dota");
+        hold = false;
+        CHECK(Until(a, Found) && a.Now().found.rows.size() == 5 && Until(a, Listed));
+        hold = true, held = 0;
+        a.Find("slow");
+        while (!held)
+            Sleep(1);
+        a.Stop();
+        CHECK(!a.Now().found.loading && !a.Now().found.done);
+        hold = false;
+        a.Find("dota");
+        CHECK(Until(a, Found));
+        hold = true, held = 0;
+        a.Open(a.Now().found.rows[2]);
+        while (!held)
+            Sleep(1);
+        a.Back();
+        hold = false;
+        Sleep(100);
+        CHECK(!a.Now().opened && !a.Now().videos.done && a.Now().found.rows.size() == 5);
+
+        // signed out meanwhile: nothing of it comes back
+        hold = true, held = 0;
+        a.Open(a.Now().found.rows[2]);
+        while (!held)
+            Sleep(1);
+        a.SignOut();
+        const View v = a.Now();
+        CHECK(v.name.empty() && !v.opened && v.found.rows.empty() && !v.videos.loading);
+        hold = false;
+        CHECK(Until(a, [](const View&) { return Revoked() == "acc3 "; }));
+        CHECK(a.Now().videos.rows.empty() && !a.Now().videos.done && !a.Now().found.done && !fs::exists(file));
+    }
+    onAskFree = nullptr;
+    // it ran out meanwhile: renewed once; refused: not connected, and why
+    Reset();
+    Save(file, Kept);
+    {
+        player::Account a(service, file);
+        a.Look();
+        CHECK(Until(a, Listed));
+        Say(Channels, "401 {}"), Say(Validate, "401 {}"), Say(Token, Renewed);
+        onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate], replies[Channels] = Good[Channels]; };
+        a.Find("dota");
+        CHECK(Until(a, Found) && a.Now().found.rows.size() == 5 && Load(file).access == "acc2" && Count("/token") == 1);
+        onAsk = nullptr;
+        Say(Past, "401 {}"), Say(Validate, "401 {}"), Say(Token, R"(400 {"message":"Invalid refresh token"})");
+        a.Open(a.Now().found.rows[2]);
+        CHECK(Until(a, [](const View& v) { return v.name.empty() && v.problem.starts_with("Twitch ended"); }));
+        CHECK(!a.Now().opened && a.Now().found.rows.empty() && !fs::exists(file));
+    }
+}
+
 // Sign out while the key is being renewed: neither the old nor the new one stays, whatever comes next
 void Races(const fs::path& file)
 {
@@ -448,10 +615,12 @@ int main(int argc, char** argv)
     Begin();
     Asking();
     Checking();
+    Searching();
     Files(folder / L"key");
     SignIn(folder / L"twitch.key");
     Later(folder / L"twitch.key");
     TooMuch(folder / L"twitch.key");
+    Finding(folder / L"twitch.key");
     Races(folder / L"twitch.key");
     std::error_code none;
     fs::remove(folder / L"twitch.key", none);

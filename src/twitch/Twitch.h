@@ -1,7 +1,8 @@
 #pragma once
-// Twitch's sign-in by device code, and the followed channels that are live. The user signs in on Twitch's own page in the
+// Twitch's sign-in by device code, the followed channels that are live, and the search for channels, games and their videos. The user signs in on Twitch's own page in the
 // computer's browser; no password comes near the player. What it holds is a key that can read the list of followed
-// channels and nothing else (scope user:read:follows), kept encrypted by Windows for this user (DPAPI).
+// channels and what everybody can see on Twitch, nothing else (scope user:read:follows), kept encrypted by Windows for this
+// user (DPAPI).
 #include "youtube/YouTube.h"
 
 namespace twitch
@@ -38,6 +39,17 @@ struct Key
 };
 enum class Said { Waiting, Slower, Yes, No };
 
+struct Entry // of a search, or of a list opened from one
+{
+    enum Kind { Live, Channel, Game, Video } kind = Video; // Channel and Game have a list of videos: Service::Videos
+    std::string id;    // Channel, Game: digits
+    std::string name;
+    std::string detail; // Live: the stream's title. Video: whose, and
+    std::string date;   // of which day, 2026-12-28; or empty
+    double duration = 0;
+    std::string link;   // Live, Video
+};
+
 // All throw a sentence for the user, or youtube::Cancelled. Nothing in it is a key.
 struct Service
 {
@@ -51,6 +63,11 @@ struct Service
     bool Validate(Key& key, const std::atomic<bool>& cancel) const;
     bool Renew(Key& key, const std::atomic<bool>& cancel) const; // works once for a key: keep the new one at once. False: refused
     bool Live(const Key& key, std::vector<youtube::Found>& live, const std::atomic<bool>& cancel) const; // the first 20. False: as Validate
+    // Games whose name begins with the words, then channels whose name does; one that is live comes twice, Live first. Twitch
+    // has no search in the titles of videos. At most kListed. False: as Validate
+    bool Search(const Key& key, const std::string& words, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
+    // A channel's newest videos, or a game's most watched ones of this week. At most kListed. False: as Validate
+    bool Videos(const Key& key, bool ofGame, const std::string& id, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
     void Revoke(const Key& key, const std::atomic<bool>& cancel) const;
 };
 

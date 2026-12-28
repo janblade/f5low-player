@@ -46,7 +46,7 @@ class OneAtATime
 
 struct Account::Shared
 {
-    enum Order { None, SignIn, List };
+    enum Order { None, SignIn, List, Search, Videos };
 
     twitch::Service service {};
     fs::path file;
@@ -54,6 +54,8 @@ struct Account::Shared
     std::condition_variable cv;
     std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
     Order order = None;
+    bool listNext = false; // the followed channels wait until the search is done
+    std::string words;
     View view;
     twitch::Key key;
     int generation = 0;               // counts what the user decided: what began before does not touch the key any more
@@ -68,7 +70,11 @@ struct Account::Shared
     {
         *cancel = true;
         cancel = std::make_shared<std::atomic<bool>>(false);
-        order = next;
+        if (next == Search || next == Videos)
+            listNext = view.loading;
+        else
+            listNext = false;
+        order = next == None && view.loading ? List : next;
         news = true;
         cv.notify_all();
     }
@@ -117,6 +123,8 @@ struct Account::Shared
                     Sign(*mine);
                 else if (now == List)
                     Following(*mine);
+                else if (now == Search || now == Videos)
+                    Looking(now == Videos, *mine);
                 else
                     service.Revoke(back, *mine);
             }
@@ -146,6 +154,17 @@ struct Account::Shared
             {
                 view.loading = false;
                 asked = Clock::Qpc() - (problem.empty() ? 0 : 50); // after a failure again in 10 s
+            }
+            else if (now == Search || now == Videos)
+            {
+                if (std::exchange(listNext, false) && !view.name.empty())
+                    order = List;
+                if (!view.name.empty())
+                {
+                    Results& r = now == Videos ? view.videos : view.found;
+                    r.loading = false, r.done = true;
+                    r.problem = std::exchange(problem, {});
+                }
             }
             else if (!problem.empty())
                 view.ended = true, view.code.clear();
@@ -322,10 +341,11 @@ struct Account::Shared
         return true;
     }
 
-    void Following(const std::atomic<bool>& mine)
+    // Asks with the key, which is looked at or renewed where it has to be. ask(key): false where Twitch does not take it.
+    // False: nobody is connected any more. began: what `generation` was
+    template <typename Work> bool Asked(const std::atomic<bool>& mine, int& began, Work ask)
     {
         twitch::Key own;
-        int began = 0;
         bool old = false;
         {
             std::lock_guard lock(m);
@@ -333,11 +353,39 @@ struct Account::Shared
             old = Clock::Qpc() - checked > 55 * 60 || unsaved;
         }
         if (own.access.empty() || (old && !Check(own, began, mine)))
-            return;
-        std::vector<youtube::Found> live;
-        if (!service.Live(own, live, mine)) // it ran out, or was taken back, since it was looked at
-            if (!Check(own, began, mine) || !service.Live(own, live, mine))
+            return false;
+        if (!ask(own)) // it ran out, or was taken back, since it was looked at
+            if (!Check(own, began, mine) || !ask(own))
                 throw std::runtime_error("Twitch did not hand out the list.");
+        return true;
+    }
+
+    void Looking(bool videos, const std::atomic<bool>& mine)
+    {
+        std::string what;
+        twitch::Entry of;
+        {
+            std::lock_guard lock(m);
+            what = words, of = view.of;
+        }
+        std::vector<twitch::Entry> rows;
+        int began = 0;
+        if (!Asked(mine, began, [&](const twitch::Key& own) {
+                return videos ? service.Videos(own, of.kind == twitch::Entry::Game, of.id, rows, mine) : service.Search(own, what, rows, mine);
+            }))
+            return;
+        std::lock_guard lock(m);
+        if (mine || began != generation)
+            throw Cancelled();
+        (videos ? view.videos : view.found).rows = std::move(rows);
+    }
+
+    void Following(const std::atomic<bool>& mine)
+    {
+        std::vector<youtube::Found> live;
+        int began = 0;
+        if (!Asked(mine, began, [&](const twitch::Key& own) { return service.Live(own, live, mine); }))
+            return;
         std::lock_guard lock(m);
         if (mine || began != generation)
             throw Cancelled();
@@ -428,7 +476,51 @@ void Account::Look()
         return;
     _s->view.loading = true;
     _s->view.problem.clear();
-    _s->Give(Shared::List);
+    _s->news = true;
+    if (_s->view.found.loading || _s->view.videos.loading)
+        _s->listNext = true;
+    else
+        _s->Give(Shared::List);
+}
+
+void Account::Find(const std::string& words)
+{
+    std::lock_guard lock(_s->m);
+    if (_s->key.access.empty() || words.empty())
+        return;
+    _s->words = words;
+    _s->view.found = { .loading = true };
+    _s->view.opened = false, _s->view.of = {}, _s->view.videos = {};
+    _s->Give(Shared::Search);
+}
+
+void Account::Stop()
+{
+    std::lock_guard lock(_s->m);
+    const bool runs = _s->view.found.loading;
+    _s->view.found = {};
+    if (runs)
+        _s->Give(Shared::None);
+    _s->news = true;
+}
+
+void Account::Open(const twitch::Entry& of)
+{
+    std::lock_guard lock(_s->m);
+    if (_s->key.access.empty() || (of.kind != twitch::Entry::Channel && of.kind != twitch::Entry::Game))
+        return;
+    _s->view.opened = true, _s->view.of = of, _s->view.videos = { .loading = true };
+    _s->Give(Shared::Videos);
+}
+
+void Account::Back()
+{
+    std::lock_guard lock(_s->m);
+    const bool runs = _s->view.videos.loading;
+    _s->view.opened = false, _s->view.of = {}, _s->view.videos = {};
+    if (runs)
+        _s->Give(Shared::None);
+    _s->news = true;
 }
 
 Account::View Account::Now() const

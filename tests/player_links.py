@@ -7,7 +7,7 @@ import os, re, shutil, sys, time
 from player_run import Player, check, drop, png, user, ctypes, KEYDOWN, DPI, SHOT
 
 CHAR, TEST_KEY = 0x102, 0x8066
-TAB, ENTER, ESC, SPACE, BACK, LEFT, RIGHT, DOWN = 9, 13, 27, 32, 8, 37, 39, 40
+TAB, ENTER, ESC, SPACE, BACK, LEFT, UP, RIGHT, DOWN = 9, 13, 27, 32, 8, 37, 38, 39, 40
 PAGE_UP, PAGE_DOWN = 33, 34
 WATCH = "https://www.youtube.com/watch?v="
 
@@ -563,45 +563,66 @@ def playlist(work):
 
 
 def twitch(work):
-    """the sign-in, the followed channels that are live, and the sign-out"""
+    """the sign-in, the followed channels that are live, the search, and the sign-out"""
     p = Run(work, "twitch", installed=True)
     p.wait(1.5)
     p.keys(ord("Y"), then=0.5)
     check(not lines(p, "twitch.txt"), "nobody asks Twitch before the user connects")
-    p.keys(ESC, then=0.3)  # out of the field; Tab: minimise, maximise, close, close the search, field, search, connect
-    p.keys(*[TAB] * 7, ENTER, then=1.5)
+    p.keys(UP, RIGHT, ENTER, then=0.3)  # Twitch's side; without a connection its first button is Connect
+    check(not lines(p, "twitch.txt"), "nor before Connect")
+    p.keys(ENTER, then=1.5)
     check(lines(p, "twitch.txt") == ["device"] and not lines(p, "browser.txt"), "a code, and no page opens by itself: %s" % lines(p, "twitch.txt"))
     p.keys(TAB, ENTER, TAB, ENTER, then=0.5)
     check(lines(p, "browser.txt") == ["https://www.twitch.tv/activate?public=true&device-code=ABCDEFGH"] and lines(p, "copied.txt") == ["ABCDEFGH"], "Twitch's page in the browser, the code copied")
     p.until("^twitch: 2 live$", timeout=15)
     check(lines(p, "twitch.txt") == ["device", "token", "validate", "followed"], "connected, one list: %s" % lines(p, "twitch.txt"))
-    p.keys(ord("Y"), then=0.3)  # closes it
+    p.keys(ESC, then=0.3)  # closes it
+    p.keys(ord("Y"), then=0.3)  # Twitch's side is still chosen
+    p.type("hidden")
+    p.keys(ENTER)
+    p.until("^twitch: 4 found$")
+    check(lines(p, "twitch.txt")[4:] == ["categories", "channels"], "one search: %s" % lines(p, "twitch.txt")[4:])
+    p.keys(DOWN, DOWN, DOWN, DOWN, RIGHT)  # game, live, its past videos, the second channel's
+    p.until("^twitch: 2 found$")
+    p.keys(LEFT, then=0.3)
+    p.keys(ENTER)
+    p.until("^twitch: 2 found$", times=2)
+    check(lines(p, "twitch.txt")[6:] == ["videos", "videos"], "opened, back to the same row, opened again: %s" % lines(p, "twitch.txt")[6:])
+    p.keys(DOWN, ENTER)
+    p.until(r"^open at .*twitch\.tv/videos/9002 ")
+    p.wait(0.5)
+    p.keys(ord("Y"), then=0.3)
+    p.keys(ESC, ESC, then=0.3)  # out of the list, then out of the search
     p.keys(ord("Y"), then=0.3)
     p.keys(DOWN, DOWN, ENTER)
+    p.until(r"^open at .*twitch\.tv/hidden_one ")
+    p.wait(0.5)
+    p.keys(ord("Y"), then=0.3)
+    p.keys(BACK, BACK, BACK, BACK, BACK, BACK, DOWN, DOWN, ENTER)  # no words: the followed channels
     p.until(r"^open at .*twitch\.tv/liverow2 ")
     p.wait(0.5)
     check(p.title() == "Fake film liverow2", "a live channel plays: " + p.title())
     p.close()
     log = open(p.log, encoding="utf-8").read() + open(os.path.join(p.data, "log.txt"), encoding="utf-8").read()
-    check("hidden_name" not in log and "ABCDEFGH" not in log and "Live Row" not in log, "neither name, code nor list is in the log")
+    check("hidden_name" not in log and "ABCDEFGH" not in log and "Live Row" not in log and "HIDDENTITLE" not in log and "Hidden" not in log, "neither name, code, list, words nor what was found is in the log")
 
     p = Run(work, "twitch_again", clear=False, data="twitch")
     p.wait(1.5)
-    check(len(lines(p, "twitch.txt")) == 4, "the next start asks nothing")
-    p.keys(ord("Y"))
+    check(len(lines(p, "twitch.txt")) == 8, "the next start asks nothing")
+    p.keys(ord("Y"), then=0.5)
+    check(len(lines(p, "twitch.txt")) == 8, "nor does the search's YouTube side")
+    p.keys(UP, RIGHT, ENTER)
     p.until("^twitch: 2 live$")
-    p.keys(ESC, then=0.3)
-    p.keys(*[TAB] * 7, ENTER)  # Sign out, where Connect was
+    p.keys(TAB, TAB, ENTER)  # search, Sign out
     p.until("^twitch: not connected$")
     p.wait(1)
-    check(lines(p, "twitch.txt")[4:] == ["validate", "followed", "revoke"] and not os.path.exists(os.path.join(p.data, "twitch.key")), "Sign out deletes the key and tells Twitch: %s" % lines(p, "twitch.txt")[4:])
+    check(lines(p, "twitch.txt")[8:] == ["validate", "followed", "revoke"] and not os.path.exists(os.path.join(p.data, "twitch.key")), "Sign out deletes the key and tells Twitch: %s" % lines(p, "twitch.txt")[8:])
     p.close()
 
     p = Run(work, "twitch_no", marks=["twitch-no"])
     p.wait(1.5)
     p.keys(ord("Y"), then=0.3)
-    p.keys(ESC, then=0.3)
-    p.keys(*[TAB] * 7, ENTER)
+    p.keys(UP, RIGHT, ENTER, ENTER)
     p.until("^twitch: Twitch says no", timeout=15)
     p.keys(ESC, then=0.5)
     p.keys(ord("Y"), then=0.3)

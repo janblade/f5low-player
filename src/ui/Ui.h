@@ -20,6 +20,7 @@ struct UiRow // a video in a list
     std::string title, detail, length;
     std::shared_ptr<const Image> picture; // R8G8B8A8, or none (yet)
     std::string link;                     // comes back with the command: the list may be another one by then
+    bool opens = false;                   // a list, instead of playing
 };
 
 struct UiList
@@ -78,10 +79,14 @@ struct UiState // all texts UTF-8
     std::string upTitle;
     UiList more, found;     // the end card's, and the search's
     int started = 0;        // counts the videos opened: the search closes when one starts
-    // The connection to Twitch, in the search while no words are in it
+    // The connection to Twitch, on the search's Twitch side
     bool accountOffered = false;
     std::string accountName; // connected as; empty: not
     UiList onAir;             // followed channels that are live. Its error shows without a name too
+    UiList twitch;            // what its search found
+    bool opened = false;      // one of these rows, and
+    UiList inside;            // the videos in it
+    std::string insideHead, insideNone; // what they are, and what to say if there are none
     bool signing = false;    // the message is the sign-in's
     std::string signCode;    // empty: not here yet, or over
     int signMinutes = 0;     // it is good for
@@ -141,7 +146,11 @@ struct UiCommand
         SignOut,
         OpenSignIn, // Twitch's page, in the browser
         CopyCode,
-        LookLive,  // the search opened while connected
+        LookLive,  // the search's Twitch side shows while connected
+        SearchTwitch, // text: the words
+        StopTwitch,   // that search
+        OpenInside,   // text: the row's link; empty: the list failed, once more
+        LeaveInside,
         PlayLive,  // text: the row's link
         NextVideo,
         PreviousVideo,

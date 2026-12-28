@@ -686,10 +686,12 @@ struct Ui::Impl : Rml::EventListener
             else if (!atEnd && within)
                 Unfocus();
         }
+        if (find && s.upNext > 0) // nothing starts while the user searches
+            Emit(UiCommand::CancelNext);
         if (const bool on = s.upNext > 0; std::exchange(counting, on) != on && atEnd && !Card() && !find)
         {
             context->Update();
-            if (const Rml::Element* e = context->GetFocusElement(); on || !e || e == document || !e->IsVisible(true))
+            if (const Rml::Element* e = context->GetFocusElement(); (on && !(keyboard && Within(e, "endright"))) || !e || e == document || !e->IsVisible(true))
                 El(on ? "playnow" : "again")->Focus(keyboard);
         }
         if (leaves && !beforeCard.empty())
@@ -1203,8 +1205,11 @@ struct Ui::Impl : Rml::EventListener
         case 'G': Press("panel", 0); break;
         case 'S': Press("tracks", 0); break;
         case 'N': Neural(); break;
-        case VK_NEXT: Press("next", 0); break;
-        case VK_PRIOR: Press("previous", 0); break;
+        case VK_NEXT:
+        case VK_PRIOR:
+            if (!find)
+                Press(key == VK_NEXT ? "next" : "previous", 0);
+            break;
         case VK_OEM_4: SpeedStep(-1); break;
         case VK_OEM_6: SpeedStep(1); break;
         case VK_BACK: Press("home", 0); break;
@@ -1388,9 +1393,8 @@ bool Ui::Typing() const { return _impl->Typing(); }
 
 void Ui::Text(uint32_t codepoint)
 {
-    if (_impl->eaten && (codepoint == 'y' || codepoint == 'Y')) // more than one while it is held down
+    if (_impl->eaten) // until the next key: more than one while it is held down, and another letter on other keyboards
         return;
-    _impl->eaten = false;
     if (codepoint < 32 || (codepoint >= 127 && codepoint < 160) || (codepoint >= 0xD800 && codepoint < 0xE000) || !_impl->Typing())
         return;
     _impl->activity = true;

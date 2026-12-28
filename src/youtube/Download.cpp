@@ -41,8 +41,8 @@ struct Request
         SetEvent(r->done);
     }
 
-    // The answer to the call just made (`started`: what it returned)
     ULONGLONG end = MAXULONGLONG; // for all of it together
+    // The answer to the call just made (`started`: what it returned)
     void Wait(BOOL started, const std::atomic<bool>& cancel)
     {
         if (!started)

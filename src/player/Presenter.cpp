@@ -438,7 +438,9 @@ void Presenter::UpNext()
 {
     if (!AtEnd())
         _nextOff = false;
-    if (!AtEnd() || _nextOff || _step != LinkStep::None || !Neighbour(1))
+    if (_nextAt > 0 && _twitch.signing) // its card is what the user looks at
+        _nextOff = true;
+    if (!AtEnd() || _nextOff || _twitch.signing || _step != LinkStep::None || !Neighbour(1))
     {
         _nextAt = 0;
         return;
@@ -1259,7 +1261,7 @@ void Presenter::Commands()
         case UiCommand::SetSharpen: _settings.sharpen = k; break;
         case UiCommand::SetSharpenStrength: _settings.sharpenStrength = float(c.number); break;
         case UiCommand::SetFullscreen: PostMessageW(_window, WM_PLAYER_FULLSCREEN, c.number != 0, 0); break;
-        case UiCommand::OpenFileDialog: PostMessageW(_window, WM_PLAYER_OPEN_DIALOG, 0, 0); break;
+        case UiCommand::OpenFileDialog: _nextOff = true, PostMessageW(_window, WM_PLAYER_OPEN_DIALOG, 0, 0); break;
         case UiCommand::OpenRecent:
         {
             const std::string file = c.text;

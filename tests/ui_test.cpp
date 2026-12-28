@@ -987,6 +987,16 @@ void Inputs(Gpu& gpu)
         in.state.upNext = 0;
         in.Step();
         Expect(!in.ui->Find("upnext", x, y), "then it is gone");
+        in.Key('Y');
+        in.state.upNext = 5;
+        in.Step();
+        in.state.upNext = 0;
+        One(in.Take(), UiCommand::CancelNext, 0, "a search that was open already stops it too");
+        Expect(in.Key(VK_NEXT).empty(), "Page Down in the search opens nothing");
+        in.state.upNext = 0;
+        in.Step();
+        in.Key(VK_ESCAPE);
+        in.Key(VK_ESCAPE);
         One(in.Key(VK_ESCAPE), UiCommand::GoHome, 0, "and Escape goes home");
     }
     {

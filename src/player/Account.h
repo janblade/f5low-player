@@ -25,7 +25,7 @@ class Account
     };
 
     Account(twitch::Service service, std::filesystem::path file);
-    ~Account(); // cancels; at most 1 s, after that the thread is left behind
+    ~Account(); // cancels; at most 1 s, or 9 s while a key is renewed; after that the thread is left behind
     Account(const Account&) = delete;
     Account& operator=(const Account&) = delete;
 

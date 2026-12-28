@@ -243,6 +243,12 @@ struct Account::Shared
         news = true;
     }
 
+    bool Kept() const // no file: signed out, maybe in another player
+    {
+        std::error_code ec;
+        return fs::exists(file, ec) || ec;
+    }
+
     // Renews the key where Twitch does not take it any more. False: nobody is connected any more.
     bool Check(twitch::Key& own, int began, const std::atomic<bool>& mine)
     {
@@ -252,11 +258,13 @@ struct Account::Shared
             std::lock_guard lock(m);
             if (began != generation)
                 throw Cancelled();
-            if (kept.access.empty() && !unsaved)
+            if (!Kept())
             {
                 Forget();
                 return false;
             }
+            if (kept.access.empty() && !unsaved)
+                throw std::runtime_error("The connection to Twitch could not be read from this PC just now.");
             if (!unsaved)
                 key = own = kept;
         }
@@ -285,7 +293,7 @@ struct Account::Shared
             std::unique_lock lock(m);
             renewing = false;
             cv.notify_all();
-            if (began != generation || (good && !unsaved && twitch::Load(file).access.empty())) // signed out here, or in another player
+            if (began != generation || (good && !Kept())) // signed out here, or in another player
             {
                 if (good)
                     giveBack.push_back(fresh);
@@ -363,7 +371,7 @@ Account::~Account()
         _s->cv.notify_all();
         _s->cv.wait_for(lock, std::chrono::seconds(8), [this] { return !_s->renewing; });
         done = _s->cv.wait_for(lock, std::chrono::seconds(1), [this] { return _s->done; });
-        if (_s->unsaved)
+        if (_s->unsaved && _s->Kept()) // not after a sign-out in another player
             try
             {
                 _s->Keep();

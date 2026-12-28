@@ -200,6 +200,7 @@ struct Window
         }
         if (WaitForSingleObject(thread, 0) != WAIT_OBJECT_0)
             ExitProcess(3); // the thread hangs in a driver: nothing of ours is left to save
+        ShowWindow(hwnd, SW_HIDE); // a key that is just being renewed is waited for
         presenter.reset();
     }
 

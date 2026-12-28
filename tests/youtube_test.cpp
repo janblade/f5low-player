@@ -505,12 +505,15 @@ void Lists()
         CHECK(list(std::string(R"({"id":"dQw4w9WgXcQ","title":"t","duration":)") + length + "}").at(0).duration == 0);
     std::string many;
     for (int k = 0; k < 300; ++k)
-        many += (k ? "," : "") + std::string(R"({"id":"dQw4w9WgXcQ","title":")") + std::string(5000, 'x') + "\"}";
+        many += std::string(k ? "," : "") + R"({"id":"aaaaaaaa)" + std::to_string(100 + k) + R"(","title":")" + std::string(5000, 'x') + "\"}";
     CHECK(list(many).size() == size_t(kListed) && list(many)[0].title.size() == 200);
     CHECK(list("").empty());
     for (const std::string bad : { std::string(), std::string("{}"), std::string("[]"), std::string("{\"entries\":7}"), std::string("{\"entries\":[{]}"),
                                    "{\"entries\":" + std::string(5000, '[') + std::string(5000, ']') + "}", std::string((4u << 20) + 1, ' ') })
         CHECK(Has(Thrown([&] { ParseList(bad); }), "could not be read"));
+    const std::vector<Found> once = list(R"({"id":"aaaaaaaaaa1","title":"[Private video]"},{"id":"aaaaaaaaaa2","title":"A"},{"id":"aaaaaaaaaa3","title":"[Deleted video]"},)"
+                                         R"({"id":"aaaaaaaaaa2","title":"A"},{"id":"aaaaaaaaaa4","title":"B"})");
+    CHECK(once.size() == 2 && once[0].title == "A" && once[1].title == "B");
     const std::atomic<bool> cancel { false };
     CHECK(Has(Thrown([&] { List("nowhere", "--exec", "", cancel); }), "nothing to look for") && Has(Thrown([&] { List("nowhere", "", " \n", cancel); }), "nothing to look for"));
     CHECK(Has(Thrown([&] { List("nowhere", "", "cats", cancel); }), "not installed"));

@@ -404,6 +404,22 @@ void Races(const fs::path& file)
         b.Look();
         CHECK(Until(b, [](const View& v) { return v.name.empty(); }) && !fs::exists(file));
     }
+    // one renews but cannot save, the other signs out: closing the first does not bring the key back
+    Reset();
+    Save(file, Kept);
+    {
+        player::Account a(service, file), b(service, file);
+        Say(Validate, "401 {}");
+        Say(Token, Renewed);
+        onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate]; };
+        SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_READONLY);
+        b.Look();
+        CHECK(Until(b, [](const View& v) { return !v.loading; }) && Load(file).access == "acc3");
+        SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_NORMAL);
+        a.SignOut();
+        CHECK(!fs::exists(file));
+    }
+    CHECK(!fs::exists(file));
 }
 } // namespace
 

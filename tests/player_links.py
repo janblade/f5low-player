@@ -60,6 +60,7 @@ class Run(Player):
 
     def type(self, words):
         for c in words:
+            user.PostMessageW(self.window, TEST_KEY, 0xE7, 0)  # VK_PACKET: a key comes before every character
             user.PostMessageW(self.window, CHAR, ord(c), 0)
         self.wait(0.3)
 

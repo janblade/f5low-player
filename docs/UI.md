@@ -33,8 +33,8 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Minimise, maximise, close | The window | (Windows' own) |
 | Timeline | Click or drag to seek; buffered part lighter; the time under the pointer as a tip | with focus: Left / Right |
 | Play / pause | | Space, K |
-| -10 / +30 | Seek 10 s back / 30 s forward | Left / Right |
-| Previous / next | In a playlist | Page Up / Page Down, the keyboard's media keys |
+| -10 / +30 | Seek 10 s back / 30 s forward | Left / Right (on the end card they move) |
+| Previous / next | In a playlist | Page Up / Page Down (not in the search), the keyboard's media keys |
 | "N fps" | Opens the Smoothness panel: generator, multiplier, Neural Rendering + strength | G |
 | Neural Rendering switch | On / off (off by default) | N |
 | Subtitles and sound | Menu with both track lists | S |

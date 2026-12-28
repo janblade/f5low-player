@@ -66,7 +66,9 @@ std::vector<Found> ParseList(const std::string& json, size_t most)
             f.duration = f.live ? 0 : Number(e, L"duration");
             if (!(f.duration > 0 && f.duration < 1e7))
                 f.duration = 0;
-            if (!f.title.empty()) // a private or removed one has none
+            // yt-dlp's own words for what cannot be played; and each video once: its link is its place in a playlist
+            const bool gone = f.title.empty() || f.title == "[Private video]" || f.title == "[Deleted video]";
+            if (!gone && std::none_of(found.begin(), found.end(), [&](const Found& other) { return other.link == f.link; }))
                 found.push_back(std::move(f));
         }
     }

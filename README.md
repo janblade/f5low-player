@@ -18,7 +18,8 @@ makes the pictures in between**, on your graphics card, while you watch.
 - **Plays links.** YouTube and Twitch, live too, and many other sites; also plain links to a video file or a stream
   (`.mp4`, `.m3u8`). Paste the link.
 - **Searches YouTube and Twitch.** Press <kbd>Y</kbd> and stay in the player. Twitch asks you to connect first, on its own
-  page in your browser. It finds channels and games, their live streams and past videos, not words in a video's title.
+  page in your browser. It finds channels and games by name: a live channel plays, a channel opens its past videos, a
+  game its most watched ones of the week. It cannot search for words in a video's title.
 - **Picks up where you left off.** Recent videos wait on the home screen with their place kept.
 - **Steps back when it is too much.** If your card cannot keep up, the player lowers the multiplier or tries another
   generator, and says so.

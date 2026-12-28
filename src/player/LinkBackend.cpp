@@ -59,10 +59,10 @@ void Browser(const std::string& address)
 }
 } // namespace
 
-LinkBackend Backend()
+LinkBackend Backend(const std::filesystem::path& data)
 {
     const AddOnCalls addOn { youtube::State, youtube::Resolve, List };
     return { youtube::State, youtube::Install, youtube::Remove, FetchPicture, Browser, CopyCount, Clipboard, Copy,
-             { LocalSource(addOn), YouTubeSource(addOn), TwitchSource(addOn, { twitch::Http, twitch::ClientId }) } };
+             { LocalSource(addOn), YouTubeSource(addOn), TwitchSource(addOn, { twitch::Http, twitch::ClientId }), CrunchyrollSource(data, crunchyroll::Http) } };
 }
 } // namespace player

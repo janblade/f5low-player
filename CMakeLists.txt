@@ -268,6 +268,13 @@ add_executable(twitch_test tests/twitch_test.cpp src/player/Account.cpp)
 target_link_libraries(twitch_test PRIVATE sources)
 target_compile_options(twitch_test PRIVATE /W4)
 add_test(NAME twitch COMMAND twitch_test)
+
+# The sign-in at Crunchyroll and what is browsed there (src/crunchyroll); no internet in its test
+target_sources(youtube PRIVATE src/crunchyroll/Crunchyroll.cpp)
+add_executable(crunchyroll_test tests/crunchyroll_test.cpp src/player/Account.cpp)
+target_link_libraries(crunchyroll_test PRIVATE sources)
+target_compile_options(crunchyroll_test PRIVATE /W4)
+add_test(NAME crunchyroll COMMAND crunchyroll_test)
 add_executable(youtube_test tests/youtube_test.cpp)
 target_link_libraries(youtube_test PRIVATE youtube)
 target_compile_options(youtube_test PRIVATE /W4)

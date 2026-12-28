@@ -4,6 +4,8 @@
 //   lists.txt, browser.txt   written: the lists asked for, the addresses opened in the browser      picture.jpg  the rows' picture
 //   pictures.txt   written: the pictures asked for (a video's link, or the address a source named)
 //   twitch-no      the sign-in is refused on Twitch's page               twitch.txt     written: what Twitch was asked
+//   crunchyroll.client   Crunchyroll can be used       crunchyroll-no   its sign-in is refused       crunchyroll.txt   written: what it was asked
+//   crunchyroll-old      its first key ran out         crunchyroll-ended   and no new one is given out
 //   clipboard.txt  what Ctrl+V pastes                                    calls.txt      written: one line a resolve
 // The video's id says the rest: short.. is 3 s long, shortnolist.. has a channel without a list; slow.. takes a minute; fail.. fails the first time; once.. loses its streams once;
 // twice.. every time; gone.. is refused at every open; live.. is a live stream, liveend.. one that ends after 4 s; host.. has a title made of markup.
@@ -139,7 +141,7 @@ std::vector<youtube::Found> List(const fs::path& folder, const std::string& key,
     return found;
 }
 
-std::string Picture(const std::string& link, const std::atomic<bool>&)
+std::string Picture(const std::vector<player::Source>&, const std::string& link, const std::atomic<bool>&)
 {
     std::ofstream(data / L"pictures.txt", std::ios::app) << link << '\n';
     std::ifstream in(data / L"picture.jpg", std::ios::binary);
@@ -185,10 +187,48 @@ twitch::Answer Twitch(const twitch::Request& r, const char*, const std::atomic<b
         return { 200, R"({"data":[{"id":"9001","title":"HIDDENTITLE one","user_name":"Hidden Two","created_at":"2026-12-20T10:00:00Z","duration":"1h2m3s","thumbnail_url":"https://static-cdn.jtvnw.net/cf_vods/v1-%{width}x%{height}.jpg"},{"id":"9002","title":"HIDDENTITLE two","user_name":"Hidden Two","created_at":"2026-12-19T10:00:00Z","duration":"3m1s"}]})" };
     return { 200, R"({"data":[{"user_login":"liverow1","user_name":"Live Row One","title":"building a boat","thumbnail_url":"https://static-cdn.jtvnw.net/previews-ttv/live1-{width}x{height}.jpg"},{"user_login":"liverow2","user_name":"<b>Two</b>","title":"{{x}}","thumbnail_url":"https://evil.example/live2-{width}x{height}.jpg"}]})" };
 }
+
+// The same for Crunchyroll: "GEP.." are episodes, "GSH.." shows. It names an e-mail address and a word of a title that must be nowhere
+crunchyroll::Answer Crunchyroll(const crunchyroll::Request& r, const crunchyroll::Registration&, const std::atomic<bool>& cancel)
+{
+    const std::string url = r.url.substr(0, r.url.find('?')), what = url.substr(url.rfind('/') + 1);
+    std::ofstream(data / L"crunchyroll.txt", std::ios::app) << what << '\n';
+    Wait(0.5, cancel);
+    const auto episode = [](const std::string& id, const std::string& title, int number, const std::string& show) {
+        return R"({"id":")" + id + R"(","title":")" + title + R"(","images":{"thumbnail":[[{"width":320,"height":180,"source":"https://static.crunchyroll.com/)" + id +
+               R"(.jpg"}]]},"episode_metadata":{"series_id":")" + show + R"(","season_id":"GSEASON1","series_title":"HIDDENTITLE )" + show + R"(","season_title":"Season one","episode_number":)" +
+               std::to_string(number) + R"(,"season_number":1,"duration_ms":1440000}})";
+    };
+    const std::string poster = R"("images":{"poster_tall":[[{"width":240,"height":360,"source":"https://static.crunchyroll.com/poster.jpg"}]]})";
+    if (what == "code")
+        return { 200, R"({"device_code":"devSECRET","expires_in":300,"interval":500,"user_code":"CRUNCH","verification_uri":"https://evil.example/activate"})" };
+    if (url.ends_with("/device/token"))
+        return fs::exists(data / L"crunchyroll-no") ? crunchyroll::Answer { 400, R"({"code":"access_denied"})" }
+                                                    : crunchyroll::Answer { 200, R"({"access_token":"acc.SECRET","refresh_token":"ref.SECRET","expires_in":300})" };
+    if (what == "token")
+        return fs::exists(data / L"crunchyroll-ended") ? crunchyroll::Answer { 400, R"({"error":"invalid_grant"})" }
+                                                       : crunchyroll::Answer { 200, R"({"access_token":"acc2.SECRET","refresh_token":"ref2.SECRET","expires_in":300})" };
+    if (what == "me")
+        return fs::exists(data / L"crunchyroll-old") && r.key == "acc.SECRET" ? crunchyroll::Answer { 401, "{}" }
+                                                                              : crunchyroll::Answer { 200, R"({"account_id":"acct-hidden","email":"hidden_mail@example.org"})" };
+    if (what == "profile")
+        return { 200, R"({"profile_name":"hidden_name","email":"hidden_mail@example.org"})" };
+    if (what == "history")
+        return { 200, "{\"data\":[{\"playhead\":900,\"panel\":" + episode("GEP4", "x", 4, "GSHOW1") + "},{\"playhead\":1440,\"fully_watched\":true,\"panel\":" + episode("GEP9", "x", 9, "GSHOW2") + "}]}" };
+    if (what == "watchlist")
+        return { 200, "{\"data\":[{\"panel\":" + episode("GEP1", "x", 1, "GSHOW3") + "}]}" };
+    if (what == "home_feed")
+        return { 200, "{\"data\":[{\"title\":\"New this week\",\"items\":[" + episode("GEP4", "x", 4, "GSHOW1") + "," + episode("GEP9", "x", 9, "GSHOW2") + "]}]}" };
+    if (what == "search")
+        return { 200, "{\"data\":[{\"type\":\"series\",\"items\":[{\"id\":\"GSHOW1\",\"type\":\"series\",\"title\":\"HIDDENTITLE\"," + poster + "}]}]}" };
+    if (what == "episodes")
+        return { 200, "{\"data\":[" + episode("GEP1", "HIDDENTITLE one", 1, "GSHOW1") + "," + episode("GEP2", "HIDDENTITLE two", 2, "GSHOW1") + "]}" };
+    return { 200, "{\"data\":[{\"id\":\"GSHOW1\",\"title\":\"HIDDENTITLE\",\"description\":\"A made-up show.\"," + poster + "}]}" };
+}
 } // namespace
 
-player::LinkBackend player::Backend()
+player::LinkBackend player::Backend(const fs::path& folder)
 {
     const AddOnCalls addOn { State, Resolve, List };
-    return { State, Install, Remove, Picture, Browser, Copies, Clipboard, Copy, { LocalSource(addOn), YouTubeSource(addOn), TwitchSource(addOn, { Twitch, "fake" }), made_up::Source() } };
+    return { State, Install, Remove, Picture, Browser, Copies, Clipboard, Copy, { LocalSource(addOn), YouTubeSource(addOn), TwitchSource(addOn, { Twitch, "fake" }), CrunchyrollSource(folder, Crunchyroll), made_up::Source() } };
 }

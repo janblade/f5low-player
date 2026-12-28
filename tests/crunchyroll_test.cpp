@@ -1,0 +1,523 @@
+// The sign-in at Crunchyroll and what is browsed there (src/crunchyroll, src/player/Sources.cpp, src/player/Account.cpp) against a stand-in.
+// No internet. The registration is made up, and so is everything that looks like a key.
+#include "check.h"
+#include "player/Account.h"
+#include "player/Sources.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <fstream>
+#include <functional>
+#include <mutex>
+
+using namespace crunchyroll;
+namespace fs = std::filesystem;
+
+namespace
+{
+const std::atomic<bool> go { false };
+std::mutex m;
+std::vector<Request> asked;
+enum { Device, First, Later, Me, Profile, Past, List, Front, Found, Series, Season, Calls };
+const char* const Names[] = { "/device/code", "/device/token", "/v1/token", "/me", "/me/profile", "/history", "/watchlist", "/home_feed", "/search?", "/series/", "/seasons/" };
+std::string replies[Calls]; // "<status> <body>", "" = no connection
+std::function<void(const Request&)> onAsk, onAskFree; // under the lock, and before it: may block
+
+// An episode as the history, the watchlist and the search have it
+std::string Panel(const std::string& id, const std::string& show, const std::string& season, const std::string& title, int number)
+{
+    return R"({"id":")" + id + R"(","type":"episode","title":")" + title + R"(","images":{"thumbnail":[[{"width":320,"height":180,"source":"https://static.crunchyroll.com/)" + id +
+           R"(-320.jpg"},{"width":1920,"height":1080,"source":"https://static.crunchyroll.com/)" + id + R"(-1920.jpg"}]]},"episode_metadata":{"series_id":")" + show +
+           R"(","season_id":")" + season + R"(","series_title":"Lantern Courier","season_title":"Season one","episode_number":)" + std::to_string(number) + R"(,"season_number":1,"duration_ms":1440000}})";
+}
+
+const std::string Good[Calls] = {
+    R"(200 {"device_code":"devSECRET.1-2","user_code":"ABCD12","expires_in":300,"interval":500,"verification_uri":"https://evil.example/activate"})",
+    R"(200 {"access_token":"acc1.SECRET-x_y","refresh_token":"ref1.SECRET","expires_in":300,"token_type":"Bearer","account_id":"acct-1"})",
+    R"(200 {"access_token":"acc2.SECRET","refresh_token":"ref2.SECRET","expires_in":300})",
+    R"(200 {"account_id":"acct-1","external_id":"x-9","email":"hidden@example.org","phone":"123","email_verified":true})",
+    R"(200 {"profile_name":"Some One","email":"hidden@example.org","username":"hidden"})",
+    "200 {\"data\":[{\"playhead\":900,\"fully_watched\":false,\"panel\":" + Panel("GEP4", "GSHOW", "GSEASON", "The clock tower route", 4) + "},{\"playhead\":1440,\"fully_watched\":true,\"panel\":" +
+        Panel("GEP3", "GSHOW", "GSEASON", "x", 3) + "}],\"meta\":{},\"total\":2}",
+    "200 {\"data\":[{\"panel\":" + Panel("GEP9", "GOTHER", "GSEASON2", "nine", 9) + "}],\"total\":1}",
+    R"(200 {"data":[{"id":"hero-1","title":"New this week","resource_type":"hero_carousel","items":[{"id":100055,"images":{"landscape_poster":"https://static.crunchyroll.com/wide.png","portrait_poster":"https://static.crunchyroll.com/tall.png"},"link":"https://www.crunchyroll.com/watch/GEP7/words"},
+        {"id":2,"title":"A show","images":{},"link":"https://www.crunchyroll.com/series/GFEED"},{"id":3,"link":"https://evil.example/watch/GEVIL"}]},{"id":"empty","title":"Nothing","items":[]}],"meta":{},"total":16})",
+    "200 {\"data\":[{\"type\":\"series\",\"items\":[{\"id\":\"GSHOW\",\"type\":\"series\",\"title\":\"Lantern Courier\"}]},{\"type\":\"episode\",\"items\":[" + Panel("GEP4", "GSHOW", "GSEASON", "x", 4) + "," +
+        Panel("GEP9", "GOTHER", "GSEASON2", "nine", 9) + "]}],\"total\":3}",
+    R"(200 {"data":[{"id":"GSHOW","title":"Lantern Courier","description":"A courier.\nAnd a lantern.","images":{"poster_tall":[[{"width":60,"height":90,"source":"https://static.crunchyroll.com/s.jpg"},{"width":240,"height":360,"source":"https://static.crunchyroll.com/m.jpg"},{"width":480,"height":720,"source":"https://static.crunchyroll.com/l.jpg"}]]}}],"total":1})",
+    "200 {\"data\":[" + Panel("GEP1", "GSHOW", "GSEASON", "One", 1) + "," + Panel("GEP2", "GSHOW", "GSEASON", "Two", 2) + "],\"total\":2}"
+};
+
+int Which(const std::string& url)
+{
+    const std::string path = url.substr(0, url.find("?")) + (url.find("/search?") != std::string::npos ? "?" : "");
+    for (const int k : { Device, First, Later, Profile, Me, Past, List, Front, Found })
+        if (path.ends_with(Names[k]))
+            return k;
+    return path.find("/cms/series/") != std::string::npos ? Series : path.find("/cms/seasons/") != std::string::npos ? Season : -1;
+}
+
+Answer Fake(const Request& r, const Registration& registration, const std::atomic<bool>& cancel)
+{
+    if (cancel)
+        throw youtube::Cancelled();
+    if (onAskFree)
+        onAskFree(r);
+    std::lock_guard lock(m);
+    asked.push_back(r);
+    CHECK(registration.id == "made-up-id" && registration.secret == "made-up-secret" && r.url.starts_with("https://beta-api.crunchyroll.com/"));
+    const int k = Which(r.url);
+    CHECK(k >= 0);
+    if (k < 0 || replies[k].empty())
+        throw std::runtime_error("Crunchyroll did not answer. Check the internet connection.");
+    const Answer a { std::stoi(replies[k]), replies[k].substr(4) };
+    if (onAsk) // what it says next time
+        onAsk(r);
+    return a;
+}
+const Service service { Fake, { "made-up-id", "made-up-secret" } };
+fs::path folder;
+const Key Kept { "acc3", "ref3", "Some One", "acct-1", "pc-1" };
+
+void Reset()
+{
+    std::lock_guard lock(m);
+    asked.clear();
+    onAsk = nullptr;
+    for (int k = 0; k < Calls; ++k)
+        replies[k] = Good[k];
+}
+void Say(int which, const std::string& reply)
+{
+    std::lock_guard lock(m);
+    replies[which] = reply;
+}
+int Count(int which = -1)
+{
+    std::lock_guard lock(m);
+    return static_cast<int>(std::count_if(asked.begin(), asked.end(), [&](const Request& r) { return which < 0 || Which(r.url) == which; }));
+}
+
+template <typename Work> std::string Why(Work work)
+{
+    try
+    {
+        work();
+    }
+    catch (const std::exception& e)
+    {
+        return *e.what() ? e.what() : "?";
+    }
+    return {};
+}
+std::string Raw(const fs::path& file)
+{
+    std::ifstream f(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), {});
+}
+void Put(const fs::path& file, const std::string& data) { std::ofstream(file, std::ios::binary) << data; }
+
+void Registering()
+{
+    const fs::path file = folder / L"registration";
+    CHECK(!ReadRegistration(file).Known());
+    for (const char* good : { "made-up-id\nmade-up-secret", "made-up-id\r\nmade-up-secret\r\n", "\xEF\xBB\xBFmade-up-id\nmade-up-secret\n\n" })
+    {
+        Put(file, good);
+        const Registration r = ReadRegistration(file);
+        CHECK(r.Known() && r.id == "made-up-id" && r.secret == "made-up-secret");
+    }
+    for (const std::string& bad : { std::string(), std::string("made-up-id"), std::string("made-up-id\n"), std::string("\nmade-up-secret"), std::string("made up\nx"), std::string("a\nb\nc"),
+                                    std::string("a\nb\r\nHost: x"), std::string("a\0b\nc", 5), std::string("a:b\nc"), std::string(300, 'a') + "\nb", "a\n" + std::string(2000, 'b') })
+    {
+        Put(file, bad);
+        CHECK(!ReadRegistration(file).Known());
+    }
+    fs::remove(file);
+}
+
+void Begin()
+{
+    Reset();
+    const Code c = service.Begin(go), other = service.Begin(go);
+    CHECK(c.user == "ABCD12" && c.device == "devSECRET.1-2" && c.seconds == 300 && c.interval == 5);
+    CHECK(c.page == "https://www.crunchyroll.com/activate?code=ABCD12"); // whatever the answer names
+    CHECK(c.pc.size() == 36 && c.pc != other.pc);
+    CHECK(asked[0].json && asked[0].key.empty() && asked[0].body.find(c.pc) != std::string::npos && asked[0].body.find("made-up-secret") == std::string::npos);
+    for (const char* bad : { "200 ", "200 []", "200 {}", "400 {}", "401 {}", "403 {}", "503 x", "429 x", R"(200 {"device_code":"d","expires_in":300,"user_code":"<b>"})", R"(200 {"device_code":"d","expires_in":300,"user_code":"A&x=1"})",
+                             R"(200 {"device_code":"d","expires_in":300,"user_code":"A\"B"})", R"(200 {"device_code":"a b","expires_in":300,"user_code":"AB"})", R"(200 {"device_code":"d","expires_in":3,"user_code":"AB"})" })
+    {
+        Say(Device, bad);
+        CHECK(Why([] { service.Begin(go); }).starts_with("Crunchyroll "));
+    }
+}
+
+void Asking()
+{
+    Reset();
+    const Code c = service.Begin(go);
+    Key key;
+    for (const char* waits : { R"(400 {"error":"authorization_pending"})", R"(400 {"code":"accounts.device_auth.authorization_pending"})", R"(401 {"code":"authorization_pending","error":"x"})", "500 oops", "429 x" })
+    {
+        Say(First, waits);
+        CHECK(service.Ask(c, key, go) == Said::Waiting && key.access.empty());
+    }
+    Say(First, R"(400 {"error":"slow_down"})");
+    CHECK(service.Ask(c, key, go) == Said::Slower);
+    for (const char* no : { R"(400 {"error":"expired_token"})", R"(400 {"code":"x.access_denied"})", R"(400 {"error":"not_authorization_pending"})" })
+    {
+        Say(First, no);
+        CHECK(service.Ask(c, key, go) == Said::No);
+    }
+    for (const char* odd : { R"(200 {"access_token":"a\r\nHost: x","refresh_token":"r"})", R"(200 {"access_token":"a"})", "200 x", "400 x" })
+    {
+        Say(First, odd);
+        CHECK(!Why([&] { service.Ask(c, key, go); }).empty() && key.access.empty());
+    }
+    Say(First, R"(200 {"access_token":")" + std::string(5000, 'a') + R"(","refresh_token":"r"})");
+    CHECK(!Why([&] { service.Ask(c, key, go); }).empty() && key.access.empty());
+    Say(First, Good[First]);
+    CHECK(service.Ask(c, key, go) == Said::Yes && key.access == "acc1.SECRET-x_y" && key.refresh == "ref1.SECRET" && key.pc == c.pc);
+}
+
+void Checking()
+{
+    Reset();
+    Key key { "acc1", "ref+1", "", "", "pc-1" };
+    CHECK(service.Validate(key, go) && key.login == "Some One" && key.id == "acct-1" && asked.size() == 2 && asked[0].key == "acc1" && asked[0].body.empty());
+    CHECK(service.Validate(key, go) && asked.size() == 3); // the name is asked for once
+    for (const char* profile : { "", "404 {}", "200 x", "200 {}", R"(200 {"profile_name":"hidden@example.org"})", R"(200 {"username":"hidden"})" })
+    {
+        Say(Profile, profile);
+        Key k { "acc1", "ref1", "", "", "pc-1" };
+        CHECK(service.Validate(k, go) && k.login.empty() && k.id == "acct-1");
+    }
+    for (const char* bad : { "200 {}", R"(200 {"account_id":"../x"})", "200 x", "403 {}", "503 x", "" })
+    {
+        Say(Me, bad);
+        Key k = key;
+        CHECK(!Why([&] { service.Validate(k, go); }).empty());
+    }
+    Say(Me, "401 {}");
+    CHECK(!service.Validate(key, go));
+
+    CHECK(service.Renew(key, go) && key.access == "acc2.SECRET" && key.refresh == "ref2.SECRET" && key.id == "acct-1" && key.pc == "pc-1");
+    const std::string& body = asked.back().body;
+    CHECK(!asked.back().json && body.find("refresh_token=ref%2B1&") != std::string::npos && body.find("grant_type=refresh_token") != std::string::npos && body.find("device_id=pc%2D1") != std::string::npos);
+    for (const char* no : { R"(400 {"code":"auth.obtain_access_token.invalid_grant"})", "401 {}" })
+    {
+        Say(Later, no);
+        CHECK(!service.Renew(key, go));
+    }
+    for (const char* unsure : { "", "503 x", "200 {}", "403 {}" }) // is not a no
+    {
+        Say(Later, unsure);
+        CHECK(!Why([&] { service.Renew(key, go); }).empty() && key.refresh == "ref2.SECRET");
+    }
+}
+
+// What the player gets of it
+void Pages()
+{
+    Reset();
+    const player::Source source = player::CrunchyrollSource(folder, Fake);
+    const auto open = [&](const std::string& id) { return player::Checked(source, source.open({}, id, Kept, go)); };
+
+    const player::Page past = open(source.recents);
+    CHECK(asked.back().url == "https://beta-api.crunchyroll.com/content/v2/discover/acct%2D1/history" && asked.back().key == "acc3");
+    const std::vector<player::Row> seen = past.Rows();
+    CHECK(past.sections[0].as == player::AsGrid && seen.size() == 2);
+    if (seen.size() == 2)
+    {
+        CHECK(seen[0].id == "https://www.crunchyroll.com/watch/GEP4?series=GSHOW&season=GSEASON" && !seen[0].opens && seen[0].title == "Lantern Courier");
+        CHECK(seen[0].detail == "S1 E4 \xC2\xB7 9 min left" && seen[0].watched == 0.625 && seen[0].picture == "https://static.crunchyroll.com/GEP4-320.jpg");
+        CHECK(seen[1].detail == "S1 E3 \xC2\xB7 Watched" && seen[1].watched == 1);
+    }
+
+    const player::Page front = open("");
+    CHECK(front.sections.size() == 2 && front.sections[0].as == player::AsTall && front.sections[0].head == "New this week" && front.sections[0].rows.size() == 2 && front.sections[1].head == "Watchlist");
+    if (front.sections.size() == 2 && front.sections[0].rows.size() == 2 && front.sections[1].rows.size() == 1)
+    {
+        const player::Row &episode = front.sections[0].rows[0], &show = front.sections[0].rows[1], &listed = front.sections[1].rows[0];
+        CHECK(episode.id == "https://www.crunchyroll.com/watch/GEP7" && !episode.opens && episode.title == "New this week" && episode.picture == "https://static.crunchyroll.com/tall.png");
+        CHECK(show.id == "vGFEED." && show.opens && show.head == "A show" && show.picture.empty());
+        CHECK(listed.id == "vGOTHER.GSEASON2" && listed.opens && listed.title == "Lantern Courier");
+    }
+    Say(List, "503 x"); // the rows above are there all the same
+    CHECK(open("").sections.size() == 2 && open("").sections[1].none.starts_with("Crunchyroll is busy"));
+    Say(List, "401 {}");
+    CHECK(!Why([&] { open(""); }).empty());
+    Say(List, R"(200 {"data":[]})");
+    CHECK(open("").sections[1].none == "Your watchlist is empty.");
+
+    const player::Page found = open("slantern & c");
+    CHECK(asked.back().url.find("search?q=lantern%20%26%20c&n=20") != std::string::npos);
+    CHECK(found.sections[0].as == player::AsTallGrid && found.Rows().size() == 2 && found.Rows()[0].id == "vGSHOW." && found.Rows()[1].id == "vGOTHER.GSEASON2"); // each show once
+    Say(Found, R"(200 {"data":[]})");
+    CHECK(open("sx").Rows().empty() && !open("sx").sections[0].none.empty());
+
+    const player::Page show = open("vGSHOW.GSEASON");
+    CHECK(show.head == "Lantern Courier" && show.line == "Season one, 2 episodes" && show.text == "A courier. And a lantern." && show.picture == "https://static.crunchyroll.com/m.jpg" && show.About());
+    CHECK(show.sections[0].as == player::AsPictureList && show.Rows().size() == 2 && show.Rows()[1].title == "2. Two" && show.Rows()[1].detail == "24 min" && show.Rows()[1].id.find("/watch/GEP2?") != std::string::npos);
+    const int before = Count(Season);
+    const player::Page unknown = open("vGSHOW.");
+    CHECK(Count(Season) == before && unknown.head == "Lantern Courier" && unknown.Rows().empty() && unknown.sections[0].none.find("which seasons") != std::string::npos);
+    Say(Season, R"(200 {"data":[]})");
+    CHECK(open("vGSHOW.GSEASON").Rows().empty() && !open("vGSHOW.GSEASON").sections[0].none.empty());
+    const int asks = Count();
+    for (const char* odd : { "v", "v.", "vGSHOW", "v../../x.GSEASON", "vGSHOW.a/b", "vGSHOW.GSEASON.x" })
+        CHECK(!Why([&] { open(odd); }).empty());
+    CHECK(Count() == asks);
+
+    for (const int which : { Past, Front, Found, Series })
+    {
+        const std::string id = which == Past ? source.recents : which == Front ? "" : which == Found ? "sx" : "vGSHOW.GSEASON";
+        for (const char* bad : { "", "200 x", "200 {}", "404 {}", "429 x", "503 x" })
+        {
+            Say(which, bad);
+            CHECK(Why([&] { open(id); }).starts_with("Crunchyroll "));
+        }
+        Say(which, "401 {}");
+        bool wants = false;
+        try
+        {
+            open(id);
+        }
+        catch (const player::NeedsSignIn&)
+        {
+            wants = true;
+        }
+        CHECK(wants);
+        Say(which, Good[which]);
+    }
+}
+
+void Hostile()
+{
+    Reset();
+    const player::Source source = player::CrunchyrollSource(folder, Fake);
+    const auto open = [&](const std::string& id) { return player::Checked(source, source.open({}, id, Kept, go)); };
+    const std::string title = "<button data-cmd=\\\"close\\\">" + std::string(50000, 'x');
+    Say(Past, "200 {\"data\":[7,null,[],{},{\"panel\":7},{\"panel\":{\"id\":[]}},{\"panel\":" + Panel("../../x", "G", "G", "x", 1) + "},{\"panel\":" + Panel("GOK", "<b>", "a/b", title, -5) +
+                  "},{\"playhead\":1e300,\"panel\":{\"id\":\"GBIG\",\"title\":\"t\",\"season_id\":\"G\",\"duration_ms\":-1e300,\"images\":{\"thumbnail\":[[{\"width\":320,\"source\":\"https://evil.example/a.jpg\"}]]}}}]}");
+    const std::vector<player::Row> rows = open(source.recents).Rows();
+    CHECK(rows.size() == 2);
+    if (rows.size() == 2)
+        CHECK(rows[0].id == "https://www.crunchyroll.com/watch/GOK" && rows[0].title.size() <= 200 && rows[1].picture.empty() && rows[1].watched == -1 && rows[1].duration == 0);
+    std::string many = "{\"data\":[";
+    for (int k = 0; k < 10000; ++k)
+        many += (k ? "," : "") + std::string("{\"id\":\"G") + std::to_string(k) + "\",\"type\":\"series\",\"title\":\"x\"}";
+    Say(List, "200 " + many + "]}");
+    std::string shelves = "200 {\"data\":[";
+    for (int k = 0; k < 300; ++k)
+        shelves += std::string(k ? "," : "") + R"({"title":"r","items":[{"title":"x","link":"https://www.crunchyroll.com/series/GA"}]})";
+    Say(Front, shelves + "]}");
+    const player::Page front = open("");
+    CHECK(front.sections.size() == youtube::kListed && front.sections.back().rows.size() == youtube::kListed && front.sections.back().head == "Watchlist");
+    std::string deep = "200 ";
+    for (int k = 0; k < 5000; ++k)
+        deep += "[";
+    Say(Past, deep);
+    CHECK(!Why([&] { open(source.recents); }).empty());
+}
+
+// Nothing plays: a link that is Crunchyroll's gets one sentence, and nobody is asked for anything
+void Selecting()
+{
+    Reset();
+    using player::Readiness;
+    const player::Source source = player::CrunchyrollSource(folder, Fake);
+    const std::string link = "https://www.crunchyroll.com/watch/GEP4?series=GSHOW&season=GSEASON";
+    CHECK(source.claims(link) && source.claims("https://www.crunchyroll.com/series/G") && !source.claims("https://www.crunchyroll.com.evil.example/watch/G") && !source.claims("http://www.crunchyroll.com/watch/G"));
+    CHECK(source.ready({}, link).state == Readiness::Ready && source.ready({}, "").state == Readiness::NeedsSignIn);
+    const player::Resolved r = player::Checked(source, link, source.resolve({}, link, {}, go));
+    CHECK(r.refused == "Playing Crunchyroll episodes is not set up yet." && r.video.qualities.empty() && Count() == 0);
+
+    const fs::path empty = folder / L"empty";
+    fs::create_directories(empty);
+    const Readiness build = player::CrunchyrollSource(empty, Fake).ready({}, ""), none = player::CrunchyrollSource({}, Fake).ready({}, ""), beside = player::CrunchyrollSource(L"here", Fake).ready({}, "");
+    CHECK(build.state == Readiness::CannotWork && build.why.find("not registered") != std::string::npos);
+    CHECK(none.state == Readiness::CannotWork && none.why.find("folder") != std::string::npos && beside.why == none.why);
+    CHECK(player::CrunchyrollSource(empty, Fake).ready({}, link).state == Readiness::Ready);
+    {
+        player::Account a(player::CrunchyrollSource(empty, Fake), empty / L"key");
+        CHECK(!a.Now().offered && a.Now().why == build.why);
+        a.Connect(), a.Look();
+        Sleep(50);
+        CHECK(!a.Now().signing && Count() == 0);
+    }
+    fs::remove(empty);
+}
+
+template <typename Test> bool Until(player::Account& a, Test test)
+{
+    for (int k = 0; k < 1500; ++k, Sleep(10))
+        if (test(a.Now()))
+            return true;
+    return false;
+}
+using View = player::Account::View;
+bool Both(const View& v) { return v.listed && !v.loading && v.recents.done && !v.recents.loading; }
+
+void Files(const fs::path& file)
+{
+    const Key key { std::string(4096, 'a'), std::string(4096, 'b') + "", "", "acct-1", "pc-1" }; // the longest that is taken
+    player::Save(file, key, "Crunchyroll");
+    const Key back = player::Load(file);
+    CHECK(back.access == key.access && back.refresh == key.refresh && back.login.empty() && back.id == key.id && back.pc == key.pc);
+    CHECK(Raw(file).find("acct-1") == std::string::npos && fs::file_size(file) <= 16384);
+    Put(file, std::string(20000, 'x'));
+    CHECK(player::Load(file).access.empty());
+    CHECK(player::Delete(file));
+}
+
+void SignIn(const fs::path& file)
+{
+    Reset();
+    const player::Source source = player::CrunchyrollSource(folder, Fake);
+    {
+        player::Account a(source, file);
+        Sleep(50);
+        CHECK(a.Now().offered && !a.Now().connected && Count() == 0); // nobody is asked before the user signs in
+        a.Look();
+        CHECK(!a.Now().loading);
+        Say(First, R"(400 {"code":"authorization_pending"})");
+        onAsk = [](const Request& r) { if (Which(r.url) == First) replies[First] = Good[First]; };
+        a.Connect();
+        CHECK(Until(a, [](const View& v) { return v.code == "ABCD12" && v.page == "https://www.crunchyroll.com/activate?code=ABCD12"; }));
+        CHECK(Until(a, [](const View& v) { return v.connected && !v.signing && Both(v); }) && Count(First) == 2);
+        const View v = a.Now();
+        CHECK(v.name == "Some One" && v.code.empty() && v.live.sections.size() == 2 && v.recents.page.Rows().size() == 2 && v.recents.problem.empty() && fs::exists(file));
+        const Key key = player::Load(file);
+        for (const std::string& kept : { key.access, key.refresh, key.login, key.id, key.pc, v.name, v.page, v.problem, Raw(file) })
+            CHECK(kept.find("hidden") == std::string::npos);
+        CHECK(key.pc.size() == 36 && key.access == "acc1.SECRET-x_y");
+        Sleep(50);
+        const int before = Count();
+        a.Look(); // within the minute: no new request
+        Sleep(50);
+        CHECK(Count() == before);
+
+        a.Find("lantern");
+        CHECK(Until(a, [](const View& f) { return f.found.done; }) && a.Now().found.page.Rows().size() == 2);
+        a.Open(a.Now().live.Rows()[1]);
+        CHECK(Until(a, [](const View& f) { return f.videos.done; }) && a.Now().of.id == "vGFEED." && a.Now().videos.page.About());
+        a.Back();
+        CHECK(!a.Now().opened);
+    }
+    {
+        // the next run. It ran out: renewed once, and the new key is in the file before it is used
+        player::Account a(source, file);
+        CHECK(a.Now().connected && a.Now().name == "Some One");
+        Say(Me, "401 {}");
+        onAsk = [](const Request& r) { if (Which(r.url) == Later) replies[Me] = Good[Me]; };
+        std::atomic<bool> kept { true };
+        onAskFree = [&](const Request& r) {
+            if (r.key == "acc2.SECRET" && player::Load(file).refresh != "ref2.SECRET")
+                kept = false;
+        };
+        a.Look();
+        CHECK(Until(a, Both) && Count(Later) == 1 && kept && player::Load(file).refresh == "ref2.SECRET" && player::Load(file).pc.size() == 36);
+        onAskFree = nullptr;
+        // it ran out between two questions
+        Say(Found, "401 {}"), Say(Me, "401 {}");
+        onAsk = [](const Request& r) { if (Which(r.url) == Later) replies[Me] = Good[Me], replies[Found] = Good[Found]; };
+        a.Find("lantern");
+        CHECK(Until(a, [](const View& v) { return v.found.done; }) && a.Now().found.problem.empty() && a.Now().found.page.Rows().size() == 2);
+        const int before = Count();
+        a.SignOut(); // there is no call to give a key back
+        CHECK(!a.Now().connected && a.Now().recents.page.Rows().empty() && a.Now().live.Rows().empty() && !fs::exists(file));
+        Sleep(100);
+        CHECK(Count() == before);
+    }
+    // the profile has no name, or cannot be read: connected all the same
+    Reset();
+    Say(Profile, "");
+    {
+        player::Account a(source, file);
+        a.Connect();
+        CHECK(Until(a, [](const View& v) { return v.connected && Both(v); }) && a.Now().name.empty());
+    }
+    {
+        player::Account a(source, file);
+        CHECK(a.Now().connected && a.Now().name.empty());
+        Say(Past, "503 x"); // one part fails, the other is there
+        a.Look();
+        CHECK(Until(a, Both) && a.Now().recents.problem.starts_with("Crunchyroll is busy") && a.Now().problem.empty() && a.Now().live.sections.size() == 2);
+    }
+    Say(Past, Good[Past]);
+    {
+        player::Account a(source, file);
+        Say(Me, "401 {}");
+        Say(Later, R"(400 {"error":"invalid_grant"})");
+        a.Look();
+        CHECK(Until(a, [](const View& v) { return !v.connected; }) && a.Now().problem == "Crunchyroll ended the connection. Sign in again." && !fs::exists(file));
+        CHECK(!a.Now().recents.done && !a.Now().loading);
+    }
+}
+
+void Two(const fs::path& file)
+{
+    Reset();
+    const player::Source source = player::CrunchyrollSource(folder, Fake);
+    player::Save(file, Kept, "Crunchyroll");
+    {
+        player::Account a(source, file), b(source, file);
+        Say(Me, "401 {}");
+        onAsk = [](const Request& r) { if (Which(r.url) == Later) replies[Me] = Good[Me], replies[Later] = R"(400 {"error":"invalid_grant"})"; };
+        a.Look();
+        CHECK(Until(a, Both));
+        b.Look();
+        CHECK(Until(b, Both) && b.Now().connected && player::Load(file).access == "acc2.SECRET" && Count(Later) == 1);
+        a.SignOut();
+    }
+    CHECK(!fs::exists(file));
+    // signed out while the key is renewed: neither key stays
+    Reset();
+    player::Save(file, Kept, "Crunchyroll");
+    Say(Me, "401 {}");
+    std::atomic<bool> asking { false }, answer { false };
+    onAskFree = [&](const Request& r) {
+        if (Which(r.url) == Later)
+            for (asking = true; !answer;)
+                Sleep(1);
+    };
+    {
+        player::Account a(source, file);
+        a.Look();
+        while (!asking)
+            Sleep(1);
+        a.SignOut();
+        CHECK(!a.Now().connected && !fs::exists(file));
+        answer = true;
+        Sleep(200);
+        CHECK(!a.Now().connected && !fs::exists(file));
+    }
+    onAskFree = nullptr;
+    CHECK(!fs::exists(file));
+}
+} // namespace
+
+int main()
+{
+    folder = fs::temp_directory_path() / (L"f5low_crunchyroll_test_" + std::to_wstring(GetCurrentProcessId()));
+    fs::create_directories(folder);
+    Put(folder / L"crunchyroll.client", "made-up-id\nmade-up-secret\n");
+    Registering();
+    Begin();
+    Asking();
+    Checking();
+    Pages();
+    Hostile();
+    Selecting();
+    Files(folder / L"key");
+    SignIn(folder / L"crunchyroll.key");
+    Two(folder / L"crunchyroll.key");
+    CHECK(!Why([] { Http({ "https://example.org/", "notakey" }, { "made-up-id", "made-up-secret" }, go); }).empty()); // a key goes to Crunchyroll only
+    std::error_code none;
+    fs::remove(folder / L"crunchyroll.client", none);
+    fs::remove(folder / L"crunchyroll.key", none);
+    fs::remove(folder, none); // empty now
+    return Report("crunchyroll_test");
+}

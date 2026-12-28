@@ -1,6 +1,7 @@
 #pragma once
 // The sources the player comes with, each a player::Source around the code that does its work.
 #include "Source.h"
+#include "crunchyroll/Crunchyroll.h"
 #include "twitch/Twitch.h"
 
 namespace player
@@ -15,12 +16,16 @@ struct AddOnCalls
     std::vector<youtube::Found> (*list)(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel);
 };
 
-// The picture of a row (LinkBackend::picture): YouTube's by the video's id, Twitch's from its picture server, nothing else
-std::string FetchPicture(const std::string& picture, const std::atomic<bool>& cancel);
+// The picture of a row (LinkBackend::picture): YouTube's by the video's id, any other from the servers the sources name
+std::string FetchPicture(const std::vector<Source>& sources, const std::string& picture, const std::atomic<bool>& cancel);
 
 // What no other claims: files, and links to other sites. Its pages: a folder's path, the videos in it
 Source LocalSource(const AddOnCalls& addOn);
 Source YouTubeSource(const AddOnCalls& addOn); // its pages: AddOnCalls::list's keys
 // Its pages: "" the followed channels that are live, 's' and words, a channel's number, 'g' and a game's: their videos
 Source TwitchSource(const AddOnCalls& addOn, const twitch::Service& service);
+// To look around in: selecting an episode only says that playing is not set up. data: the player's own folder, which has the
+// registration (crunchyroll.client); empty: Windows gave it none. Its pages: "" the front page's rows and the watchlist,
+// "history", 's' and words, 'v', a show's id, a dot and, where it is known, a season's
+Source CrunchyrollSource(const std::filesystem::path& data, crunchyroll::Call call);
 } // namespace player

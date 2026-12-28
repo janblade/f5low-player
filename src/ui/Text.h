@@ -91,7 +91,8 @@ inline constexpr const char* ClearText = "The videos themselves are not deleted.
 inline constexpr const char* Clear = "Clear";
 inline constexpr const char* NoRecentOf[] = { "Files you open appear here. Open one in Browse.",
                                               "YouTube videos you play appear here. Find one in Browse.",
-                                              "Twitch videos and channels you play appear here. Find one in Browse.", "" };
+                                              "Twitch videos and channels you play appear here. Find one in Browse.",
+                                              "Crunchyroll has nothing for you to continue. Pick a show in Browse." };
 inline constexpr const char* OpenFile = "Open a file...";
 inline constexpr const char* OpenFileTip = "Open a file (O)";
 inline constexpr const char* DropHint = "or drop a video anywhere on this window";
@@ -199,6 +200,7 @@ inline constexpr const char* TwitchPane = "Connect Twitch to search it here and 
 inline constexpr const char* TwitchBlocked = "Twitch cannot be searched in this build of the player. Twitch links still play: paste one under Local.";
 inline constexpr const char* CrunchyBlockedHead = "Crunchyroll cannot be used on this PC";
 inline constexpr const char* CrunchyBlockedBuild = "This build of the player is not registered with Crunchyroll. Local files, YouTube and Twitch still work.";
+inline constexpr const char* CrunchyBlockedFolder = "Windows gave the player no folder of its own, and the connection would be kept there.";
 inline constexpr const char* LiveWait = "Asking Twitch...";
 inline constexpr const char* LiveFirst = "The first {n} that are live.";
 inline constexpr const char* LiveHead = "Live now";
@@ -230,6 +232,40 @@ inline constexpr const char* SignFact2 = "Twitch tells the player your account's
 inline constexpr const char* SignFact3 = "Sign out any time on Home, under Twitch. That deletes the player's key from this PC.";
 inline constexpr const char* SignWaiting = "Waiting for Twitch... The code works for {n} more min.";
 inline constexpr const char* SignNewCode = "Get a new code";
+
+// The connection to Crunchyroll, and what it shows. Every sentence must be true of src/crunchyroll and src/player/Account.cpp
+inline constexpr const char* CrunchyNoPlay = "Playing Crunchyroll episodes is not set up yet.";
+inline constexpr const char* CrunchyRecentNote = "This list is your Crunchyroll account's. The player changes nothing in it.";
+inline constexpr const char* CrunchyWatchlist = "Watchlist";
+inline constexpr const char* CrunchyWatchlistNone = "Your watchlist is empty.";
+inline constexpr const char* CrunchyNone = "Crunchyroll found nothing for these words. Try the start of a show's name.";
+inline constexpr const char* CrunchyNoSeason = "Crunchyroll did not say which seasons this show has. Open it from a row with one of its episodes to see that season.";
+inline constexpr const char* CrunchyNoEpisodes = "Crunchyroll shows no episodes of this season.";
+inline constexpr const char* CrunchyNoShow = "Crunchyroll did not say which show this is.";
+inline constexpr const char* BackToRows = "Back to the rows";
+inline constexpr const char* Episodes = "{n} episodes";
+inline constexpr const char* OneEpisode = "1 episode";
+inline constexpr const char* MinutesLong = "{n} min";
+
+// What the search and the sign-in say, by the service they are for
+struct Service
+{
+    const char *hint, *start, *wait, *pick, *offer, *pane, *connect, *head, *named, *nameless;
+    const char *what, *codeWait, *step1, *open, *step3, *fact1, *fact2, *fact3, *waiting; // the message with the code
+};
+inline constexpr Service TwitchWords = { TwitchHint, TwitchStart, LiveWait, TwitchPick, AcctOffer, TwitchPane, ConnectTwitch, SignHead, ConnectedAs, "",
+                                         SignWhat, SignCodeWait, SignStep1, SignOpen, SignStep3, SignFact1, SignFact2, SignFact3, SignWaiting };
+inline constexpr Service CrunchyWords = {
+    "Search Crunchyroll", "", "Asking Crunchyroll...", "", "",
+    "Sign in to see what you watched on Crunchyroll and to look through its shows here. Optional. No password is typed in the player. Its episodes do not play here yet.",
+    "Sign in...", "Sign in to Crunchyroll", "Connected to Crunchyroll as {name}", "Connected to Crunchyroll",
+    "Shows what you watched on Crunchyroll and lets you look through its shows, here in the player. Its episodes do not play here yet.",
+    "Asking Crunchyroll for a code...", "Open Crunchyroll's page in your browser.", "Open crunchyroll.com/activate",
+    "Sign in on that page if it asks, and say yes there.",
+    "No password here. You type it only on crunchyroll.com. The player never sees it.",
+    "Crunchyroll tells the player your profile's name, what you watched and your watchlist, and sees what you search for and open here. Its answer also holds your e-mail address, which the player neither shows nor keeps. The player changes nothing in your account.",
+    "Sign out any time on Home, under Crunchyroll. That deletes the player's key from this PC.",
+    "Waiting for Crunchyroll... The code works for {n} more min." };
 
 inline constexpr const char* ErrorHead = "This video cannot be played";
 inline constexpr const char* OpenAnother = "Open another file";

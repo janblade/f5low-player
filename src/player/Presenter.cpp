@@ -118,7 +118,7 @@ std::string FileName(const std::string& file)
 
 Presenter::Presenter(HWND window, const Options& options, const player::Settings& settings)
     : _window(window), _options(options), _settings(settings), _wake(CreateEventW(nullptr, FALSE, FALSE, nullptr)),
-      _backend(player::Backend()), _look(*player::ById(_backend.sources, player::SourceLocal))
+      _backend(player::Backend(options.data)), _look(*player::ById(_backend.sources, player::SourceLocal))
 {
     _thread = std::thread([this] { Run(); });
 }

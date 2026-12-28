@@ -66,7 +66,7 @@ void Jpegs()
 
 std::string jpeg;
 std::atomic<int> asked { 0 }, cancelled { 0 };
-std::string Fetch(const std::string& link, const std::atomic<bool>& cancel)
+std::string Fetch(const std::vector<player::Source>&, const std::string& link, const std::atomic<bool>& cancel)
 {
     ++asked;
     if (link == "bad")

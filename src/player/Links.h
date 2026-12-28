@@ -16,14 +16,15 @@ struct LinkBackend
     void (*install)(const std::filesystem::path& folder, const std::function<void(const char* what, double share)>& progress,
                     const std::atomic<bool>& cancel);
     void (*remove)(const std::filesystem::path& folder);
-    std::string (*picture)(const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
+    // sources: those of this struct, whose pictures' servers are the only ones asked
+    std::string (*picture)(const std::vector<Source>& sources, const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
     void (*browser)(const std::string& address); // opens it in the computer's own browser
     unsigned (*copies)(); // changes with every copy, without a look at what it is
     std::string (*clipboard)(); // UTF-8, as it is there: CleanText it
     void (*copy)(void* window, const std::string& text); // plain text, on the window's thread
     std::vector<Source> sources; // the first, Local, takes the links no other claims
 };
-LinkBackend Backend();
+LinkBackend Backend(const std::filesystem::path& data = {}); // data: the player's own folder, for the sources that need it
 
 // Pasted and dropped text is untrusted: control characters out, at most 2000 bytes.
 std::string CleanText(const std::string& text);

@@ -32,7 +32,7 @@ struct Pictures::Shared
             std::shared_ptr<const Image> image;
             try
             {
-                if (Image decoded = DecodeJpeg(backend.picture(link, *stopped), 640, 360); decoded.width)
+                if (Image decoded = DecodeJpeg(backend.picture(backend.sources, link, *stopped), 640, 360); decoded.width)
                     image = std::make_shared<Image>(std::move(decoded));
             }
             catch (const std::exception&) // a row without a picture is no trouble

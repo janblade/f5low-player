@@ -211,11 +211,17 @@ add_dependencies(pipeline_test f5bench) # the DLLs beside the programs, f5low, s
 add_custom_command(TARGET pipeline_test POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
   ${FFMPEG}/bin/swresample-7.dll $<TARGET_FILE_DIR:pipeline_test>)
 
+# The sources of videos and what the player asks them (src/player/Source.h)
+add_library(sources STATIC src/player/Source.cpp)
+target_include_directories(sources PUBLIC src)
+target_link_libraries(sources PUBLIC youtube)
+target_compile_options(sources PRIVATE /W4)
+
 # The player: window, presenter and drawing (src/player). f5player links the playback pipeline once there is a target
 # "pipeline" (src/pipeline, added above this block); f5player_fake links a stand-in that shows numbered test pictures.
 add_library(shell OBJECT src/player/Logic.cpp src/player/Video.cpp src/player/Presenter.cpp src/player/Window.cpp
   src/player/SubtitleFeed.cpp src/player/Links.cpp src/player/Pictures.cpp src/player/Account.cpp src/player/Drop.cpp src/player/Folders.cpp)
-target_link_libraries(shell PUBLIC ui upscale media subs youtube dxgi dwmapi shell32 ole32 gdi32 user32 advapi32)
+target_link_libraries(shell PUBLIC ui upscale media subs sources dxgi dwmapi shell32 ole32 gdi32 user32 advapi32)
 target_compile_options(shell PRIVATE /W4 /external:W0 /external:I${FFMPEG}/include)
 target_compile_definitions(shell PRIVATE UNICODE _UNICODE)
 function(f5_player name)
@@ -236,11 +242,15 @@ if(TARGET pipeline)
 endif()
 add_executable(player_test tests/player_test.cpp src/player/Logic.cpp src/player/Links.cpp src/player/Drop.cpp src/player/Folders.cpp)
 target_include_directories(player_test PRIVATE src)
-target_link_libraries(player_test PRIVATE youtube ole32 shell32)
+target_link_libraries(player_test PRIVATE sources ole32 shell32)
 target_compile_options(player_test PRIVATE /W4)
 add_test(NAME player COMMAND player_test)
+add_executable(source_test tests/source_test.cpp src/player/Links.cpp)
+target_link_libraries(source_test PRIVATE sources)
+target_compile_options(source_test PRIVATE /W4)
+add_test(NAME source COMMAND source_test)
 add_executable(pictures_test tests/pictures_test.cpp src/player/Pictures.cpp)
-target_link_libraries(pictures_test PRIVATE media youtube windowscodecs ole32)
+target_link_libraries(pictures_test PRIVATE media sources windowscodecs ole32)
 target_compile_options(pictures_test PRIVATE /W4)
 add_dependencies(pictures_test f5bench) # FFmpeg's DLLs beside the programs
 add_test(NAME pictures COMMAND pictures_test)
@@ -255,7 +265,7 @@ target_compile_options(youtube PRIVATE /W4)
 # The sign-in at Twitch and the followed live channels (src/twitch); no internet in its test
 target_sources(youtube PRIVATE src/twitch/Twitch.cpp)
 add_executable(twitch_test tests/twitch_test.cpp src/player/Account.cpp)
-target_link_libraries(twitch_test PRIVATE youtube)
+target_link_libraries(twitch_test PRIVATE sources)
 target_compile_options(twitch_test PRIVATE /W4)
 add_test(NAME twitch COMMAND twitch_test)
 add_executable(youtube_test tests/youtube_test.cpp)

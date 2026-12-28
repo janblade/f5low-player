@@ -110,7 +110,7 @@ UiState Home(bool recent)
     return s;
 }
 
-UiState On(player::Source source, player::Tab tab, bool recent = false)
+UiState On(player::SourceId source, player::Tab tab, bool recent = false)
 {
     UiState s = Home(recent);
     s.source = source;

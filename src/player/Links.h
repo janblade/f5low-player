@@ -1,8 +1,8 @@
 #pragma once
 // Links to videos on the internet for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the add-on's
 // blocking calls (src/youtube). No GPU, no window.
+#include "Source.h"
 #include "twitch/Twitch.h"
-#include "youtube/YouTube.h"
 
 #include <memory>
 #include <thread>
@@ -27,6 +27,7 @@ struct LinkBackend
     std::string (*clipboard)(); // UTF-8, as it is there: CleanText it
     void (*copy)(void* window, const std::string& text); // plain text, on the window's thread
     twitch::Service twitch;
+    std::vector<Source> sources; // the first, Local, takes the links no other claims
 };
 LinkBackend Backend();
 
@@ -45,9 +46,6 @@ struct Given
     std::string list; // the playlist it is in, or is
 };
 Given Classify(const std::string& text);
-
-// The library's and the pipeline's sentences go on screen and into the log: one that holds an address is not repeated.
-std::string WithoutAddress(const std::string& sentence);
 
 // What the add-on says when a live stream that was playing is looked up again and is over
 bool StreamOver(const std::string& sentence);
@@ -95,6 +93,8 @@ class Links
         double share = 0;
         youtube::Video video; // Resolve
         std::vector<youtube::Found> found; // List
+        std::string refused;               // Resolve: Resolved::refused
+        std::vector<Row> rows;             // List; Resolve: Resolved::list
     };
 
     Links(const LinkBackend& backend, std::filesystem::path folder);
@@ -102,8 +102,8 @@ class Links
     Links(const Links&) = delete;
     Links& operator=(const Links&) = delete;
 
-    // pageLink: for List the key (LinkBackend::list)
-    void Start(Job job, const std::string& pageLink = {}, youtube::Decodes gpu = {}); // cancels the one before
+    // id: the link to resolve, or for List the page of `source` (SourceId) to open
+    void Start(Job job, const std::string& id = {}, youtube::Decodes gpu = {}, int source = SourceLocal); // cancels the one before
     void Cancel();
     std::optional<News> Take(); // what changed since the last Take
 

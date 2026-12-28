@@ -6,7 +6,7 @@ import sys
 
 build = pathlib.Path(os.environ.get("F5P_BUILD") or pathlib.Path(__file__).resolve().parent.parent / "build")
 running = {name: subprocess.Popen([str(build / f"{name}.exe")], cwd=build, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-           for name in ("core_test", "player_test", "youtube_test", "pictures_test", "twitch_test")}
+           for name in ("core_test", "player_test", "source_test", "youtube_test", "pictures_test", "twitch_test")}
 failed = []
 for name, run in running.items():
     try:

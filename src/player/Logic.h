@@ -127,7 +127,7 @@ Shown ShownSize(int width, int height, int outWidth, int outHeight);
 bool Sharpens(int which, float strength, Shown size, bool hdr10);
 
 // Home: four sources, each with the same two tabs
-enum Source
+enum SourceId
 {
     SourceLocal,
     SourceYouTube,

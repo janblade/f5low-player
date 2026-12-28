@@ -78,7 +78,7 @@ inline constexpr const char* Sharpened = ": sharpened";
 inline constexpr const char* NotSharpened = ": not sharpened";
 inline constexpr const char* SharpenFailed = "OptiSharpen could not start. The next start of the player tries again.";
 
-// Home: the sources by player::Source, and what they show
+// Home: the sources by player::SourceId, and what they show
 inline constexpr const char* SourceNames[] = { "Local", "YouTube", "Twitch", "Crunchyroll" };
 inline constexpr const char* SourceTip = "{name} (Ctrl+{n})";
 inline constexpr const char* TabNames[] = { "Recents", "Browse" };

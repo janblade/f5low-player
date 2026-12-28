@@ -41,7 +41,7 @@ struct UiGenerator
 struct UiState // all texts UTF-8
 {
     bool open = false; // a video is open (else Home)
-    int source = 0, tab = 0; // Home: which of player::Source and player::Tab shows
+    int source = 0, tab = 0; // Home: which of player::SourceId and player::Tab shows
     bool animate = false; // the title bar's cheetah runs
     bool still = false;   // it is a still picture: Windows' animation effects are off
     bool paused = false, buffering = false, fullscreen = false, maximised = false;
@@ -164,7 +164,7 @@ struct UiCommand
         NextVideo,
         PreviousVideo,
         CancelNext, // the next one does not start by itself
-        PickSource, // number: player::Source
+        PickSource, // number: player::SourceId
         PickTab,    // number: player::Tab, of the source that shows
         RemoveRecent, // text: path
         ClearRecent,  // the source's; asks first

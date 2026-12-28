@@ -129,7 +129,8 @@ class Presenter
         std::string key; // the page (Source::open); empty: nothing asked
         bool loading = false;
         std::string error;
-        std::vector<player::Row> found;
+        player::Page page;
+        int source = player::SourceYouTube; // whose page it is
     };
     bool Refused() const { return _step == LinkStep::Failed && !_over && (!_next.empty() || _file.empty()) && !_installFailed && !Asked().empty() && !youtube::DirectFile(Asked()); }
     void Look(Lookup& lookup, const std::string& key);
@@ -138,8 +139,10 @@ class Presenter
     void AccountNews();
     void UpNext();
     int InList() const; // the open video's place in the playlist; -1: in none
-    bool Neighbour(int by) const { const int at = InList(); return at >= 0 && at + by >= 0 && at + by < static_cast<int>(_playlist.found.size()); }
+    bool Neighbour(int by) const { const int at = InList(); return at >= 0 && at + by >= 0 && at + by < static_cast<int>(Playlist().size()); }
     void PlayInList(int at);
+    const std::vector<player::Row>& Playlist() const; // its videos; empty: none
+    void TakePage(Lookup& lookup, player::Page page);
     std::vector<player::Row> Following() const;
     void Search(const std::string& typed);
     void OpenSite(int site);
@@ -240,7 +243,7 @@ class Presenter
     std::string _askedList;    // the playlist of the link being opened; it counts once that plays
     double _nextAt = 0;        // when the next one of the playlist starts; 0: it does not
     bool _nextOff = false;     // the user does not want it, or it was tried
-    std::map<std::string, std::pair<double, std::vector<player::Row>>> _listed; // by key: when, and what came
+    std::map<std::pair<int, std::string>, std::pair<double, player::Page>> _listed; // by source and page: when, and what came
     std::unique_ptr<player::Pictures> _pictures;
     std::unique_ptr<player::Account> _account; // Twitch
     player::Account::View _twitch; // its last news

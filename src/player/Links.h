@@ -87,7 +87,8 @@ class Links
         double share = 0;
         youtube::Video video; // Resolve
         std::string refused; // Resolve: Resolved::refused
-        std::vector<Row> rows; // List; Resolve: Resolved::list
+        Page page;             // List
+        std::vector<Row> rows; // Resolve: Resolved::list
     };
 
     Links(const LinkBackend& backend, std::filesystem::path folder);

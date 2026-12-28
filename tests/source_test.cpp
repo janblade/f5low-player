@@ -70,7 +70,11 @@ void Shipped()
     const player::Resolved played = local.resolve("x", file, {}, go);
     CHECK(played.video.qualities.size() == 1 && played.video.qualities[0].source.video == file && !played.video.qualities[0].source.network);
     CHECK(local.resolve("x", other, {}, go).video.link == other);
-    const std::vector<player::Row> found = you.open("x", "scats", {}, go);
+    const player::Page results = you.open("x", "scats", {}, go);
+    const std::vector<player::Row> found = results.Rows();
+    CHECK(results.sections.size() == 1 && results.sections[0].as == player::AsGrid && !results.sections[0].none.empty() && you.open("x", "cx", {}, go).sections[0].none != results.sections[0].none);
+    CHECK(player::Checked(you, results).Rows()[0].picture == video); // a video's own, and only YouTube's
+    CHECK(player::Checked(twitch, std::vector<player::Row> { { .id = channel, .picture = video } })[0].picture.empty());
     CHECK(found.size() == 1 && found[0].id == video && found[0].picture == video && found[0].title == "scats" && found[0].detail == "c" && !found[0].opens);
     bool wants = false;
     try
@@ -102,14 +106,29 @@ void Pages()
         return news.value_or(Links::News {});
     };
     const Links::News first = open("");
-    CHECK(first.error.empty() && first.rows.size() == 2); // the odd ones are left out
-    if (first.rows.size() == 2)
+    const std::vector<player::Row> rows = first.page.Rows();
+    CHECK(first.error.empty() && rows.size() == 2 && first.page.sections[0].none == "Nothinghere"); // the odd ones are left out
+    if (rows.size() == 2)
     {
-        CHECK(first.rows[0].id == Site + "film" && first.rows[0].title.starts_with(Shown) && first.rows[0].title.size() <= 200 && first.rows[0].detail == Shown && first.rows[0].duration == 0);
-        CHECK(first.rows[1].opens && first.rows[1].id == "shelf" && first.rows[1].head == Shown && first.rows[1].none == "Nothinghere" && first.rows[1].duration == 0);
+        CHECK(rows[0].id == Site + "film" && rows[0].title.starts_with(Shown) && rows[0].title.size() <= 200 && rows[0].detail == Shown && rows[0].duration == 0);
+        CHECK(rows[1].opens && rows[1].id == "shelf" && rows[1].head == Shown && rows[1].duration == 0);
     }
-    CHECK(open("many").rows.size() == youtube::kPlaylist);
-    CHECK(open("shelf").rows.empty() && open("shelf").error.empty());
+    CHECK(open("many").page.Rows().size() == youtube::kPlaylist);
+    CHECK(open("shelf").page.Rows().empty() && open("shelf").error.empty());
+    const player::Page many = open("sections").page;
+    CHECK(many.sections.size() == player::MostSections && many.Rows().size() == player::MostRows && many.head == Shown);
+    if (many.sections.size() > 1)
+    {
+        const player::Section &worst = many.sections[0], &next = many.sections[1];
+        CHECK(worst.as == player::AsList && worst.head.starts_with(Shown) && worst.head.size() <= 300 && worst.hint == Shown && worst.none == Shown);
+        CHECK(next.as == player::AsList && next.head == "<h2 id=\"evil\">" && next.rows.size() == 100); // text: the window shows it as such
+    }
+    const player::Page feed = open("feed").page;
+    CHECK(feed.sections.size() == 3 && feed.sections[0].as == player::AsPosters && feed.sections[1].rows.empty() && feed.sections[1].none == "Nothing old." && feed.sections[2].as == player::AsPictureList);
+    const std::vector<player::Row> seen = open("pictures").page.Rows();
+    CHECK(seen.size() == 11 && seen[0].picture == "https://pictures.made-up.example/a.jpg");
+    for (size_t k = 1; k < seen.size(); ++k)
+        CHECK(seen[k].picture.empty()); // from elsewhere: the row stays, without it
     CHECK(!open("key").error.empty());
     const std::string broken = open("broken").error;
     CHECK(!broken.empty() && broken.find("SECRET") == std::string::npos);
@@ -117,10 +136,10 @@ void Pages()
     links.Start(Links::Job::List, "never", {}, made_up::Id);
     Sleep(50);
     CHECK(!links.Take());
-    CHECK(open("").rows.size() == 2); // the next one ends it
+    CHECK(open("").page.Rows().size() == 2); // the next one ends it
     links.Start(Links::Job::List, "", {}, player::SourceCrunchyroll); // there is none
     const auto none = Wait(links);
-    CHECK(none && !none->error.empty() && none->rows.empty());
+    CHECK(none && !none->error.empty() && none->page.Rows().empty());
 }
 
 void Playing()
@@ -193,14 +212,14 @@ void Signing()
         made_up::way = Way::Works;
         a.Connect();
         CHECK(Until(a, [](const View& v) { return v.listed && !v.loading; }));
-        CHECK(a.Now().name == Shown && a.Now().live.size() == 2 && fs::exists(file));
+        CHECK(a.Now().name == Shown && a.Now().live.Rows().size() == 2 && fs::exists(file));
         a.Find("never");
         Sleep(50);
         CHECK(a.Now().found.loading);
         a.Stop();
         CHECK(!a.Now().found.loading && !a.Now().found.done);
-        a.Open(a.Now().live.back());
-        CHECK(a.Now().opened && Until(a, [](const View& v) { return v.videos.done; }) && a.Now().videos.rows.empty() && a.Now().videos.problem.empty());
+        a.Open(a.Now().live.Rows().back());
+        CHECK(a.Now().opened && Until(a, [](const View& v) { return v.videos.done; }) && a.Now().videos.page.Rows().empty() && a.Now().videos.problem.empty());
         a.Find("never");
     } // closed while it searches
     CHECK(player::Load(file).login == Shown);

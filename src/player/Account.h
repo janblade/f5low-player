@@ -20,7 +20,7 @@ class Account
     {
         bool loading = false, done = false; // done: with rows, none, or a problem
         std::string problem;
-        std::vector<Row> rows;
+        Page page;
     };
     struct View
     {
@@ -32,7 +32,7 @@ class Account
         std::string problem;    // of the sign-in, or of the list
         bool ended = false;     // signing: this code is over, a new one can be asked for
         bool loading = false, listed = false;
-        std::vector<Row> live; // what it shows by itself: the followed channels
+        Page live;            // what it shows by itself: the followed channels
         Results found;         // of the search
         bool opened = false;   // one of its rows
         Row of;                // that row

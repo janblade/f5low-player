@@ -21,6 +21,7 @@ struct UiRow // a video in a list
     std::shared_ptr<const Image> picture; // R8G8B8A8, or none (yet)
     std::string link;                     // comes back with the command: the list may be another one by then
     bool opens = false;                   // a list, instead of playing
+    bool live = false;                    // length says so
 };
 
 struct UiList

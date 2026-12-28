@@ -95,7 +95,7 @@ void Folders::Look(const std::wstring& folder)
         try
         {
             const std::atomic<bool> never { false };
-            for (const Row& r : s->local.open({}, winrt::to_string(folder), {}, never))
+            for (const Row& r : s->local.open({}, winrt::to_string(folder), {}, never).Rows())
                 found.names.emplace_back(winrt::to_hstring(r.title)); // the window shows it by PlainName
             found.read = true;
         }

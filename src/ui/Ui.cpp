@@ -363,7 +363,7 @@ struct Ui::Impl : Rml::EventListener
         std::shared_ptr<const Image> picture;
         float progress = -1;
         std::string link;
-        bool opens = false;
+        bool opens = false, live = false;
     };
     std::map<std::string, std::vector<std::string>> links; // of the rows as they are drawn
     // Pictures come in later one by one: they are set on their rows, which are not built anew under the user's hands
@@ -422,7 +422,7 @@ struct Ui::Impl : Rml::EventListener
     {
         std::vector<Line> lines;
         for (const UiRow& r : list.rows)
-            lines.push_back({ cmd, r.title, r.detail, r.length, r.picture, -1, r.link, r.opens });
+            lines.push_back({ cmd, r.title, r.detail, r.length, r.picture, -1, r.link, r.opens, r.live });
         return lines;
     }
 
@@ -594,7 +594,11 @@ struct Ui::Impl : Rml::EventListener
         Attribute("openyt", "data-tip", With(text::SiteTip, "{address}", text::Sites[0].shown));
         Show("openytnote", start && !s.siteNote.empty());
         Words("openytnote", s.siteNote);
-        Rows("found", side ? "onair" : home ? "tile" : "row", Lines(list, "found"));
+        std::vector<Line> lines = Lines(list, "found");
+        for (Line& l : lines)
+            if (side && !l.length.empty()) // these rows have no picture to stand on
+                l.detail = l.live ? l.length + (l.detail.empty() ? "" : " \xC2\xB7 " + l.detail) : (l.detail.empty() ? "" : l.detail + " \xC2\xB7 ") + l.length;
+        Rows("found", side ? "onair" : home ? "tile" : "row", lines);
     }
 
     void FillAccount(bool shown)

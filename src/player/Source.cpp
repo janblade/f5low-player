@@ -45,6 +45,14 @@ std::string LengthText(double seconds)
     return length;
 }
 
+std::vector<Row> Page::Rows() const
+{
+    std::vector<Row> all;
+    for (const Section& s : sections)
+        all.insert(all.end(), s.rows.begin(), s.rows.end());
+    return all;
+}
+
 std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
 {
     std::erase_if(rows, [&](const Row& r) {
@@ -57,12 +65,35 @@ std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
     for (Row& r : rows)
     {
         r.title = CleanTitle(r.title);
-        for (std::string* text : { &r.detail, &r.head, &r.none })
+        for (std::string* text : { &r.detail, &r.head })
             *text = CleanTitle(*text, 300);
+        // YouTube's address is made of the video's checked id; any other has to be on a server the source names
+        if (!(youtube::VideoId(r.picture) && source.claims(r.picture)) && !youtube::PictureAddress(r.picture, source.pictureHosts))
+            r.picture.clear();
         if (!(r.duration > 0 && r.duration < 1e7))
             r.duration = 0;
     }
     return rows;
+}
+
+Page Checked(const Source& source, Page page)
+{
+    page.head = CleanTitle(page.head, 300);
+    if (page.sections.size() > MostSections)
+        page.sections.resize(MostSections);
+    size_t room = MostRows;
+    for (Section& s : page.sections)
+    {
+        if (s.as < AsList || s.as > AsChips)
+            s.as = AsList;
+        for (std::string* text : { &s.head, &s.hint, &s.none })
+            *text = CleanTitle(*text, 300);
+        s.rows = Checked(source, std::move(s.rows));
+        if (s.rows.size() > room)
+            s.rows.resize(room);
+        room -= s.rows.size();
+    }
+    return page;
 }
 
 Resolved Checked(const Source& source, const std::string& link, Resolved r)

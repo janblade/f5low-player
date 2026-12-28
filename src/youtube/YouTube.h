@@ -93,6 +93,8 @@ constexpr int kPlaylist = 200; // of a playlist
 std::vector<Found> List(const std::filesystem::path& folder, const std::string& channel, const std::string& words, const std::atomic<bool>& cancel);
 std::vector<Found> Playlist(const std::filesystem::path& folder, const std::string& id, const std::atomic<bool>& cancel);
 std::string FetchPicture(const std::string& link, const std::atomic<bool>& cancel); // a video's small preview, a JPEG not yet looked at
+bool PictureAddress(const std::string& address, const std::vector<std::string>& hosts); // https, and on exactly one of these servers
+std::string FetchPictureAt(const std::string& address, const std::vector<std::string>& hosts, const std::atomic<bool>& cancel); // as above; "" from elsewhere
 
 // The one to start with: the highest that is not above the screen; if none reaches it, the highest there is. More than 60
 // pictures a second never. -1: the list is empty.

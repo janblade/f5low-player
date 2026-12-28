@@ -18,9 +18,9 @@ inline void Never(const std::atomic<bool>& cancel)
     throw youtube::Cancelled();
 }
 
-inline std::vector<player::Row> Open(const std::filesystem::path&, const std::string& id, const player::Key& key, const std::atomic<bool>& cancel)
+inline player::Page Open(const std::filesystem::path&, const std::string& id, const player::Key& key, const std::atomic<bool>& cancel)
 {
-    using player::Row;
+    using player::Page, player::Row, player::Section;
     if (id == "never" || id == "snever")
         Never(cancel);
     if (id == "key" && key.access.empty())
@@ -31,16 +31,35 @@ inline std::vector<player::Row> Open(const std::filesystem::path&, const std::st
     if (id == "many")
         for (int k = 0; k < 10000; ++k)
             rows.push_back({ .id = Site + std::to_string(k), .title = "x" });
+    if (id == "sections") // ten thousand of them, with more rows than anybody needs
+    {
+        Page page { .head = Hostile, .sections = std::vector<Section>(10000, Section { .rows = std::vector<Row>(100, Row { .id = std::string(Site) + "film", .title = "x" }) }) };
+        page.sections[0] = { .as = 77, .head = Hostile + std::string(100000, 'x'), .hint = Hostile, .none = Hostile };
+        page.sections[1].as = -1, page.sections[1].head = "<h2 id=\"evil\">";
+        return page;
+    }
+    if (id == "feed") // several named rows, as a service's front page has them
+        return { .sections = { { .as = player::AsPosters, .head = "New", .rows = { { .id = "shelf", .title = "A", .opens = true } } },
+                               { .as = player::AsPosters, .head = "Old", .none = "Nothing old." },
+                               { .as = player::AsPictureList, .head = "Parts", .rows = { { .id = std::string(Site) + "film", .title = "B" } } } } };
+    if (id == "pictures")
+    {
+        for (const char* picture : { "https://pictures.made-up.example/a.jpg", "https://evil.example/a.jpg", "http://pictures.made-up.example/a.jpg", "https://pictures.made-up.example.evil.org/a.jpg",
+                                     "https://pictures.made-up.example@evil.example/a.jpg", "https://pictures.made-up.example:8080/a.jpg", "https://x.pictures.made-up.example/a.jpg", "file:///C:/a.jpg",
+                                     "C:\\a.jpg", "https://www.youtube.com/watch?v=abcdefghij1", "https://pictures.made-up.example/a b" })
+            rows.push_back({ .id = std::string(Site) + "film", .title = "x", .picture = picture });
+        return { .sections = { { .rows = rows } } };
+    }
     if (!id.empty())
-        return rows;
+        return { .sections = { { .rows = rows } } };
     const std::string site = Site;
     rows.push_back({ .id = site + "film", .title = Hostile + std::string(100000, 'x'), .detail = Hostile, .duration = -1 });
-    rows.push_back({ .id = "shelf", .title = "A shelf", .duration = 1e300, .opens = true, .head = Hostile, .none = "Nothing\nhere" });
+    rows.push_back({ .id = "shelf", .title = "A shelf", .duration = 1e300, .opens = true, .head = Hostile });
     for (const char* odd : { "", "C:\\Windows\\win.ini", "file:///C:/x.mp4", "https://example.org/x", "http://made-up.example/film", "https://192.168.1.1/x", "https://made-up.example/a b", "javascript:x" })
         rows.push_back({ .id = odd, .title = "not its own to play" });
     for (const std::string& odd : { std::string(), std::string("a\nb"), std::string(5000, 'x') })
         rows.push_back({ .id = odd, .title = "no page", .opens = true });
-    return rows;
+    return { .sections = { { .none = "Nothing\nhere", .rows = rows } } };
 }
 
 inline player::Resolved Resolve(const std::filesystem::path&, const std::string& link, const youtube::Decodes&, const std::atomic<bool>& cancel)
@@ -112,6 +131,7 @@ inline player::Source Source()
     s.open = Open;
     s.resolve = Resolve;
     s.signIn = SignIn();
+    s.pictureHosts = { "pictures.made-up.example" };
     return s;
 }
 } // namespace made_up

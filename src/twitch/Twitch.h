@@ -36,7 +36,8 @@ struct Entry // of a search, or of a list opened from one
     std::string detail; // Live: the stream's title. Video: whose, and
     std::string date;   // of which day, 2026-12-28; or empty
     double duration = 0;
-    std::string link;   // Live, Video
+    std::string link;    // Live, Video
+    std::string picture; // Live (of the followed channels), Video: as Twitch says it, for 320x180. Not checked here
 };
 
 // All throw a sentence for the user, or youtube::Cancelled. Nothing in it is a key.
@@ -51,7 +52,7 @@ struct Service
     // take it. Throws too if it can do more than read the followed channels.
     bool Validate(Key& key, const std::atomic<bool>& cancel) const;
     bool Renew(Key& key, const std::atomic<bool>& cancel) const; // works once for a key: keep the new one at once. False: refused
-    bool Live(const Key& key, std::vector<youtube::Found>& live, const std::atomic<bool>& cancel) const; // the first 20. False: as Validate
+    bool Live(const Key& key, std::vector<Entry>& live, const std::atomic<bool>& cancel) const; // the first 20. False: as Validate
     // Games whose name begins with the words, then the channels Twitch finds by their name; one that is live comes twice, Live
     // first. Twitch has no search in the titles of videos. At most kListed. False: as Validate
     bool Search(const Key& key, const std::string& words, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;

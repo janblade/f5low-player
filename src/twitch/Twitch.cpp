@@ -88,6 +88,20 @@ double Seconds(const std::string& s) // "3h8m33s"; 0: something else
     return digits ? 0 : all;
 }
 
+std::string PictureOf(const JsonObject& o) // the address has "{width}x{height}" in it, of a video "%{width}x%{height}"
+{
+    std::string s = winrt::to_string(Text(o, L"thumbnail_url"));
+    for (const auto& [mark, size] : { std::pair("{width}", "320"), std::pair("{height}", "180") })
+        if (size_t at = s.find(mark); at != std::string::npos)
+        {
+            size_t length = strlen(mark);
+            if (at > 0 && s[at - 1] == '%')
+                --at, ++length;
+            s.replace(at, length, size);
+        }
+    return s.size() > 2000 || s.find_first_of("{}") != std::string::npos ? std::string() : s;
+}
+
 std::string Day(const std::string& s) // of "2026-12-28T10:11:12Z"
 {
     if (s.size() < 10)
@@ -187,7 +201,7 @@ bool Service::Renew(Key& key, const std::atomic<bool>& cancel) const
     return true;
 }
 
-bool Service::Live(const Key& key, std::vector<Found>& found, const std::atomic<bool>& cancel) const
+bool Service::Live(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
 {
     const Answer a = call({ "https://api.twitch.tv/helix/streams/followed?first=" + std::to_string(kListed) + "&user_id=" + Encoded(key.id), key.access, "" }, clientId, cancel);
     Refused(a);
@@ -201,7 +215,7 @@ bool Service::Live(const Key& key, std::vector<Found>& found, const std::atomic<
         const std::string name = Title(Text(o, L"user_name")), title = Title(Text(o, L"title"));
         const std::string link = "https://www.twitch.tv/" + login;
         if (found.size() < kListed && Login(login) && PageLink(link) == link)
-            found.push_back({ link, name.empty() ? login : name, title, 0, true });
+            found.push_back({ Entry::Live, "", name.empty() ? login : name, title, "", 0, link, PictureOf(o) });
     });
     return true;
 }
@@ -259,7 +273,7 @@ bool Service::Videos(const Key& key, bool ofGame, const std::string& id, std::ve
         const std::string link = "https://www.twitch.tv/videos/" + winrt::to_string(Text(o, L"id")), title = Title(Text(o, L"title"));
         if (found.size() < kListed && PageLink(link) == link)
             found.push_back({ Entry::Video, "", title.empty() ? "Twitch" : title, Title(Text(o, L"user_name")), Day(winrt::to_string(Text(o, L"created_at"))),
-                              Seconds(winrt::to_string(Text(o, L"duration"))), link });
+                              Seconds(winrt::to_string(Text(o, L"duration"))), link, PictureOf(o) });
     });
     return true;
 }

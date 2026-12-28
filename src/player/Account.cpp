@@ -433,7 +433,7 @@ struct Account::Shared
 
     // Opens a page with the key, which is looked at or renewed where it has to be.
     // False: nobody is connected any more. began: what `generation` was
-    bool Asked(const std::string& page, std::vector<Row>& rows, int& began, const std::atomic<bool>& mine)
+    bool Asked(const std::string& page, Page& got, int& began, const std::atomic<bool>& mine)
     {
         Key own;
         bool old = false;
@@ -447,7 +447,7 @@ struct Account::Shared
         const auto open = [&] {
             try
             {
-                rows = Checked(source, source.open({}, page, own, mine));
+                got = Checked(source, source.open({}, page, own, mine));
                 return true;
             }
             catch (const NeedsSignIn&)
@@ -468,19 +468,19 @@ struct Account::Shared
             std::lock_guard lock(m);
             page = videos ? view.of.id : "s" + words;
         }
-        std::vector<Row> rows;
+        Page got;
         int began = 0;
-        if (!Asked(page, rows, began, mine))
+        if (!Asked(page, got, began, mine))
             return;
         std::lock_guard lock(m);
         if (mine || began != generation)
             throw Cancelled();
-        (videos ? view.videos : view.found).rows = std::move(rows);
+        (videos ? view.videos : view.found).page = std::move(got);
     }
 
     void Following(const std::atomic<bool>& mine)
     {
-        std::vector<Row> live;
+        Page live;
         int began = 0;
         if (!Asked("", live, began, mine))
             return;

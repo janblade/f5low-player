@@ -17,9 +17,24 @@ struct Row // of a page: something to play, or another page
     std::string title, detail;
     double duration = 0; // seconds; 0: unknown
     bool live = false;
-    std::string picture; // for LinkBackend::picture; empty: none
+    std::string picture; // for LinkBackend::picture: a video's page, or an address on one of Source::pictureHosts; empty: none
     bool opens = false;
-    std::string head, none; // opens: what stands over that page, and what it says when it is empty
+    std::string head; // opens: what stands over that page while it is on its way, or has no head of its own
+};
+
+struct Section
+{
+    int as = AsList; // RowsAs
+    std::string head, hint;
+    std::string none; // what it says without rows; the first sentence stands out
+    std::vector<Row> rows;
+};
+
+struct Page // drawn from top to bottom
+{
+    std::string head;
+    std::vector<Section> sections;
+    std::vector<Row> Rows() const; // of all sections, in their order
 };
 
 struct Resolved
@@ -78,9 +93,10 @@ struct Source
     // For a link to play or a page's id; an empty one: the source itself. Fast, asks nobody. folder: the add-on's
     std::function<Readiness(const std::filesystem::path& folder, const std::string& id)> ready;
     // Pages: "" is what the source has to show by itself, 's' and words what a search finds, every other id is the source's own
-    std::function<std::vector<Row>(const std::filesystem::path& folder, const std::string& id, const Key& key, const std::atomic<bool>& cancel)> open;
+    std::function<Page(const std::filesystem::path& folder, const std::string& id, const Key& key, const std::atomic<bool>& cancel)> open;
     std::function<Resolved(const std::filesystem::path& folder, const std::string& link, const youtube::Decodes& gpu, const std::atomic<bool>& cancel)> resolve;
     SignIn signIn; // begin empty: none
+    std::vector<std::string> pictureHosts; // the servers its rows' pictures may come from, over https. Fixed: never from an answer
 };
 
 const Source* ById(const std::vector<Source>& sources, int id);
@@ -90,8 +106,10 @@ const Source* ClaimedBy(const std::vector<Source>& sources, const std::string& l
 std::string LengthText(double seconds); // "1:02:03"; empty: not known
 
 // What a source answered, made fit for the window: texts without what cannot be seen, and cut; rows with an odd id, or
-// to play something that is not the source's own, left out.
+// to play something that is not the source's own, left out; no picture from elsewhere; not too much of anything.
+constexpr size_t MostSections = 40, MostRows = 1000; // of a page
 std::vector<Row> Checked(const Source& source, std::vector<Row> rows);
+Page Checked(const Source& source, Page page);
 // Throws a sentence if a link's stream is anything but https: it would be a file of this computer.
 Resolved Checked(const Source& source, const std::string& link, Resolved resolved);
 std::string CleanTitle(const std::string& text, int most = 200);

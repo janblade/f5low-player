@@ -386,21 +386,30 @@ void Presenter::Look(Lookup& l, const std::string& key)
     l.key = key;
     l.loading = false;
     l.error.clear();
-    l.found.clear();
+    l.page = {};
     _dirty = true;
     if (key.empty())
         return;
     std::erase_if(_listed, [now = Clock::Qpc()](const auto& old) { return now - old.second.first > 15 * 60; });
-    if (const auto at = _listed.find(key); at != _listed.end())
-    {
-        l.found = at->second.second;
-        if (key[0] == 'c')
-            std::erase_if(l.found, [this](const player::Row& f) { return f.id == _file; });
-        return;
-    }
+    if (const auto at = _listed.find({ l.source, key }); at != _listed.end())
+        return TakePage(l, at->second.second);
     l.loading = true;
     Event(key[0] == 'c' ? "list channel" : key[0] == 'p' ? "list playlist" : "list search");
-    l.links->Start(player::Links::Job::List, key, {}, player::SourceYouTube);
+    l.links->Start(player::Links::Job::List, key, {}, l.source);
+}
+
+void Presenter::TakePage(Lookup& l, player::Page page)
+{
+    l.page = std::move(page);
+    if (l.key[0] == 'c') // not what is open
+        for (player::Section& s : l.page.sections)
+            std::erase_if(s.rows, [this](const player::Row& f) { return f.id == _file; });
+}
+
+const std::vector<player::Row>& Presenter::Playlist() const
+{
+    static const std::vector<player::Row> none;
+    return _playlist.page.sections.empty() ? none : _playlist.page.sections.front().rows;
 }
 
 bool Presenter::LookupNews(Lookup& l)
@@ -411,11 +420,9 @@ bool Presenter::LookupNews(Lookup& l)
     l.loading = false;
     l.error = news->needsAddOn ? std::string(text::ListNeedsAddOn) : news->error;
     if (l.error.empty())
-        _listed[l.key] = { Clock::Qpc(), news->rows };
-    l.found = std::move(news->rows);
-    if (l.key[0] == 'c')
-        std::erase_if(l.found, [this](const player::Row& f) { return f.id == _file; });
-    Event("listed " + std::to_string(l.found.size()) + (l.error.empty() ? "" : ": " + l.error));
+        _listed[{ l.source, l.key }] = { Clock::Qpc(), news->page };
+    TakePage(l, std::move(news->page));
+    Event("listed " + std::to_string(l.page.Rows().size()) + (l.error.empty() ? "" : ": " + l.error));
     return true;
 }
 
@@ -429,10 +436,10 @@ void Presenter::AccountNews()
         if (!now.problem.empty() && now.problem != _twitch.problem)
             Event("twitch: " + now.problem);
         if (now.listed && !now.loading && _twitch.loading)
-            Event("twitch: " + std::to_string(now.live.size()) + " live");
+            Event("twitch: " + std::to_string(now.live.Rows().size()) + " live");
         for (const auto& [is, was] : { std::pair(&now.found, &_twitch.found), std::pair(&now.videos, &_twitch.videos) })
             if (is->done && was->loading)
-                Event("twitch: " + (is->problem.empty() ? std::to_string(is->rows.size()) + " found" : is->problem)); // not what
+                Event("twitch: " + (is->problem.empty() ? std::to_string(is->page.Rows().size()) + " found" : is->problem)); // not what
         _twitch = std::move(now);
         _dirty = true;
     }
@@ -443,16 +450,16 @@ void Presenter::AccountNews()
 
 int Presenter::InList() const
 {
-    for (size_t k = 0; k < _playlist.found.size(); ++k)
-        if (_playlist.found[k].id == _file)
+    for (size_t k = 0; k < Playlist().size(); ++k)
+        if (Playlist()[k].id == _file)
             return static_cast<int>(k);
     return -1;
 }
 
 void Presenter::PlayInList(int at)
 {
-    if (at >= 0 && at < static_cast<int>(_playlist.found.size()) && _step == LinkStep::None)
-        Follow(std::string(_playlist.found[at].id), _playlist.key.substr(1));
+    if (at >= 0 && at < static_cast<int>(Playlist().size()) && _step == LinkStep::None)
+        Follow(std::string(Playlist()[at].id), _playlist.key.substr(1));
 }
 
 // At the end of a playlist's video the next one starts after 5 s, unless the user says no. If it does not start, it is not tried again.
@@ -495,7 +502,7 @@ void Presenter::Lists()
         _dirty = true;
     std::vector<std::string> links;
     for (const Lookup* l : { &_search, &_channel })
-        for (const player::Row& f : l->found)
+        for (const player::Row& f : l->page.Rows())
             if (!f.picture.empty())
                 links.push_back(f.picture);
     if (AtEnd() && Neighbour(1))
@@ -582,8 +589,8 @@ void Presenter::OfferCopied()
 // The end card's rows: what comes next in the playlist
 std::vector<player::Row> Presenter::Following() const
 {
-    const auto from = _playlist.found.begin() + InList() + 1;
-    return { from, from + (std::min<ptrdiff_t>)(_playlist.found.end() - from, youtube::kListed) };
+    const auto from = Playlist().begin() + InList() + 1;
+    return { from, from + (std::min<ptrdiff_t>)(Playlist().end() - from, youtube::kListed) };
 }
 
 UiList Presenter::Show(const Lookup& l) const
@@ -592,17 +599,17 @@ UiList Presenter::Show(const Lookup& l) const
     out.loading = l.loading;
     out.done = !l.key.empty() && !l.loading;
     out.error = l.error;
-    out.rows = Rows(l.found);
+    out.rows = Rows(l.page.Rows());
     return out;
 }
 
-UiList Presenter::Show(const player::Account::Results& r) const { return { Rows(r.rows), r.loading, r.done, r.problem }; }
+UiList Presenter::Show(const player::Account::Results& r) const { return { Rows(r.page.Rows()), r.loading, r.done, r.problem }; }
 
 std::vector<UiRow> Presenter::Rows(const std::vector<player::Row>& rows) const
 {
     std::vector<UiRow> out;
     for (const player::Row& r : rows)
-        out.push_back({ r.title, r.detail, r.live ? text::Live : player::LengthText(r.duration), _pictures->Get(r.picture), r.id, r.opens });
+        out.push_back({ r.title, r.detail, r.live ? text::Live : player::LengthText(r.duration), _pictures->Get(r.picture), r.id, r.opens, r.live });
     return out;
 }
 
@@ -712,7 +719,7 @@ void Presenter::LinkNews()
     }
     if (_file.empty() && news->error.empty() && !news->rows.empty()) // the link was the playlist's
     {
-        _listed["p" + _askedList] = { Clock::Qpc(), news->rows };
+        _listed[{ _playlist.source, "p" + _askedList }] = { Clock::Qpc(), player::Page { .sections = { { .rows = news->rows } } } };
         _link = news->video.link;
     }
     if (Live() && (player::StreamOver(news->error) || (news->error.empty() && !news->video.live && !_over)))
@@ -1225,16 +1232,16 @@ UiState Presenter::State(const PlayerStatus& status)
     s.found = Show(_search);
     s.accountOffered = _twitch.offered;
     s.accountName = _twitch.name;
-    s.onAir = { Rows(_twitch.live), _twitch.loading, _twitch.listed, _twitch.signing ? std::string() : _twitch.problem };
+    s.onAir = { Rows(_twitch.live.Rows()), _twitch.loading, _twitch.listed, _twitch.signing ? std::string() : _twitch.problem };
     s.twitch = Show(_twitch.found);
     s.opened = _twitch.opened;
     s.inside = Show(_twitch.videos);
     s.insideHead = _twitch.of.head;
-    s.insideNone = _twitch.of.none;
+    s.insideNone = _twitch.videos.page.sections.empty() ? std::string() : _twitch.videos.page.sections.front().none;
     s.previous = Neighbour(-1), s.next = Neighbour(1);
     s.inList = s.previous || s.next;
     if (_nextAt > 0 && s.next)
-        s.upNext = static_cast<float>((std::max)(_nextAt - Clock::Qpc(), 0.01)), s.upTitle = _playlist.found[InList() + 1].title;
+        s.upNext = static_cast<float>((std::max)(_nextAt - Clock::Qpc(), 0.01)), s.upTitle = Playlist()[InList() + 1].title;
     if (s.ended && s.next)
     {
         s.channel = _resolved.channel.empty() ? text::ThisChannel : _resolved.channel;
@@ -1339,7 +1346,7 @@ void Presenter::Commands()
         case UiCommand::OpenInside:
             if (c.text.empty())
                 _account->Open(_twitch.of);
-            for (const player::Row& e : _twitch.found.rows)
+            for (const player::Row& e : _twitch.found.page.Rows())
                 if (e.opens && c.text == e.id)
                 {
                     _account->Open(e);

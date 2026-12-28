@@ -15,6 +15,9 @@ struct AddOnCalls
     std::vector<youtube::Found> (*list)(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel);
 };
 
+// The picture of a row (LinkBackend::picture): YouTube's by the video's id, Twitch's from its picture server, nothing else
+std::string FetchPicture(const std::string& picture, const std::atomic<bool>& cancel);
+
 // What no other claims: files, and links to other sites. Its pages: a folder's path, the videos in it
 Source LocalSource(const AddOnCalls& addOn);
 Source YouTubeSource(const AddOnCalls& addOn); // its pages: AddOnCalls::list's keys

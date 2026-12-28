@@ -108,7 +108,7 @@ struct Links::Shared
                     if (!source)
                         throw std::runtime_error("There is no such source of videos.");
                     if (r.job == Job::List)
-                        end.rows = Checked(*source, source->open(folder, r.id, {}, *r.cancel));
+                        end.page = Checked(*source, source->open(folder, r.id, {}, *r.cancel));
                     else
                     {
                         Resolved got = Checked(*source, r.id, source->resolve(folder, r.id, r.gpu, *r.cancel));

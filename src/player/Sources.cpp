@@ -8,6 +8,9 @@ namespace player
 {
 namespace
 {
+// Pictures of streams and videos come from this one (Get Followed Streams, Get Videos)
+std::vector<std::string> TwitchPictures() { return { "static-cdn.jtvnw.net" }; }
+
 std::vector<Row> Rows(const std::vector<youtube::Found>& found) // of YouTube videos
 {
     std::vector<Row> rows;
@@ -29,27 +32,27 @@ void ByAddOn(Source& s, const AddOnCalls& addOn)
     };
 }
 
-std::string With(std::string text, const std::string& name)
+std::string With(std::string text, const std::string& name, const std::string& mark = "{name}")
 {
-    const size_t at = text.find("{name}");
-    return at == std::string::npos ? text : text.replace(at, 6, name);
+    const size_t at = text.find(mark);
+    return at == std::string::npos ? text : text.replace(at, mark.size(), name);
 }
 
-Row Of(const twitch::Entry& e, bool ofGame) // ofGame: from the list of a game's videos
+Row Of(const twitch::Entry& e, bool ofChannel) // ofChannel: from the list of one channel's videos
 {
     using twitch::Entry;
     if (e.kind == Entry::Game)
-        return { .id = "g" + e.id, .title = e.name, .detail = text::TwitchGame, .opens = true, .head = With(text::GameTop, e.name), .none = text::GameNone };
+        return { .id = "g" + e.id, .title = e.name, .detail = text::TwitchGame, .opens = true, .head = With(text::GameTop, e.name) };
     if (e.kind == Entry::Channel)
-        return { .id = e.id, .title = e.name, .detail = text::TwitchPast, .opens = true, .head = With(text::PastOf, e.name), .none = text::PastNone };
-    const bool live = e.kind == Entry::Live;
-    std::string detail = live ? text::Live : "";
-    for (const std::string& more : { live || ofGame ? e.detail : "", LengthText(e.duration), live || ofGame ? "" : e.date })
-        if (!more.empty())
-            detail += (detail.empty() ? "" : " \xC2\xB7 ") + more;
-    return { .id = e.link, .title = e.name, .detail = detail };
+        return { .id = e.id, .title = e.name, .detail = text::TwitchPast, .opens = true, .head = With(text::PastOf, e.name) };
+    return { .id = e.link, .title = e.name, .detail = ofChannel && !e.date.empty() ? e.date : e.detail, .duration = e.duration, .live = e.kind == Entry::Live, .picture = e.picture };
 }
 } // namespace
+
+std::string FetchPicture(const std::string& picture, const std::atomic<bool>& cancel)
+{
+    return youtube::VideoId(picture) ? youtube::FetchPicture(picture, cancel) : youtube::FetchPictureAt(picture, TwitchPictures(), cancel);
+}
 
 Source LocalSource(const AddOnCalls& addOn)
 {
@@ -72,10 +75,10 @@ Source LocalSource(const AddOnCalls& addOn)
         const FolderVideos found = VideosIn(std::wstring(winrt::to_hstring(id)));
         if (!found.read)
             throw std::runtime_error(text::FolderGone);
-        std::vector<Row> rows;
+        Section videos { .none = text::FolderEmpty };
         for (const std::wstring& name : found.names)
-            rows.push_back({ .id = id + (id.ends_with('\\') ? "" : "\\") + winrt::to_string(name), .title = winrt::to_string(name) });
-        return rows;
+            videos.rows.push_back({ .id = id + (id.ends_with('\\') ? "" : "\\") + winrt::to_string(name), .title = winrt::to_string(name) });
+        return Page { .sections = { std::move(videos) } };
     };
     return s;
 }
@@ -88,7 +91,7 @@ Source YouTubeSource(const AddOnCalls& addOn)
     s.claims = [](const std::string& link) { return youtube::SiteOf(link) == youtube::Site::YouTube; };
     ByAddOn(s, addOn);
     s.open = [addOn](const std::filesystem::path& folder, const std::string& id, const Key&, const std::atomic<bool>& cancel) {
-        return Rows(addOn.list(folder, id, cancel));
+        return Page { .sections = { { .as = AsGrid, .none = id.starts_with('s') ? text::FindNone : text::ChannelNone, .rows = Rows(addOn.list(folder, id, cancel)) } } };
     };
     return s;
 }
@@ -108,20 +111,20 @@ Source TwitchSource(const AddOnCalls& addOn, const twitch::Service& service)
         return { Readiness::NeedsSignIn, {} };
     };
     s.open = [service](const std::filesystem::path&, const std::string& id, const Key& key, const std::atomic<bool>& cancel) {
-        std::vector<Row> rows;
-        std::vector<youtube::Found> live;
         std::vector<twitch::Entry> found;
-        const bool game = id.starts_with('g');
-        if (key.access.empty() || !(id.empty()               ? service.Live(key, live, cancel)
-                                    : id.starts_with('s') ? service.Search(key, id.substr(1), found, cancel)
-                                                          : service.Videos(key, game, id.substr(game), found, cancel)))
+        const bool game = id.starts_with('g'), search = id.starts_with('s');
+        if (key.access.empty() || !(id.empty() ? service.Live(key, found, cancel)
+                                    : search   ? service.Search(key, id.substr(1), found, cancel)
+                                               : service.Videos(key, game, id.substr(game), found, cancel)))
             throw NeedsSignIn();
-        for (const youtube::Found& f : live)
-            rows.push_back({ .id = f.link, .title = f.title, .detail = f.channel, .live = true });
+        Section all = id.empty() ? Section { .as = AsPosters, .head = text::LiveHead, .hint = With(text::LiveHint, std::to_string(youtube::kListed), "{n}"), .none = text::LiveNone }
+                      : search   ? Section { .none = text::TwitchNone }
+                                 : Section { .as = AsGrid, .none = game ? text::GameNone : text::PastNone };
         for (const twitch::Entry& e : found)
-            rows.push_back(Of(e, game));
-        return rows;
+            all.rows.push_back(Of(e, !id.empty() && !search && !game));
+        return Page { .sections = { std::move(all) } };
     };
+    s.pictureHosts = TwitchPictures();
     s.signIn = { [service](const auto& cancel) { return service.Begin(cancel); },
                  [service](const Code& code, Key& key, const auto& cancel) { return service.Ask(code, key, cancel); },
                  [service](Key& key, const auto& cancel) { return service.Validate(key, cancel); },

@@ -166,6 +166,7 @@ inline constexpr const char* Next = "Next in the playlist (Page Down)";
 inline constexpr const char* ThisChannel = "this channel";
 inline constexpr const char* ListFailed = "The list did not load.";
 inline constexpr const char* ListNone = "This channel shows no other videos.";
+inline constexpr const char* ChannelNone = "This channel shows no videos.";
 inline constexpr const char* RefusedHead = "{service} did not play this video";
 inline constexpr const char* OpenInBrowser = "Open in browser";
 // Sites opened in the computer's own browser. Only ones whose videos were seen to play here

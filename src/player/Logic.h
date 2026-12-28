@@ -143,6 +143,16 @@ enum Tab
 // The tab a source shows when it is picked, or at the start: its last one, but never an empty Recents.
 constexpr int OpensOn(int last, bool recentsEmpty) { return recentsEmpty ? TabBrowse : last; }
 
+// How the rows of a page's section are shown (Source.h: Section)
+enum RowsAs
+{
+    AsList,        // one line each
+    AsGrid,        // pictures, four in a row
+    AsPosters,     // one row of pictures that scrolls sideways
+    AsPictureList, // one line each, with a small picture
+    AsChips,       // names only
+};
+
 // What a key does on Home. The bar and the tabs are one stop each; View is what the tab shows.
 enum class HomePlace
 {

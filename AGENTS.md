@@ -52,6 +52,23 @@ pushed can be read and copied by anyone, for good.
   codes and the account's name are in no log. A key that can do more than read the followed channels is refused. What the
   sign-in card says must stay true: change the text with the code. The client ID in `src/twitch/Twitch.h` is no secret; a
   client secret must never be in this repository.
+- Crunchyroll: the key is kept in `crunchyroll.key`, encrypted by Windows for this user, and goes to Crunchyroll's one
+  server only (`crunchyroll::GetsKey`). The registration is read from `crunchyroll.client` in the player's data folder,
+  which the person puts there: no registration, client secret or key of Crunchyroll's own apps is ever in this
+  repository, in a test or in a document, and `crunchyroll.client` and `*.key` stay in `.gitignore`. The page of the
+  sign-in is built by the player from a checked code, never taken from an answer. Keys, codes, the account's name and
+  its e-mail address are in no log; the e-mail address is neither shown nor kept. What the sign-in card says must stay
+  true: change the text with the code. The documents in `docs/` about Crunchyroll hold shapes of calls and answers
+  only: no account's values.
+- What was watched is private: `recent.txt`, `history.txt` (YouTube's and Twitch's videos and channels) and
+  `folders.txt` (the folders videos were opened from) stay in the player's data folder, bounded in size, and are never
+  sent anywhere. A remembered folder is listed without following links; one that is not on a drive of this PC is read
+  only when the person opens it. Names from these files and from a source's answers are untrusted text.
+- Pictures beside a video's name are fetched over https from the servers each source names in the code
+  (`pictureHosts` in `src/player/Sources.cpp`), never from one that an answer names, and only within the memory budget
+  of `src/player/Pictures.cpp`.
+- A new source is built from `src/player/Source.h` and answers through `Checked`: no source hands the window text,
+  addresses or sizes that were not checked there.
 - Programs are started without a shell, with checked arguments; downloaded ones are checked against their hash.
 
 ## Where things are
@@ -60,9 +77,10 @@ pushed can be read and copied by anyone, for good.
 |---|---|
 | `src/media`, `src/audio`, `src/subs` | reading, decoding, sound, subtitles |
 | `src/twitch` | the sign-in at Twitch, the followed channels that are live |
+| `src/crunchyroll` | the sign-in at Crunchyroll, what the account watched, its shelves, search and shows; nothing plays |
 | `src/fg`, `src/nr`, `src/upscale` | frame generators, Neural Rendering, enlarging |
 | `src/pipeline` | from the file to timed pictures; threads |
-| `src/player` | the window, input, settings, links in the window |
+| `src/player` | the window, input, settings, links in the window; the sources of Home (`Source.h`, `Sources.cpp`), accounts and their keys (`Account.cpp`), the lists the player remembers (`History.cpp`, `Folders.cpp`), pictures of rows (`Pictures.cpp`) |
 | `src/youtube` | yt-dlp and Deno: installing them, asking them for a link's streams |
 | `src/ui`, `ui/` | the controls (plan and keys: `docs/UI.md`) |
 | `tests`, `tools` | tests; fetching dependencies, checks |

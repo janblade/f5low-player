@@ -158,13 +158,21 @@ void Presenter::RunPosted()
 LRESULT Presenter::HitTest(int x, int y)
 {
     std::lock_guard lock(_uiMutex);
+    const int px = int(x / _scale), py = int(y / _scale); // the pointer speaks in window pixels, the Ui in its own
     if (!_ui)
-        return y < 48 * _scale ? HTCAPTION : HTCLIENT; // still a window that can be moved
+        return py < 48 ? HTCAPTION : HTCLIENT; // still a window that can be moved
     int bx = 0, by = 0;
-    const float half = 24 * _scale;
-    if (_ui->Find("maxbtn", bx, by) && std::abs(x - bx) <= half && std::abs(y - by) <= half)
+    const int half = 24;
+    if (_ui->Find("maxbtn", bx, by) && std::abs(px - bx) <= half && std::abs(py - by) <= half)
         return HTMAXBUTTON;
-    return _ui->DragArea(x, y) ? HTCAPTION : HTCLIENT;
+    return _ui->DragArea(px, py) ? HTCAPTION : HTCLIENT;
+}
+
+void Presenter::MouseAt(int x, int y)
+{
+    std::lock_guard lock(_uiMutex);
+    if (_ui)
+        _ui->MouseMove(int(x / _scale), int(y / _scale));
 }
 
 void Presenter::Event(const std::string& text, bool often)

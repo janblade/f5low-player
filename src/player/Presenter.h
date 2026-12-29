@@ -69,6 +69,7 @@ class Presenter
     // A file, or a link to a video on the internet; any other "://" text is refused.
     void Open(const std::string& text);
     void Input(const std::function<void(Ui&)>& input);
+    void MouseAt(int x, int y); // the pointer in window pixels; the Ui thinks in its own density-independent ones
     void Resize(int width, int height);
     void SetScale(float scale);
     void SetScreen(double hz, uint32_t width, uint32_t height);

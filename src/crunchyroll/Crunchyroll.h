@@ -36,10 +36,11 @@ using player::Code; // its page is made here, whatever Crunchyroll names: https:
 using player::Key;  // without a name if the account's profile tells none. Its e-mail address is never read
 using player::Said;
 
-struct Entry // an episode, or a show; one of `id` and `series` is there. Ids are letters and digits
+struct Entry // an episode, a show, or a page of its own; one of `id`, `series` and `link` is there. Ids are letters and digits
 {
     std::string id;             // the episode's
     std::string series, season; // may be unknown
+    std::string link;           // of a thing that is neither an episode nor a show (an artist page): its address, without the query
     std::string title, show, seasonName;
     int number = 0, seasonNumber = 0; // 0: unknown
     double duration = 0, position = 0; // seconds

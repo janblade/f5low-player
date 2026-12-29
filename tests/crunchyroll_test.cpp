@@ -42,7 +42,10 @@ const std::string Good[Calls] = {
         Panel("GEP3", "GSHOW", "GSEASON", "x", 3) + "}],\"meta\":{},\"total\":2}",
     "200 {\"data\":[{\"panel\":" + Panel("GEP9", "GOTHER", "GSEASON2", "nine", 9) + "}],\"total\":1}",
     R"(200 {"data":[{"id":"hero-1","title":"New this week","resource_type":"hero_carousel","items":[{"id":100055,"images":{"landscape_poster":"https://static.crunchyroll.com/wide.png","portrait_poster":"https://static.crunchyroll.com/tall.png"},"link":"https://www.crunchyroll.com/watch/GEP7/words"},
-        {"id":2,"title":"A show","images":{},"link":"https://www.crunchyroll.com/series/GFEED"},{"id":3,"link":"https://evil.example/watch/GEVIL"}]},{"id":"empty","title":"Nothing","items":[]}],"meta":{},"total":16})",
+        {"id":2,"title":"A show","images":{},"link":"https://www.crunchyroll.com/series/GFEED"},{"id":3,"link":"https://evil.example/watch/GEVIL"}]},
+        {"id":"picks","title":"Picks","items":[{"id":9,"title":"An artist","images":{},"link":"https://www.crunchyroll.com/artist/MA899F289/mwm"},
+        {"id":8,"title":"A video","images":{},"link":"https://www.crunchyroll.com/watch/musicvideo/MV58C48356/yes?utm_medium=x"}]},
+        {"id":"nameless","title":"","items":[{"id":7,"title":"x","images":{},"link":"https://www.crunchyroll.com/artist/MA58CBDFEB/arf"}]}],"meta":{},"total":16})",
     "200 {\"data\":[{\"type\":\"series\",\"items\":[{\"id\":\"GSHOW\",\"type\":\"series\",\"title\":\"Lantern Courier\"}]},{\"type\":\"episode\",\"items\":[" + Panel("GEP4", "GSHOW", "GSEASON", "x", 4) + "," +
         Panel("GEP9", "GOTHER", "GSEASON2", "nine", 9) + "]}],\"total\":3}",
     R"(200 {"data":[{"id":"GSHOW","title":"Lantern Courier","description":"A courier.\nAnd a lantern.","images":{"poster_tall":[[{"width":60,"height":90,"source":"https://static.crunchyroll.com/s.jpg"},{"width":240,"height":360,"source":"https://static.crunchyroll.com/m.jpg"},{"width":480,"height":720,"source":"https://static.crunchyroll.com/l.jpg"}]]}}],"total":1})",
@@ -241,20 +244,24 @@ void Pages()
     }
 
     const player::Page front = open("");
-    CHECK(front.sections.size() == 2 && front.sections[0].as == player::AsTall && front.sections[0].head == "New this week" && front.sections[0].rows.size() == 2 && front.sections[1].head == "Watchlist");
-    if (front.sections.size() == 2 && front.sections[0].rows.size() == 2 && front.sections[1].rows.size() == 1)
+    CHECK(front.sections.size() == 3 && front.sections[0].as == player::AsTall && front.sections[0].head == "New this week" && front.sections[0].rows.size() == 2 && front.sections[1].head == "Picks" && front.sections[2].head == "Watchlist");
+    if (front.sections.size() == 3 && front.sections[0].rows.size() == 2 && front.sections[1].rows.size() == 2 && front.sections[2].rows.size() == 1)
     {
-        const player::Row &episode = front.sections[0].rows[0], &show = front.sections[0].rows[1], &listed = front.sections[1].rows[0];
+        const player::Row &episode = front.sections[0].rows[0], &show = front.sections[0].rows[1], &listed = front.sections[2].rows[0];
+        const player::Row &artist = front.sections[1].rows[0], &video = front.sections[1].rows[1];
         CHECK(episode.id == "https://www.crunchyroll.com/watch/GEP7" && !episode.opens && episode.title == "New this week" && episode.picture == "https://static.crunchyroll.com/tall.png");
         CHECK(show.id == "vGFEED." && show.opens && show.head == "A show" && show.picture.empty());
         CHECK(listed.id == "vGOTHER.GSEASON2" && listed.opens && listed.title == "Lantern Courier");
+        // the live front page is curation: artists and music videos stand by their own address
+        CHECK(artist.id == "https://www.crunchyroll.com/artist/MA899F289/mwm" && !artist.opens && artist.title == "An artist");
+        CHECK(video.id == "https://www.crunchyroll.com/watch/musicvideo/MV58C48356/yes" && !video.opens && video.title == "A video");
     }
     Say(List, "503 x"); // the rows above are there all the same
-    CHECK(open("").sections.size() == 2 && open("").sections[1].none.starts_with("Crunchyroll is busy"));
+    CHECK(open("").sections.size() == 3 && open("").sections[2].none.starts_with("Crunchyroll is busy"));
     Say(List, "401 {}");
     CHECK(!Why([&] { open(""); }).empty());
     Say(List, R"(200 {"data":[]})");
-    CHECK(open("").sections[1].none == "Your watchlist is empty.");
+    CHECK(open("").sections[2].none == "Your watchlist is empty.");
 
     const player::Page found = open("slantern & c");
     CHECK(asked.back().url.find("search?q=lantern%20%26%20c&n=20") != std::string::npos);
@@ -409,7 +416,7 @@ void SignIn(const fs::path& file)
         CHECK(Until(a, [](const View& v) { return v.code == "ABCD12" && v.page == "https://www.crunchyroll.com/activate?code=ABCD12"; }));
         CHECK(Until(a, [](const View& v) { return v.connected && !v.signing && Both(v); }) && Count(First) == 2);
         const View v = a.Now();
-        CHECK(v.name == "Some One" && v.code.empty() && v.live.sections.size() == 2 && v.recents.page.Rows().size() == 2 && v.recents.problem.empty() && fs::exists(file));
+        CHECK(v.name == "Some One" && v.code.empty() && v.live.sections.size() == 3 && v.recents.page.Rows().size() == 2 && v.recents.problem.empty() && fs::exists(file));
         const Key key = player::Load(file);
         for (const std::string& kept : { key.access, key.refresh, key.login, key.id, key.pc, v.name, v.page, v.problem, Raw(file) })
             CHECK(kept.find("hidden") == std::string::npos);
@@ -465,7 +472,7 @@ void SignIn(const fs::path& file)
         CHECK(a.Now().connected && a.Now().name.empty());
         Say(Past, "503 x"); // one part fails, the other is there
         a.Look();
-        CHECK(Until(a, Both) && a.Now().recents.problem.starts_with("Crunchyroll is busy") && a.Now().problem.empty() && a.Now().live.sections.size() == 2);
+        CHECK(Until(a, Both) && a.Now().recents.problem.starts_with("Crunchyroll is busy") && a.Now().problem.empty() && a.Now().live.sections.size() == 3);
     }
     Say(Past, Good[Past]);
     {

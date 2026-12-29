@@ -176,8 +176,8 @@ std::string EpisodeLine(const crunchyroll::Entry& e)
 Row Card(const crunchyroll::Entry& e) // of a show in a row of upright pictures; an episode there stands for its show
 {
     const std::string name = e.show.empty() ? e.title : e.show, picture = e.tall.empty() ? e.wide : e.tall;
-    if (e.series.empty()) // not known which show it is of
-        return { .id = EpisodeLink(e), .title = name, .picture = picture };
+    if (e.series.empty()) // not known which show it is of: its own address, if it has one
+        return { .id = e.link.empty() ? EpisodeLink(e) : e.link, .title = name, .picture = picture };
     return { .id = "v" + e.series + "." + e.season, .title = name, .picture = picture, .opens = true, .head = name };
 }
 Section Cards(int as, const std::vector<crunchyroll::Entry>& found, const std::string& head, const char* none)

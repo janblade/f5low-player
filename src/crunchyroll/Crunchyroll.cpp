@@ -203,13 +203,32 @@ Entry Of(const JsonObject& o)
     else // the front page's own: only the address of its page says what it is
     {
         const std::string link = winrt::to_string(Text(o, L"link"));
-        for (const auto& [mark, to] : { std::pair("/watch/", &e.id), std::pair("/series/", &e.series) })
-            if (const size_t at = link.find(mark); link.starts_with("https://www.crunchyroll.com/") && at != std::string::npos)
+        if (link.starts_with("https://www.crunchyroll.com/"))
+        {
+            const std::string plain = link.substr(0, link.find_first_of("?#"));
+            if (const size_t at = link.find("/watch/"); at != std::string::npos)
             {
-                const std::string rest = link.substr(at + strlen(mark)), one = rest.substr(0, rest.find_first_of("/?#"));
-                if (Id(one))
-                    *to = one;
+                const std::string rest = link.substr(at + strlen("/watch/"));
+                const std::string one = rest.substr(0, rest.find_first_of("/?#"));
+                if (one == "musicvideo" && rest.size() > 11 && rest[10] == '/') // a music video's address has the word before its id
+                {
+                    const std::string two = rest.substr(11), id = two.substr(0, two.find_first_of("/?#"));
+                    if (Id(id))
+                        e.id = id, e.link = plain; // the address opens it as it is
+                }
+                else if (Id(one))
+                    e.id = one;
             }
+            else if (const size_t at = link.find("/series/"); at != std::string::npos)
+            {
+                const std::string rest = link.substr(at + strlen("/series/"));
+                const std::string one = rest.substr(0, rest.find_first_of("/?#"));
+                if (Id(one))
+                    e.series = one;
+            }
+            else // artists, channels and collections: their address is all there is
+                e.link = plain;
+        }
     }
     e.title = Title(Text(o, L"title"));
     const JsonObject images = Inside(o, L"images");
@@ -222,7 +241,7 @@ Entry InPanel(const JsonObject& o)
     const JsonObject panel = Inside(o, L"panel");
     return Of(panel ? panel : o);
 }
-bool Opens(const Entry& e) { return !e.id.empty() || !e.series.empty(); }
+bool Opens(const Entry& e) { return !e.id.empty() || !e.series.empty() || !e.link.empty(); }
 
 bool List(const Answer& a) // false: the key is not taken
 {
@@ -230,7 +249,7 @@ bool List(const Answer& a) // false: the key is not taken
         return false;
     Refused(a);
     if (a.status != 200)
-        throw std::runtime_error(kNoList);
+        throw std::runtime_error(std::string(kNoList) + " (" + std::to_string(a.status) + ").");
     return true;
 }
 } // namespace
@@ -391,7 +410,7 @@ bool Service::Feed(const Key& key, std::vector<Shelf>& found, const std::atomic<
                 e.title = shelf.name;
             shelf.entries.push_back(std::move(e));
         });
-        if (found.size() < kListed && !shelf.entries.empty())
+        if (found.size() < kListed && !shelf.entries.empty() && !shelf.name.empty()) // a shelf without a name has no head to draw
             found.push_back(std::move(shelf));
     });
     return true;

@@ -20,7 +20,15 @@ makes the pictures in between**, on your graphics card, while you watch.
 - **Searches YouTube and Twitch.** Press <kbd>Y</kbd> and stay in the player. Twitch asks you to connect first, on its own
   page in your browser. It finds channels and games by name: a live channel plays, a channel opens its past videos, a
   game its most watched ones of the week. It cannot search for words in a video's title.
-- **Picks up where you left off.** Recent videos wait on the home screen with their place kept.
+- **Home by source.** Local, YouTube, Twitch and Crunchyroll each have their own Recents and Browse. The player comes
+  back to the source and tab you used last.
+- **Picks up where you left off.** Recent videos wait in each source's Recents with their place kept, and Local's
+  Browse remembers the folders you opened videos from.
+- **Looks through Crunchyroll.** Signed in on Crunchyroll's own page in your browser, the player shows what you
+  watched, your watchlist, the front page's shelves, all shows by category, and a show's seasons and episodes.
+  **Its episodes do not play here yet.** It also needs a registration with Crunchyroll that is not part of the
+  download: without the file `crunchyroll.client` in the player's folder, the Crunchyroll tab says so and the rest works
+  as ever.
 - **Steps back when it is too much.** If your card cannot keep up, the player lowers the multiplier or tries another
   generator, and says so.
 
@@ -90,7 +98,11 @@ New to this? [CONTRIBUTING.md](CONTRIBUTING.md) goes through it step by step.
   card harder, in a small window too, and turns itself off when a video is too much.
 - **Twitch** often begins with its own advertisement card for about half a minute. The stream follows by itself.
 - **HDR** videos are shown in normal brightness range.
-- **Private by design.** No statistics and no account of ours. Connecting Twitch is up to you, and Sign out deletes its key. Settings, recent videos and a log of the last two runs
+- **Private by design.** No statistics and no account of ours. Connecting Twitch or Crunchyroll is up to you, no
+  password is typed in the player, and Sign out deletes the key from this PC (Twitch is told too; for Crunchyroll,
+  remove the player under your devices on crunchyroll.com). Crunchyroll sees what you search for and open there, as on
+  its own site. Settings, recent videos, the YouTube and Twitch videos and channels you watched, the folders videos
+  were opened from and a log of the last two runs
   stay in `%LOCALAPPDATA%\F5LowPlayer`. When something fails, `log.txt` there says what happened, and `log-before.txt` the
   same for the run before. They hold the names of the videos and links you opened.
 
@@ -103,8 +115,8 @@ follow [AGENTS.md](AGENTS.md).
 
 ## Thanks and licences
 
-F5Low Player is free software under the [GPL-3.0](LICENSE). It is not made or endorsed by Intel, AMD, NVIDIA, Google or
-Twitch; their names belong to them.
+F5Low Player is free software under the [GPL-3.0](LICENSE). It is not made or endorsed by Intel, AMD, NVIDIA, Google,
+Twitch or Crunchyroll; their names belong to them.
 
 It stands on [FFmpeg](https://ffmpeg.org) (LGPL), [RmlUi](https://github.com/mikke89/RmlUi) (MIT),
 [FreeType](https://freetype.org), [libass](https://github.com/libass/libass) (ISC),

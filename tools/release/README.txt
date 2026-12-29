@@ -29,7 +29,8 @@ LINKS
    Copy-protected services (Netflix and the like) and videos behind a sign-in do not play.
 
 TO REMOVE IT
-   Delete the folder, and %LOCALAPPDATA%\F5LowPlayer, where the settings, recent videos and log are.
+   Delete the folder, and %LOCALAPPDATA%\F5LowPlayer, where the settings, recent videos,
+   their folders and the log are.
 
 HELP
    When something fails, log.txt in %LOCALAPPDATA%\F5LowPlayer says what happened, log-before.txt

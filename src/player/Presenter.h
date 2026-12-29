@@ -2,6 +2,8 @@
 // The presenter's thread: the swap chain, one picture per vblank, and everything that must not be shared between
 // threads (the Player, the Ui). The window thread talks to it through Post.
 #include "Account.h"
+#include "Folders.h"
+#include "History.h"
 #include "Links.h"
 #include "Pictures.h"
 #include "Logic.h"
@@ -111,38 +113,60 @@ class Presenter
         Install, // for the link _link, or an update if that is empty
         Resolve,
         Failed,
-        Offer // the link copied in the browser
+        Cannot,  // its source says it cannot be played here
+        Offer, // the link copied in the browser
+        Clear  // may _clearing's recent list be cleared?
     };
     // list: the playlist it is in
     void OpenLink(const std::string& pageLink, const std::string& list = {});
     void Follow(const std::string& pageLink, const std::string& list = {}); // the open video stays until this one can start
     const std::string& Asked() const { return _next.empty() ? _link : _next; } // the link the message is about
-    // Lists of videos (youtube::List): the ended video's channel, and a search
+    void Begin();                          // with the link asked for: resolve it, or say what is missing
+    void Cannot(const std::string& why, bool notYet = false); // notYet: the player has no way to play it, nothing went wrong
+    // Lists of videos, all YouTube's: the ended video's channel, a playlist, and a search
     struct Lookup
     {
         std::unique_ptr<player::Links> links;
-        std::string key; // LinkBackend::list; empty: nothing asked
+        std::string key; // the page (Source::open); empty: nothing asked
         bool loading = false;
         std::string error;
-        std::vector<youtube::Found> found;
+        player::Page page;
+        int source = player::SourceYouTube; // whose page it is
     };
     bool Refused() const { return _step == LinkStep::Failed && !_over && (!_next.empty() || _file.empty()) && !_installFailed && !Asked().empty() && !youtube::DirectFile(Asked()); }
     void Look(Lookup& lookup, const std::string& key);
     bool LookupNews(Lookup& lookup);
     void Lists();
     void AccountNews();
+    std::vector<std::string> WantedPictures(std::string& large);
+    // The connections to the sources that have a sign-in. On Home the one of the source that shows, else Twitch's
+    struct Connection
+    {
+        std::unique_ptr<player::Account> account;
+        player::Account::View now; // its last news
+    };
+    bool OnCrunchyroll() const { return _file.empty() && _settings.source == player::SourceCrunchyroll; }
+    int AccountSource() const { return OnCrunchyroll() ? player::SourceCrunchyroll : player::SourceTwitch; }
+    Connection& Shown() { return _accounts[AccountSource()]; }
+    Connection* Signing(); // whose sign-in is on screen, or null
+    void AccountState(UiState& s);
     void UpNext();
     int InList() const; // the open video's place in the playlist; -1: in none
-    bool Neighbour(int by) const { const int at = InList(); return at >= 0 && at + by >= 0 && at + by < static_cast<int>(_playlist.found.size()); }
+    bool Neighbour(int by) const { const int at = InList(); return at >= 0 && at + by >= 0 && at + by < static_cast<int>(Playlist().size()); }
     void PlayInList(int at);
-    std::vector<youtube::Found> Following() const;
+    const std::vector<player::Row>& Playlist() const; // its videos; empty: none
+    void TakePage(Lookup& lookup, player::Page page);
+    std::vector<player::Row> Following() const;
     void Search(const std::string& typed);
     void OpenSite(int site);
     void LeaveSite();
     void OfferCopied();
-    UiList Show(const Lookup& lookup) const;
-    UiList Show(const player::Account::Results& r) const;
-    std::vector<UiRow> Rows(const std::vector<youtube::Found>& found) const;
+    UiList Show(const player::Page& page, bool loading, bool done, const std::string& error) const;
+    UiList Show(const Lookup& l) const { return Show(l.page, l.loading, !l.key.empty() && !l.loading, l.error); }
+    UiList Show(const player::Account::Results& r) const { return Show(r.page, r.loading, r.done, r.problem); }
+    bool OnYouTube() const { return _file.empty() && _settings.source == player::SourceYouTube; } // Home's
+    std::vector<player::Row> Channels() const; // of the YouTube videos played here, the newest first
+    std::vector<UiRow> Rows(const std::vector<player::Row>& rows) const;
     bool AtEnd() const { return !_file.empty() && !Live() && _status.state == PlayerStatus::Ended; }
     std::string LinkName() const;
     void Install();
@@ -161,6 +185,18 @@ class Presenter
     PlayerStatus PlayerNow() const;
     bool Take(double media);
     void Remember(bool withThumbnail);
+    void SaveRecent(bool local, bool others);
+    void Forget(const std::function<bool(const player::Recent&)>& which); // on the disk too, with their pictures
+    void PickSource(int source); // Home's, with the tab it opens on
+    void PickTab(int tab);
+    void OpenFolder(const std::string& folder); // of the list; empty: back to the list
+    bool OnFolders() const { return _file.empty() && _settings.source == player::SourceLocal && _tab == player::TabBrowse; }
+    void LookIntoFolders();
+    void KeepFolder(); // the open file's: it is one videos play from
+    std::string InFolder(const std::string& name) const; // a file's path in the open one
+    int SourceOf(const std::string& fileOrLink) const { return player::ClaimedBy(_backend.sources, fileOrLink)->id; } // where a recent one belongs
+    bool HasRecent(int source); // Crunchyroll's are the account's: not known until they were asked for
+    void FolderState(UiState& s) const;
     void SaveSettings();
     void Statistics();
     void WriteRecord(const Record& r, const player::VblankTimer::Result* shown);
@@ -170,6 +206,14 @@ class Presenter
     Options _options;
     player::Settings _settings;
     std::vector<player::Recent> _recent;
+    int _tab = player::TabRecents;     // Home's; the settings hold what the user picked last
+    std::vector<std::string> _folders; // videos were opened from
+    std::string _folder;               // the open one
+    player::LinkBackend _backend;
+    player::Folders _look;
+    bool _foldersShow = false; // they did the last time: what is in them is read when they come up
+    std::string _fill;                 // for the link box
+    int _fills = 0;
     std::map<std::string, std::shared_ptr<const Image>> _thumbnails;
 
     std::mutex _postMutex;
@@ -200,12 +244,12 @@ class Presenter
     double _screenHz = 60;
     uint32_t _screenWidth = 0, _screenHeight = 0;
 
-    player::LinkBackend _backend;
     std::filesystem::path _addOnFolder;
     std::unique_ptr<player::Links> _links;
     youtube::Decodes _decodes;
     LinkStep _step = LinkStep::None;
     bool _installFailed = false; // what "Try again" does
+    int _clearing = 0;           // the source the question is about
     double _siteAt = 0, _endedAt = 0;
     std::string _ownCopy;        // what the player itself put into the clipboard
     int _site = -1;              // opened in the browser; until the window comes back to the front
@@ -216,15 +260,18 @@ class Presenter
     std::string _next; // Follow's link until it plays; empty: none
     bool _forSearch = false; // the add-on is wanted for a search
     Lookup _channel, _search, _playlist;
+    Lookup _inside; // a channel opened under YouTube on Home
+    std::string _insideHead;
     std::string _askedList;    // the playlist of the link being opened; it counts once that plays
     double _nextAt = 0;        // when the next one of the playlist starts; 0: it does not
     bool _nextOff = false;     // the user does not want it, or it was tried
-    std::map<std::string, std::pair<double, std::vector<youtube::Found>>> _listed; // by key: when, and what came
+    std::map<std::pair<int, std::string>, std::pair<double, player::Page>> _listed; // by source and page: when, and what came
     std::unique_ptr<player::Pictures> _pictures;
-    std::unique_ptr<player::Account> _account; // Twitch
-    player::Account::View _twitch; // its last news
+    UiInView _inView;
+    std::map<int, Connection> _accounts; // by source, one for each with a sign-in
     int _codeMinutes = 0;
-    std::string _link, _linkError, _linkProblem, _addOn, _what;
+    bool _notYet = false; // the message is about that
+    std::string _link, _linkError, _linkProblem, _addOn, _addOnWhy, _what;
     bool _over = false; // Failed: a live stream has ended
     double _pausedAt = 0; // a live stream; 0: not paused
     double _share = 0, _addOnBytes = 0;
@@ -247,7 +294,7 @@ class Presenter
     double _noticeUntil = 0, _activeUntil = 0, _savedAt = 0, _started = 0, _drawnAt = 0;
     std::string _lastState;
     bool _visible = true, _maximised = false, _fullscreen = false, _dirty = true, _shot = false;
-    bool _figureMoves = false; // Home's, while the window is in front
+    bool _figureMoves = false, _figureStill = false; // Home's: it runs while the window is in front, unless Windows' effects are off
     bool _cursorHidden = false, _awake = false;
     int _shots = 0;
 

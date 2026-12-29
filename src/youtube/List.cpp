@@ -109,19 +109,36 @@ std::vector<Found> Playlist(const std::filesystem::path& folder, const std::stri
     return ParseList(r.out, kPlaylist);
 }
 
-// The address is made here, of the checked id: none that an answer names is ever asked for.
-std::string FetchPicture(const std::string& link, const std::atomic<bool>& cancel)
+namespace
 {
-    const std::optional<std::string> id = VideoId(link);
-    if (!id)
-        return {};
+std::string Picture(const std::string& address, const std::atomic<bool>& cancel)
+{
     std::string data;
-    const std::string sentOn = HttpHop("https://i.ytimg.com/vi/" + *id + "/mqdefault.jpg", [&](const char* bytes, size_t size)
+    const std::string sentOn = HttpHop(address, [&](const char* bytes, size_t size)
                                        {
                                            if (data.size() + size > 512u << 10)
                                                throw std::runtime_error("That is no preview picture.");
                                            data.append(bytes, size);
                                        }, cancel);
     return sentOn.empty() ? data : "";
+}
+} // namespace
+
+// The address is made here, of the checked id: none that an answer names is asked for.
+std::string FetchPicture(const std::string& link, const std::atomic<bool>& cancel)
+{
+    const std::optional<std::string> id = VideoId(link);
+    return id ? Picture("https://i.ytimg.com/vi/" + *id + "/mqdefault.jpg", cancel) : std::string();
+}
+
+bool PictureAddress(const std::string& address, const std::vector<std::string>& hosts)
+{
+    std::string host, rest;
+    return address.size() <= 2000 && SplitHttps(address, host, rest) && std::find(hosts.begin(), hosts.end(), host) != hosts.end();
+}
+
+std::string FetchPictureAt(const std::string& address, const std::vector<std::string>& hosts, const std::atomic<bool>& cancel)
+{
+    return PictureAddress(address, hosts) ? Picture(address, cancel) : std::string();
 }
 } // namespace youtube

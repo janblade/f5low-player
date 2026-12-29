@@ -1,8 +1,7 @@
 #pragma once
-// Links to videos on the internet for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the add-on's
-// blocking calls (src/youtube). No GPU, no window.
-#include "twitch/Twitch.h"
-#include "youtube/YouTube.h"
+// Links to videos on the internet for the window: what a typed, pasted or dropped text is, and the one worker thread that runs the sources'
+// and the add-on's blocking calls. No GPU, no window.
+#include "Source.h"
 
 #include <memory>
 #include <thread>
@@ -17,18 +16,15 @@ struct LinkBackend
     void (*install)(const std::filesystem::path& folder, const std::function<void(const char* what, double share)>& progress,
                     const std::atomic<bool>& cancel);
     void (*remove)(const std::filesystem::path& folder);
-    youtube::Video (*resolve)(const std::filesystem::path& folder, const std::string& pageLink, const youtube::Decodes& gpu,
-                              const std::atomic<bool>& cancel);
-    // key: 'c' and a channel's id, 'p' and a playlist's, or 's' and words to search for
-    std::vector<youtube::Found> (*list)(const std::filesystem::path& folder, const std::string& key, const std::atomic<bool>& cancel);
-    std::string (*picture)(const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
+    // sources: those of this struct, whose pictures' servers are the only ones asked
+    std::string (*picture)(const std::vector<Source>& sources, const std::string& pageLink, const std::atomic<bool>& cancel); // a JPEG, or ""
     void (*browser)(const std::string& address); // opens it in the computer's own browser
     unsigned (*copies)(); // changes with every copy, without a look at what it is
     std::string (*clipboard)(); // UTF-8, as it is there: CleanText it
     void (*copy)(void* window, const std::string& text); // plain text, on the window's thread
-    twitch::Service twitch;
+    std::vector<Source> sources; // the first, Local, takes the links no other claims
 };
-LinkBackend Backend();
+LinkBackend Backend(const std::filesystem::path& data = {}); // data: the player's own folder, for the sources that need it
 
 // Pasted and dropped text is untrusted: control characters out, at most 2000 bytes.
 std::string CleanText(const std::string& text);
@@ -45,9 +41,6 @@ struct Given
     std::string list; // the playlist it is in, or is
 };
 Given Classify(const std::string& text);
-
-// The library's and the pipeline's sentences go on screen and into the log: one that holds an address is not repeated.
-std::string WithoutAddress(const std::string& sentence);
 
 // What the add-on says when a live stream that was playing is looked up again and is over
 bool StreamOver(const std::string& sentence);
@@ -94,7 +87,9 @@ class Links
         std::string what;  // Install: what is being fetched
         double share = 0;
         youtube::Video video; // Resolve
-        std::vector<youtube::Found> found; // List
+        std::string refused; // Resolve: Resolved::refused
+        Page page;             // List
+        std::vector<Row> rows; // Resolve: Resolved::list
     };
 
     Links(const LinkBackend& backend, std::filesystem::path folder);
@@ -102,8 +97,8 @@ class Links
     Links(const Links&) = delete;
     Links& operator=(const Links&) = delete;
 
-    // pageLink: for List the key (LinkBackend::list)
-    void Start(Job job, const std::string& pageLink = {}, youtube::Decodes gpu = {}); // cancels the one before
+    // id: the link to resolve, or for List the page of `source` (SourceId) to open
+    void Start(Job job, const std::string& id = {}, youtube::Decodes gpu = {}, int source = SourceLocal); // cancels the one before
     void Cancel();
     std::optional<News> Take(); // what changed since the last Take
 

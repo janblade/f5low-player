@@ -2,10 +2,7 @@
 #include "youtube/Internal.h"
 #include "youtube/Json.h"
 
-#include <wincrypt.h>
-
 #include <algorithm>
-#include <fstream>
 
 namespace twitch
 {
@@ -89,6 +86,20 @@ double Seconds(const std::string& s) // "3h8m33s"; 0: something else
         else
             return 0;
     return digits ? 0 : all;
+}
+
+std::string PictureOf(const JsonObject& o) // the address has "{width}x{height}" in it, of a video "%{width}x%{height}"
+{
+    std::string s = winrt::to_string(Text(o, L"thumbnail_url"));
+    for (const auto& [mark, size] : { std::pair("{width}", "320"), std::pair("{height}", "180") })
+        if (size_t at = s.find(mark); at != std::string::npos)
+        {
+            size_t length = strlen(mark);
+            if (at > 0 && s[at - 1] == '%')
+                --at, ++length;
+            s.replace(at, length, size);
+        }
+    return s.size() > 2000 || s.find_first_of("{}") != std::string::npos ? std::string() : s;
 }
 
 std::string Day(const std::string& s) // of "2026-12-28T10:11:12Z"
@@ -190,7 +201,7 @@ bool Service::Renew(Key& key, const std::atomic<bool>& cancel) const
     return true;
 }
 
-bool Service::Live(const Key& key, std::vector<Found>& found, const std::atomic<bool>& cancel) const
+bool Service::Live(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
 {
     const Answer a = call({ "https://api.twitch.tv/helix/streams/followed?first=" + std::to_string(kListed) + "&user_id=" + Encoded(key.id), key.access, "" }, clientId, cancel);
     Refused(a);
@@ -204,7 +215,7 @@ bool Service::Live(const Key& key, std::vector<Found>& found, const std::atomic<
         const std::string name = Title(Text(o, L"user_name")), title = Title(Text(o, L"title"));
         const std::string link = "https://www.twitch.tv/" + login;
         if (found.size() < kListed && Login(login) && PageLink(link) == link)
-            found.push_back({ link, name.empty() ? login : name, title, 0, true });
+            found.push_back({ Entry::Live, "", name.empty() ? login : name, title, "", 0, link, PictureOf(o) });
     });
     return true;
 }
@@ -262,7 +273,7 @@ bool Service::Videos(const Key& key, bool ofGame, const std::string& id, std::ve
         const std::string link = "https://www.twitch.tv/videos/" + winrt::to_string(Text(o, L"id")), title = Title(Text(o, L"title"));
         if (found.size() < kListed && PageLink(link) == link)
             found.push_back({ Entry::Video, "", title.empty() ? "Twitch" : title, Title(Text(o, L"user_name")), Day(winrt::to_string(Text(o, L"created_at"))),
-                              Seconds(winrt::to_string(Text(o, L"duration"))), link });
+                              Seconds(winrt::to_string(Text(o, L"duration"))), link, PictureOf(o) });
     });
     return true;
 }
@@ -274,82 +285,16 @@ void Service::Revoke(const Key& key, const std::atomic<bool>& cancel) const
         throw std::runtime_error(kOdd);
 }
 
-// --- the file
-
-void Save(const std::filesystem::path& file, const Key& key)
+bool GetsKey(const std::string& url)
 {
-    std::string plain = key.access + "\n" + key.refresh + "\n" + key.login + "\n" + key.id;
-    DATA_BLOB in { static_cast<DWORD>(plain.size()), reinterpret_cast<BYTE*>(plain.data()) }, out {};
-    const BOOL ok = CryptProtectData(&in, L"F5Low Player: Twitch", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out);
-    SecureZeroMemory(plain.data(), plain.size());
-    if (!ok)
-        throw std::runtime_error("Windows could not keep the connection to Twitch.");
-    const std::filesystem::path fresh = file.wstring() + L".new";
-    bool written = false;
-    {
-        std::ofstream f(fresh, std::ios::binary | std::ios::trunc);
-        f.write(reinterpret_cast<const char*>(out.pbData), out.cbData);
-        f.flush();
-        written = f.good();
-    }
-    LocalFree(out.pbData);
-    if (!written || !MoveFileExW(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-    {
-        DeleteFileW(fresh.c_str());
-        throw std::runtime_error("Windows could not keep the connection to Twitch.");
-    }
-}
-
-bool Delete(const std::filesystem::path& file)
-{
-    bool gone = true;
-    for (const std::filesystem::path& f : { file, std::filesystem::path(file.wstring() + L".new") })
-    {
-        std::error_code none;
-        for (int tries = 0; std::filesystem::exists(f, none) && !DeleteFileW(f.c_str()) && tries < 5; ++tries)
-            Sleep(20); // somebody reads it: a virus scanner
-        if (std::filesystem::exists(f, none))
-        {
-            std::ofstream(f, std::ios::binary | std::ios::trunc); // at least nothing in it
-            gone = gone && std::filesystem::file_size(f, none) == 0;
-        }
-    }
-    return gone;
-}
-
-Key Load(const std::filesystem::path& file)
-{
-    std::ifstream f(file, std::ios::binary);
-    std::string data(4096, 0);
-    f.read(data.data(), data.size());
-    data.resize(static_cast<size_t>((std::max)(f.gcount(), std::streamsize(0))));
-    if (data.empty())
-        return {};
-    DATA_BLOB in { static_cast<DWORD>(data.size()), reinterpret_cast<BYTE*>(data.data()) }, out {};
-    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
-        return {};
-    std::string plain(reinterpret_cast<const char*>(out.pbData), out.cbData);
-    SecureZeroMemory(out.pbData, out.cbData);
-    LocalFree(out.pbData);
-    Key key;
-    std::string* const parts[] = { &key.access, &key.refresh, &key.login, &key.id };
-    size_t at = 0;
-    for (const char c : plain)
-        if (c == '\n')
-            ++at;
-        else if (at < 4)
-            *parts[at] += c;
-    SecureZeroMemory(plain.data(), plain.size());
-    if (at != 3 || !Plain(key.access, 200, "-_") || !Plain(key.refresh, 200, "-_") || !Login(key.login) || !Plain(key.id, 20))
-        return {};
-    return key;
+    std::string host, rest;
+    return SplitHttps(url, host, rest) && (host == "id.twitch.tv" || host == "api.twitch.tv");
 }
 
 Answer Http(const Request& request, const char* clientId, const std::atomic<bool>& cancel)
 {
-    std::string host, rest;
-    if (!SplitHttps(request.url, host, rest) || (host != "id.twitch.tv" && host != "api.twitch.tv")) // the key goes nowhere else
-        throw std::runtime_error("Twitch did not answer. Check the internet connection.");
+    if (!GetsKey(request.url))
+        throw std::invalid_argument("Twitch did not answer. Check the internet connection.");
     std::string headers = std::string("Client-Id: ") + clientId;
     if (!request.key.empty())
         headers += (request.url.ends_with("/oauth2/validate") ? "\r\nAuthorization: OAuth " : "\r\nAuthorization: Bearer ") + request.key;

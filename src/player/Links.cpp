@@ -43,14 +43,6 @@ Given Classify(const std::string& text)
     return { text.find("://") != std::string::npos ? Given::Refused : Given::Other, {}, {} };
 }
 
-std::string WithoutAddress(const std::string& sentence)
-{
-    for (const char* secret : { "://", "googlevideo", "ttvnw", "twitchcdn", "cloudfront" })
-        if (sentence.find(secret) != std::string::npos)
-            return "the connection to the video service failed";
-    return sentence;
-}
-
 bool StreamOver(const std::string& sentence)
 {
     for (const char* over : { "not live right now", "only just ended", "not started yet", "not available. It may" })
@@ -82,6 +74,7 @@ struct Links::Shared
         Job job;
         std::string id;
         youtube::Decodes gpu;
+        int source;
         std::shared_ptr<std::atomic<bool>> cancel;
     };
 
@@ -109,10 +102,19 @@ struct Links::Shared
             News end { r.job, true };
             try
             {
-                if (r.job == Job::Resolve)
-                    end.video = backend.resolve(folder, r.id, r.gpu, *r.cancel);
-                else if (r.job == Job::List)
-                    end.found = backend.list(folder, r.id, *r.cancel);
+                if (r.job == Job::Resolve || r.job == Job::List)
+                {
+                    const Source* const source = r.job == Job::Resolve ? ClaimedBy(backend.sources, r.id) : ById(backend.sources, r.source);
+                    if (!source)
+                        throw std::runtime_error("There is no such source of videos.");
+                    if (r.job == Job::List)
+                        end.page = Checked(*source, source->open(folder, r.id, {}, *r.cancel));
+                    else
+                    {
+                        Resolved got = Checked(*source, r.id, source->resolve(folder, r.id, r.gpu, *r.cancel));
+                        end.video = std::move(got.video), end.rows = std::move(got.list), end.refused = std::move(got.refused);
+                    }
+                }
                 else if (r.job == Job::Remove)
                     backend.remove(folder);
                 else
@@ -131,7 +133,7 @@ struct Links::Shared
             }
             catch (const std::exception& e) // a cancelled one too: its number is old by then
             {
-                end.error = WithoutAddress(e.what());
+                end.error = CleanSentence(e.what());
             }
             lock.lock();
             if (r.number == newest)
@@ -177,13 +179,13 @@ Links::~Links()
         _thread.detach(); // stuck in a system call: the process ends, and its job takes the child programs with it
 }
 
-void Links::Start(Job job, const std::string& id, youtube::Decodes gpu)
+void Links::Start(Job job, const std::string& id, youtube::Decodes gpu, int source)
 {
     std::lock_guard lock(_s->m);
     _s->Drop();
     _s->cancel = std::make_shared<std::atomic<bool>>(false);
     _s->news = { job };
-    _s->pending = Shared::Request { _s->newest, job, id, gpu, _s->cancel };
+    _s->pending = Shared::Request { _s->newest, job, id, gpu, source, _s->cancel };
     _s->cv.notify_all();
 }
 

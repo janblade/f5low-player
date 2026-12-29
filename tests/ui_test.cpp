@@ -3,6 +3,8 @@
 //   ui_test input                             mouse and keys in, commands out
 //   ui_test debug                             1000 frames in flight with resizes, under the D3D12 debug layer
 //   ui_test bench                             CPU and GPU time per frame at 2560x1440 with the panel open
+#include "player/Logic.h"
+#include "ui/Text.h"
 #include "ui/Ui.h"
 
 #include <wincodec.h>
@@ -109,6 +111,104 @@ UiState Home(bool recent)
     return s;
 }
 
+UiState On(player::SourceId source, player::Tab tab, bool recent = false)
+{
+    UiState s = Home(recent);
+    s.source = source;
+    s.tab = tab;
+    return s;
+}
+
+std::shared_ptr<const Image> Poster(int kind) // upright
+{
+    auto image = std::make_shared<Image>(Picture(200, 300));
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 200; ++x)
+        {
+            uint8_t* p = image->pixels.data() + (size_t(y) * 200 + x) * 4;
+            const bool ring = std::abs(std::hypot(x - 100, y - 110) - 50 - kind % 3 * 8) < 6;
+            p[0] = static_cast<uint8_t>(ring ? 240 : 40 + kind * 37 % 120), p[1] = static_cast<uint8_t>(ring ? 230 : 50 + y / 4), p[2] = static_cast<uint8_t>(ring ? 210 : 70 + kind * 53 % 130), p[3] = 255;
+        }
+    return image;
+}
+
+UiState Crunchyroll(player::Tab tab, bool in)
+{
+    UiState s = On(player::SourceCrunchyroll, tab);
+    s.accountOffered = s.recentFixed = true;
+    s.recent.clear();
+    if (!in)
+        return s;
+    s.connected = true, s.accountName = "Moonjar";
+    s.recentNote = "This list comes from your Crunchyroll account.";
+    s.recent = { { "https://www.crunchyroll.com/watch/GEP4", "Lantern Courier", "S1 E4 \xC2\xB7 9 min left", 0.62f, Thumbnail(0) }, { "https://www.crunchyroll.com/watch/GEP5", "Tidewater Kitchen", "S2 E11 \xC2\xB7 Watched", 1, Thumbnail(1) },
+                 { "https://www.crunchyroll.com/watch/GEP6", "A show with a very long name that has to be cut somewhere <b>", "E3 \xC2\xB7 24 min", 0, Thumbnail(2) }, { "https://www.crunchyroll.com/watch/GEP7", "No picture", "", -1, nullptr },
+                 { "https://www.crunchyroll.com/watch/GEP8", "Night Bus", "S1 E1 \xC2\xB7 20 min left", 0.1f, Thumbnail(3) } };
+    s.onAir.done = true;
+    const char* const shows[] = { "Lantern Courier", "Tidewater Kitchen", "The Clockmaker's Cat", "A show with a very long name that has to be cut", "Night Bus", "Paper Kites", "Second Snow", "Iron Orchard", "Low Tide", "Glass Harbour", "Ember", "Last Row" };
+    s.onAir.rows = { { "Watchlist", "", "", nullptr, "w", true }, { "All shows", "", "", nullptr, "bp.0.", true } };
+    for (const bool large : { true, false })
+        s.onAir.rows.push_back({ shows[large ? 7 : 4], "TV-14 \xC2\xB7 Sub | Dub \xC2\xB7 Action, Drama, Fantasy", "", Thumbnail(large ? 4 : 1), large ? "vh.1" : "vf.1", true, false,
+                                 "An orchard of iron trees bears fruit once in a hundred years, and the family that tends it has forgotten what for. This autumn the first bud opens." });
+    for (int k = 0; k < 4; ++k)
+        s.onAir.rows.insert(s.onAir.rows.begin() + 3 + k, { s.recent[k].title, s.recent[k].detail, "", s.recent[k].thumbnail, s.recent[k].path, false, false, "", s.recent[k].progress });
+    for (int part = 0; part < 3; ++part)
+        for (int k = 0; k < 12; ++k)
+            s.onAir.rows.push_back({ shows[(k + part * 5) % 12], "", "", k == 6 ? nullptr : k == 2 && part == 0 ? Thumbnail(k) : Poster(k + part * 5), "v" + std::to_string(part) + "." + std::to_string(k), true });
+    s.onAir.sections = { { player::AsChips, "", "", "", 2 }, { player::AsHero, "", "", "", 1 }, { player::AsPosters, "Continue Watching", "", "", 4 }, { player::AsFeature, "", "", "", 1 },
+                         { player::AsTall, "Your Watchlist", "", "", 12 }, { player::AsTall, "New this week", "", "", 12 }, { player::AsTall, "Popular", "", "", 12 } };
+    return s;
+}
+
+UiList AllShows() // the orders, the categories, the shows
+{
+    UiList list;
+    list.done = true;
+    for (const char* order : { "Most popular", "Newly added", "A to Z" })
+        list.rows.push_back({ order, "", "", nullptr, order[0] == 'M' ? "bp.0." : order[0] == 'N' ? "bn.0." : "ba.0.", true });
+    for (const char* kind : { "Every category", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Music", "Romance", "Sci-fi", "Seinen", "Shojo", "Shonen", "Slice of life", "Sports", "Supernatural", "Thriller" })
+        list.rows.push_back({ kind, "", "", nullptr, "bp.0." + std::string(kind), true });
+    list.rows[0].here = list.rows[3].here = true;
+    for (int k = 0; k < 40; ++k)
+        list.rows.push_back({ "Show " + std::to_string(k + 1), "", "", Poster(k), "vs." + std::to_string(k), true });
+    list.sections = { { player::AsChips, "", "", "", 3 }, { player::AsChips, "", "", "", 16 }, { player::AsTallGrid, "", "", "", 40 } };
+    return list;
+}
+
+UiList Show()
+{
+    UiList list;
+    list.done = list.about = true;
+    list.line = "Season one, 12 episodes", list.picture = Poster(1);
+    list.text = "A courier carries lanterns from town to town, and what people ask her to take along is never only light. In the second winter the road over the pass closes, and she stays with the keeper of an "
+                "old clock tower who has not spoken to anybody for a year. What the two of them find in it changes the way the valley counts its days, and nobody but them knows why it had to be so, or what it costs.";
+    for (int k = 1; k <= 12; ++k)
+        list.rows.push_back({ std::to_string(k) + ". " + (k == 4 ? "The clock tower route, and a name that is so long that it is cut at the end of the row" : "The road"), "24 min", "", k == 3 ? nullptr : Thumbnail(k), "https://www.crunchyroll.com/watch/GEP" + std::to_string(k) });
+    list.sections = { { player::AsPictureList, "", "", "", 12 } };
+    return list;
+}
+
+UiState Folders()
+{
+    UiState s = On(player::SourceLocal, player::TabBrowse);
+    s.addOn = "Link add-on 2026.12.20 (yt-dlp and Deno)";
+    s.folders = { { "D:\\Films\\Harbour", "14 videos", "", nullptr, "D:\\Films\\Harbour" },
+                  { "E:\\Recordings\\2026\\A folder with a very long name\\and one more inside it <b>&amp;</b>\\that has to be cut", "203 videos", "", nullptr, "E:\\long" },
+                  { "\\\\attic\\video", "", "", nullptr, "\\\\attic\\video" } };
+    return s;
+}
+
+UiState InFolder()
+{
+    UiState s = Folders();
+    s.folder = s.folders[0].link;
+    s.files.done = true;
+    for (int k = 1; k <= 14; ++k)
+        s.files.rows.push_back({ "Harbour Light, part " + std::to_string(k) + (k == 3 ? " <i>&lt;</i> with a very long name that somebody gave it because nobody stopped them from doing so.mkv" : ".mkv"), "", "",
+                                 nullptr, "file " + std::to_string(k) });
+    return s;
+}
+
 UiList Videos(int count, bool channels)
 {
     static const char* const names[] = { "Glazing a moon jar, start to finish", "Why my kiln shelves keep cracking", "A week at the wood kiln: firing, waiting, opening, and everything that went wrong in between",
@@ -116,7 +216,7 @@ UiList Videos(int count, bool channels)
     UiList list;
     list.done = true;
     for (int k = 0; k < count; ++k)
-        list.rows.push_back({ names[k % 6], channels ? "Kiln & Compass" : "", k == 4 ? "LIVE" : "18:4" + std::to_string(k % 10), k % 5 == 3 ? nullptr : Thumbnail(k) });
+        list.rows.push_back({ names[k % 6], channels ? "Kiln & Compass" : "", k == 4 ? "LIVE" : "18:4" + std::to_string(k % 10), k % 5 == 3 ? nullptr : Thumbnail(k), "", false, k == 4 });
     return list;
 }
 
@@ -302,6 +402,13 @@ void SavePng(const fs::path& path, Image image)
     Check(encoder->Commit(), "Commit");
 }
 
+UiList As(UiList list, int as, const char* head = "", const char* hint = "", const char* none = "")
+{
+    list.done = true;
+    list.sections = { { as, head, hint, none, list.rows.size() } };
+    return list;
+}
+
 void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
 {
     struct State
@@ -349,6 +456,35 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     live.quality = 0;
     UiState moving = Home(true);
     moving.animate = true;
+    UiState resting = Home(true);
+    resting.still = true;
+    UiState first = On(player::SourceLocal, player::TabBrowse);
+    UiState refusedLink = Folders();
+    refusedLink.linkProblem = "This does not look like a link to a video. Copy it from the browser's address bar.";
+    refusedLink.siteNote = "Dailymotion opened in your browser. Copy a video's link there and come back.";
+    UiState emptyFolder = InFolder();
+    emptyFolder.files.rows.clear();
+    UiState goneFolder = emptyFolder;
+    goneFolder.files.error = "This folder cannot be read. It may have been moved or its drive is not connected.";
+    UiState clearing = Home(true);
+    clearing.cardHead = text::ClearHead, clearing.cardHead.replace(clearing.cardHead.find("{source}"), 8, text::SourceNames[0]), clearing.cardText = text::ClearText, clearing.cardYes = text::Clear, clearing.cardNo = "Cancel";
+    UiState youtube = On(player::SourceYouTube, player::TabBrowse);
+    UiState youtubeResults = youtube;
+    youtubeResults.found = As(Videos(20, true), player::AsGrid);
+    for (const char* name : { "Kiln & Compass", "Old Iron Workshop", "Quiet Clay", "Far Road Films" })
+        youtube.channels.push_back({ name, "", "", nullptr, name, true });
+    UiState youtubeMany = youtube;
+    for (const char* name : { "A channel with a very long name that has to be cut somewhere, and it goes on", "\xE5\xB0\x8F\xE3\x81\x95\xE3\x81\xAA\xE5\xB7\xA5\xE6\x88\xBF", "K", "Mudlark Studio" })
+        youtubeMany.channels.push_back({ name, "", "", nullptr, name, true });
+    UiState youtubeInside = youtube;
+    youtubeInside.opened = true, youtubeInside.insideHead = "Old Iron Workshop", youtubeInside.inside = youtubeResults.found;
+    UiState youtubeWaiting = youtube;
+    youtubeWaiting.found.loading = true;
+    UiState youtubeNone = youtube;
+    youtubeNone.found = As({}, player::AsGrid, "", "", "No videos found. Try other words.");
+    UiState youtubeAddOn = youtube;
+    youtubeAddOn.addOnWhy = "Playing a link needs two free programs: yt-dlp (finds the video on its page) and Deno (runs YouTube's page code for it). They are downloaded from their official GitHub pages "
+                            "into the player's own folder, about 66 MB.";
     UiState refused = AtEnd(true);
     refused.cardHead = "YouTube did not play this video";
     refused.cardText = "YouTube asked to confirm that you are not a bot. This often passes after a while. The browser may still play it.";
@@ -368,22 +504,27 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     counting.upNext = 3.2f, counting.upTitle = "Paper Mountains, episode 5: the long way down to the harbour";
     UiState inList = Sample();
     inList.inList = inList.next = true;
-    UiState connect = Home(true);
+    UiState connect = On(player::SourceTwitch, player::TabBrowse);
     connect.accountOffered = true;
     UiState connected = connect;
-    connected.accountName = "moonjar_fan";
+    connected.connected = true, connected.accountName = "moonjar_fan";
     connected.onAir.done = true;
-    for (const char* name : { "Kiln & Compass", "PaperMountains", "A channel with a very long name that has to be cut somewhere" })
-        connected.onAir.rows.push_back({ name, "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", nullptr });
+    for (const char* name : { "Kiln & Compass", "PaperMountains", "A channel with a very long name that has to be cut somewhere", "tin_lantern", "ridge_runner", "quietclay", "farroadfilms" })
+        connected.onAir.rows.push_back({ name, "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", connected.onAir.rows.size() == 1 ? nullptr : Thumbnail(static_cast<int>(connected.onAir.rows.size())), name, false, true });
+    connected.onAir = As(connected.onAir, player::AsPosters, "Live now", "Channels you follow. The first 20 that are live.", "None of them is live right now.");
+    UiState nobody = connected;
+    nobody.onAir.rows.clear(), nobody.onAir.sections[0].rows = 0;
     UiState twitchFound = connected;
     twitchFound.twitch.done = true;
     twitchFound.twitch.rows = { { "Kiln Simulator 2026", "Game: most watched videos this week", "", nullptr, "game 1", true },
-                                { "KilnAndCompass", "LIVE \xC2\xB7 A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "", nullptr, "l1" },
+                                { "KilnAndCompass", "A week at the wood kiln: firing, waiting, opening, and everything that went wrong", "LIVE", nullptr, "l1", false, true },
                                 { "KilnAndCompass", "Past videos", "", nullptr, "channel 1", true }, { "kiln_of_the_north", "Past videos", "", nullptr, "channel 2", true } };
+    twitchFound.twitch = As(twitchFound.twitch, player::AsList);
     UiState inside = twitchFound;
     inside.opened = true, inside.insideHead = "Past videos of KilnAndCompass", inside.inside.done = true;
     for (int k = 0; k < 20; ++k)
-        inside.inside.rows.push_back({ "Building a kiln from scratch, part " + std::to_string(20 - k), "3:08:33 \xC2\xB7 2026-12-" + std::to_string(28 - k), "", nullptr, "v" + std::to_string(k) });
+        inside.inside.rows.push_back({ "Building a kiln from scratch, part " + std::to_string(20 - k), "2026-12-" + std::to_string(28 - k), "3:08:33", k % 5 ? Thumbnail(k) : nullptr, "v" + std::to_string(k) });
+    inside.inside = As(inside.inside, player::AsGrid);
     UiState insideFailed = inside;
     insideFailed.inside = {}, insideFailed.inside.done = true, insideFailed.inside.error = "Twitch did not answer. Check the internet connection.";
     UiState sign = connect;
@@ -393,28 +534,88 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState signOver = sign;
     signOver.signCode.clear();
     signOver.cardText = "The code ran out. Nothing was connected.", signOver.cardYes = "Get a new code";
-    UiState failedSearch = Home(true);
+    const auto playingWith = [&](UiState search) { // the same search, in the column beside a video
+        search.open = true;
+        search.paused = false;
+        return search;
+    };
+    UiState failedSearch = youtube;
+    failedSearch.found.done = true;
     failedSearch.found.error = "YouTube did not answer. Check the internet connection.";
+    UiState shelves = connected; // a page of several sections, as a service's front page has them
+    shelves.onAir.rows.insert(shelves.onAir.rows.end(), inside.inside.rows.begin(), inside.inside.rows.begin() + 9);
+    shelves.onAir.sections.push_back({ player::AsPictureList, "Go on with", "", "", 2 });
+    shelves.onAir.sections.push_back({ player::AsPosters, "Nothing here", "A row that is empty", "Nothing new. Come back later.", 0 });
+    shelves.onAir.sections.push_back({ player::AsPosters, "New this week", "", "", 7 });
+    UiState twitchRecents = On(player::SourceTwitch, player::TabRecents, true);
+    twitchRecents.accountOffered = true, twitchRecents.connected = true, twitchRecents.accountName = "moonjar_fan";
+    twitchRecents.recent = { { "a", "tin_lantern", "Live", -1, Thumbnail(1), true }, { "b", "ridge_runner", "Channel", -1, Thumbnail(2) }, { "c", "Day 40: the whole port in one sitting", "1 h 12 min left", 0.6f, Thumbnail(3) } };
+    const UiState crunchyConnect = Crunchyroll(player::TabRecents, false), crunchyBrowse = Crunchyroll(player::TabBrowse, true), crunchyRecents = Crunchyroll(player::TabRecents, true);
+    UiState crunchyAll = crunchyBrowse;
+    crunchyAll.opened = true, crunchyAll.insideHead = "All shows", crunchyAll.insidePage = "bp.0.", crunchyAll.inside = AllShows();
+    UiState crunchyNone = crunchyRecents, crunchyFound = crunchyBrowse, crunchyShow = crunchyBrowse, crunchyNoSeason, crunchyBlocked = On(player::SourceCrunchyroll, player::TabRecents);
+    crunchyNone.recent.clear(), crunchyNone.recentNote.clear(), crunchyNone.accountName.clear();
+    crunchyFound.twitch = As(crunchyBrowse.onAir, player::AsTallGrid);
+    crunchyShow.opened = true, crunchyShow.insideHead = "Lantern Courier", crunchyShow.inside = Show();
+    crunchyNoSeason = crunchyShow;
+    crunchyNoSeason.inside = As({}, player::AsPictureList, "", "", "Crunchyroll did not say which seasons this show has. Open it from a row with one of its episodes to see that season.");
+    crunchyNoSeason.inside.about = true, crunchyNoSeason.inside.text = crunchyShow.inside.text;
+    crunchyBlocked.blocked = "Windows gave the player no folder of its own, so it cannot keep a Crunchyroll sign-in. Local files, YouTube and Twitch still work.";
+    UiState crunchySign = crunchyConnect, notYet = crunchyShow;
+    crunchySign.signing = true, crunchySign.signsTo = player::SourceCrunchyroll, crunchySign.cardHead = "Sign in to Crunchyroll", crunchySign.cardNo = "Cancel", crunchySign.signCode = "ABCD12", crunchySign.signMinutes = 5;
+    crunchySign.cardText = "Shows what you watched on Crunchyroll and lets you look through its shows, here in the player. Its episodes do not play here yet.";
+    notYet.cardHead = text::NotYetHead, notYet.cardText = text::CrunchyNoPlay, notYet.cardNo = "Close";
+    UiState twitchNoAnswer = connected, crunchyNoAnswer = crunchyBrowse, crunchyNoRecents = crunchyNone;
+    for (UiState* s : { &twitchNoAnswer, &crunchyNoAnswer })
+        s->onAir = {}, s->onAir.error = "It did not answer. Check the internet connection.";
+    crunchyNoRecents.recentFailed = true, crunchyNoRecents.recentNote = "The list did not load. Crunchyroll did not answer. Check the internet connection.";
     std::vector<State> states = {
         { "end", AtEnd(true), {} },              { "end-local", AtEnd(false), {} },
         { "end-nolist", noList, {} },            { "refused", refused, {} },
         { "offer", offer, {} },                  { "find", results, { 'Y', VK_DOWN, VK_DOWN } },
-        { "find-home", Home(true), { 'Y' } },    { "find-failed", failedSearch, { 'Y' } },
+        { "find-start", playing, { 'Y' } },      { "find-failed", playingWith(failedSearch), { 'Y' } },
         { "live", live, {} },
         { "upnext", counting, {} },              { "in-list", inList, {} },
-        { "acct", connect, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } }, { "acct-in", connected, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
-        { "find-tabs", connected, { 'Y', VK_UP } },
-        { "twitch", twitchFound, { 'Y', VK_UP, VK_RIGHT, VK_RETURN, -2, VK_DOWN } }, { "twitch-inside", inside, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
-        { "twitch-failed", insideFailed, { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
-        { "sign", sign, { 'Y' } },              { "sign-over", signOver, { 'Y' } },
+        { "acct", playingWith(connect), { 'Y', VK_UP, VK_RIGHT, VK_RETURN } }, { "acct-in", playingWith(connected), { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "find-tabs", playingWith(connected), { 'Y', VK_UP } },
+        { "twitch", playingWith(twitchFound), { 'Y', VK_UP, VK_RIGHT, VK_RETURN, -2, VK_DOWN } }, { "twitch-inside", playingWith(inside), { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "twitch-failed", playingWith(insideFailed), { 'Y', VK_UP, VK_RIGHT, VK_RETURN } },
+        { "sign", sign, {} },                    { "sign-over", signOver, {} },
         { "panel", Sample(), { 'G' } },          { "playing", playing, {} },
         { "limited", limited, { 'G' } },         { "tracks", Sample(), { 'S' } },
         { "slowed", slowed, { 'G' } },          { "none", none, { 'G' } },
         { "speed", Sample(), { VK_TAB, -1 } },   { "focus", Sample(), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB } },
         { "error", error, {} },                  { "loading", loading, {} },
-        { "hidden", playing, {}, 10 },           { "home", Home(true), {} },
-        { "home-empty", Home(false), {} },       { "home-hawk", moving, {}, 3.0 },
-        { "home-turn", moving, {}, 4.8 },        { "home-man", moving, {}, 5.6 },
+        { "hidden", playing, {}, 10 },
+        { "local-recents", Home(true), {} },     { "local-recents-empty", Home(false), {} },
+        { "local-first", first, {} },            { "local-browse", Folders(), {} },
+        { "local-refused", refusedLink, {} },    { "local-folder", InFolder(), { VK_DOWN, VK_DOWN, VK_DOWN } },
+        { "local-folder-empty", emptyFolder, {} }, { "local-folder-gone", goneFolder, {} },
+        { "clear", clearing, {} },
+        { "focus-source", Home(true), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_RIGHT } },
+        { "focus-tab", Home(true), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_RIGHT } },
+        { "focus-card", Home(true), { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_DOWN, VK_RIGHT } },
+        { "youtube-recents", On(player::SourceYouTube, player::TabRecents, true), {} },
+        { "youtube-browse", youtube, {} }, { "focus-field", youtube, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB } },  { "youtube-results", youtubeResults, { 'Y', VK_LEFT, -2, VK_DOWN, VK_RIGHT } },
+        { "youtube-end", youtubeResults, { 'Y', VK_LEFT, -2, VK_TAB, VK_TAB, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN } },
+        { "youtube-failed", failedSearch, { 'Y', VK_LEFT, -2 } }, { "youtube-waiting", youtubeWaiting, { 'Y', VK_LEFT, -2 } }, { "youtube-none", youtubeNone, { 'Y', VK_LEFT, -2 } },
+        { "youtube-channels", youtubeMany, { 'Y', VK_DOWN } }, { "youtube-opened", youtubeInside, {} }, { "youtube-addon", youtubeAddOn, {} },
+        { "twitch-recents", twitchRecents, {} }, { "twitch-nobody", nobody, {} }, { "shelves", shelves, {} },
+        { "twitch-scrolled", connected, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_RIGHT, VK_RIGHT } },
+        { "twitch-connect", connect, {} },       { "twitch-browse", connected, {} },
+        { "twitch-results", twitchFound, { 'Y', VK_LEFT, -2, VK_DOWN } }, { "twitch-opened", inside, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_DOWN } },
+        { "twitch-opened-failed", insideFailed, {} },
+        { "twitch-blocked", On(player::SourceTwitch, player::TabBrowse), {} },
+        { "crunchyroll-blocked", On(player::SourceCrunchyroll, player::TabBrowse), {} }, { "crunchyroll-blocked-folder", crunchyBlocked, {} },
+        { "crunchyroll-recents", crunchyRecents, {} }, { "crunchyroll-recents-empty", crunchyNone, {} }, { "crunchyroll-browse", crunchyBrowse, {} },
+        { "crunchyroll-all", crunchyAll, {} },
+        { "crunchyroll-results", crunchyFound, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, -2, VK_DOWN } }, { "crunchyroll-show", crunchyShow, {} }, { "crunchyroll-show-noseason", crunchyNoSeason, {} },
+        { "twitch-noanswer", twitchNoAnswer, {} }, { "crunchyroll-noanswer", crunchyNoAnswer, {} }, { "crunchyroll-recents-noanswer", crunchyNoRecents, {} },
+        { "crunchyroll-signin", crunchyConnect, {} }, { "crunchyroll-sign", crunchySign, {} }, { "crunchyroll-notyet", notYet, {} },
+        // the cheetah starts at 0.6 s: sprint, gathering, the boom, easing off, leaving under the window buttons' edge
+        { "cheetah-sprint", moving, {}, 1.2 },   { "cheetah-gathering", moving, {}, 2.2 },
+        { "cheetah-boom", moving, {}, 2.7 },     { "cheetah-easing", moving, {}, 3.2 },
+        { "cheetah-leaving", moving, {}, 3.95 },  { "cheetah-still", resting, {}, 5 },
     };
     const struct
     {
@@ -477,9 +678,16 @@ struct Input
         time += seconds;
         ui->Update(state, time);
     }
-    std::vector<UiCommand> Take()
+    UiInView seen; // which rows were on screen last: not an answer to a key or a click
+    std::vector<UiCommand> Commands()
     {
         auto c = ui->TakeCommands();
+        std::erase_if(c, [this](const UiCommand& one) { return one.type == UiCommand::InView && (seen = UiInView::Of(one.number), true); });
+        return c;
+    }
+    std::vector<UiCommand> Take()
+    {
+        auto c = Commands();
         Step();
         return c;
     }
@@ -718,6 +926,20 @@ void Inputs(Gpu& gpu)
         in.state.animate = true;
         in.Step();
         Expect(in.ui->Animating(), "Home's figure moves");
+        in.state.still = true;
+        in.Step();
+        Expect(!in.ui->Animating(), "not where Windows' animation effects are off");
+        in.state.still = false;
+        in.ui->Resize(640, 360, 1);
+        in.Step();
+        Expect(in.ui->Animating(), "also in a small window");
+        in.ui->Resize(1280, 800, 1);
+        in.Step();
+        Expect(in.ui->DragArea(700, 24) && in.ui->DragArea(400, 40), "the figure is the title bar, which drags the window");
+        in.ui->MouseMove(700, 24);
+        in.ui->MouseDown(0);
+        in.ui->MouseUp(0);
+        Expect(in.Take().empty(), "and takes no click");
         in.state.open = true;
         in.Step();
         Expect(!in.ui->Animating(), "but not behind a video");
@@ -725,13 +947,16 @@ void Inputs(Gpu& gpu)
     {
         UiState home = Home(true);
         Input in(gpu, home);
-        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "choose", "linkfield", "linkplay", "findbtn", "site0", "site1", "site2", "site3", "rec0", "rec1", "rec2", "rec3" }, "home");
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src0", "tab0", "rec0", "rec1", "rec2", "rec3", "clearlist" }, "Local, Recents");
         for (int k = 0; k < 20 && in.ui->Focused() != "rec1"; ++k)
             in.Key(VK_TAB);
         auto c = in.Key(VK_RETURN);
         Expect(c.size() == 1 && c[0].type == UiCommand::OpenRecent && c[0].text == "b", "Enter on a recent file");
         c = in.Click("rec2");
         Expect(c.size() == 1 && c[0].text == "c", "click on a recent file");
+        in.state = Folders();
+        in.Step();
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src0", "tab1", "choose", "folder0", "folder1", "folder2", "linkfield", "linkplay", "addonupdate", "addonremove", "site1", "site2" }, "Local, Browse");
         One(in.Click("choose"), UiCommand::OpenFileDialog, 0, "choose file");
         Expect(in.Click("linkplay").empty(), "an empty link box plays nothing");
     }
@@ -744,6 +969,58 @@ void Inputs(Gpu& gpu)
         for (int k = 0; k < 30 && in.ui->Focused() != "erroropen"; ++k)
             in.Key(VK_TAB);
         One(in.Key(VK_RETURN), UiCommand::OpenFileDialog, 0, "open another file by keyboard");
+    }
+    {
+        // which rows are on screen is told, for their pictures; and a picture that is not kept any more leaves its place empty again
+        UiState many = On(player::SourceTwitch, player::TabBrowse);
+        many.accountOffered = many.connected = many.onAir.done = true;
+        for (int k = 0; k < 1000; ++k)
+            many.onAir.rows.push_back({ "Channel " + std::to_string(k), "", "", nullptr, "live" + std::to_string(k) });
+        many.onAir.sections = { { .as = player::AsGrid, .rows = 1000 } };
+        Input in(gpu, many);
+        in.Take();
+        Expect(in.seen.list == UiInView::OnAir && in.seen.first == 0 && in.seen.end >= 8 && in.seen.end <= 24, "the first rows: " + std::to_string(in.seen.end));
+        in.ui->MouseMove(600, 500);
+        in.ui->MouseWheel(-40);
+        for (int k = 0; k < 100; ++k) // it glides there
+            in.Take(), Sleep(5);
+        Expect(in.seen.first > 8 && in.seen.first % 4 == 0 && in.seen.end > in.seen.first && in.seen.end <= in.seen.first + 24, "further down after the wheel: " + std::to_string(in.seen.first));
+        const UiInView there = in.seen;
+        in.seen = {};
+        in.Step(), in.Take();
+        Expect(in.seen == UiInView {}, "it is told once");
+        in.state.onAir.rows[there.first].picture = Thumbnail(3);
+        in.Step(), in.Step();
+        const size_t said = messages.size();
+        in.state.onAir.rows[there.first].picture = nullptr;
+        in.Step(), in.Step();
+        Expect(messages.size() == said, "a picture that is gone is no trouble");
+        in.state.tab = player::TabRecents;
+        in.state.recent.clear();
+        in.Step(), in.Take();
+        Expect(in.seen == UiInView {}, "no rows, nothing to fetch");
+    }
+    {
+        // the wheel moves the page over rows that scroll sideways too, wherever the pointer is
+        UiState shelves = On(player::SourceTwitch, player::TabBrowse);
+        shelves.accountOffered = shelves.connected = shelves.onAir.done = true;
+        for (int k = 0; k < 20 * 20; ++k)
+            shelves.onAir.rows.push_back({ "Channel " + std::to_string(k), "", "", nullptr, "live" + std::to_string(k) });
+        for (int k = 0; k < 20; ++k)
+            shelves.onAir.sections.push_back({ .as = player::AsTall, .rows = 20 });
+        Input in(gpu, shelves);
+        in.Take();
+        in.ui->MouseMove(600, 500);
+        size_t before = in.seen.first;
+        for (int turn = 0; turn < 4; ++turn)
+        {
+            for (int k = 0; k < 8; ++k)
+                in.ui->MouseWheel(-1), in.Take(), Sleep(5);
+            for (int k = 0; k < 100; ++k)
+                in.Take(), Sleep(5);
+            Expect(in.seen.first >= before + 20, "the wheel over a row of posters moves the page: " + std::to_string(in.seen.first));
+            before = in.seen.first;
+        }
     }
     {
         // auto-hide
@@ -801,13 +1078,26 @@ void Inputs(Gpu& gpu)
         int x = 0, y = 0;
         UiState home = Home(false);
         home.recent = { { "https://www.youtube.com/watch?v=abcdefghij1", hostile, hostile, 0.5f, nullptr } };
-        home.linkProblem = home.addOn = hostile;
+        home.linkProblem = home.addOn = home.siteNote = hostile;
         Input there(gpu, home);
-        Expect(!there.ui->Find("evil", x, y), "and on Home");
+        Expect(there.ui->Find("rec0", x, y) && !there.ui->Find("evil", x, y), "and on Home");
+        there.state.tab = player::TabBrowse;
+        there.state.folders = { { hostile, hostile, "", nullptr, hostile } };
+        there.Step();
+        Expect(there.ui->Find("folder0", x, y) && there.ui->Find("linkwhy", x, y) && !there.ui->Find("evil", x, y), "and in Browse: a folder's name, what is said about a link");
+        there.state.folder = hostile;
+        there.state.files.rows = { { hostile, "", hostile, nullptr, hostile } };
+        there.Step();
+        Expect(there.ui->Find("file0", x, y) && !there.ui->Find("evil", x, y), "and the names in a folder");
+        const auto c = there.Click("file0");
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFile && c[0].text == hostile, "which open what they stand for");
+        there.state.source = player::SourceTwitch, there.state.accountOffered = true, there.state.connected = true, there.state.accountName = hostile;
+        there.Step();
+        Expect(there.ui->Find("homename", x, y) && !there.ui->Find("evil", x, y), "and an account's name");
     }
     {
         // the link box: typing, the keys that edit it, pasting, and no shortcut while it has the focus
-        Input in(gpu, Home(false));
+        Input in(gpu, On(player::SourceLocal, player::TabBrowse));
         const auto type = [&](const char* words) {
             for (const char* c = words; *c; ++c)
                 in.ui->Key(toupper(*c), false, false), in.ui->Text(*c);
@@ -929,12 +1219,454 @@ void Inputs(Gpu& gpu)
         One(in.Key(VK_SPACE), UiCommand::Pause, 0, "and the keys are the player's again");
     }
     {
-        // Home: the sites, and the search over it
-        Input in(gpu, Home(false));
-        One(in.Click("site1"), UiCommand::OpenSite, 1, "a site");
-        in.Click("findbtn");
-        Expect(in.ui->Typing(), "the button opens the search");
-        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "findclose", "findfield", "findgo" }, "search over Home");
+        // Home: the sites, and the search in YouTube's Browse
+        int x = 0, y = 0;
+        Input in(gpu, On(player::SourceLocal, player::TabBrowse));
+        Expect(in.ui->Shown("site1").find("Dailymotion") != std::string::npos && !in.ui->Find("site0", x, y) && !in.ui->Find("site3", x, y), "only sites that are no source");
+        One(in.Click("site2"), UiCommand::OpenSite, 2, "a site");
+        const auto c = in.Key('Y');
+        in.ui->Text('y');
+        Expect(c.size() == 2 && c[0].type == UiCommand::PickSource && int(c[0].number) == player::SourceYouTube && c[1].type == UiCommand::PickTab && int(c[1].number) == player::TabBrowse, "Y on Home");
+        in.state.source = player::SourceYouTube;
+        in.Step();
+        Expect(in.ui->Typing() && in.ui->Focused() == "findfield", "opens the search: " + in.ui->Focused());
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src1", "tab1", "findfield", "findgo", "openyt" }, "the search on Home");
+        One(in.Click("openyt"), UiCommand::OpenSite, 0, "YouTube in the browser");
+    }
+    {
+        // Crunchyroll: the same pane on both tabs until it is connected, then its rows, a show and the way back
+        int x = 0, y = 0;
+        Input in(gpu, Crunchyroll(player::TabRecents, false));
+        Expect(in.ui->Find("connect", x, y) && in.ui->Find("tab0", x, y) && !in.ui->Find("findfield", x, y) && !in.ui->Find("norecent", x, y), "not connected: the pane on Recents");
+        in.state.tab = player::TabBrowse, in.Step();
+        Expect(!in.ui->Find("findfield", x, y), "and on Browse, with no field");
+        One(in.Click("connect"), UiCommand::ConnectAccount, 0, "its button");
+
+        in.state = Crunchyroll(player::TabRecents, true);
+        in.state.accountName.clear();
+        in.Commands(), in.Step();
+        in.ui->MouseMove(5, 300), in.Step();
+        Expect(in.ui->Find("homename", x, y) && in.ui->Find("homeout", x, y) && in.ui->Find("rec0", x, y) && in.ui->Find("recentnote", x, y), "connected without a name: said so, and the list");
+        Expect(!in.ui->Find("clearlist", x, y), "it is not the player's to clear");
+        in.Point("rec0"), in.Step(1);
+        Expect(!in.ui->Find("recremove", x, y), "or to remove from");
+        in.Commands();
+        auto c = in.Click("rec0");
+        One(c, UiCommand::OpenRecent, 0, "a card gives one command");
+        Expect(!c.empty() && c[0].text == in.state.recent[0].path, "with the checked link");
+        for (int k = 0; k < 12 && in.ui->Focused() != "rec1"; ++k)
+            in.Key(VK_TAB);
+        Expect(in.ui->Focused() == "rec1" && in.Key(VK_DELETE).empty(), "Delete does nothing there");
+
+        in.state.source = player::SourceTwitch, in.Step(), in.Commands(); // each is asked when it shows
+        in.state.source = player::SourceCrunchyroll, in.state.tab = player::TabBrowse;
+        in.ui->Key(VK_SHIFT, false, false), in.Step();
+        One(in.Commands(), UiCommand::LookLive, 0, "its page is asked for once it shows");
+        Expect(in.ui->Find("findfield", x, y) && in.ui->Find("onair0", x, y) && in.ui->Find("onair2", x, y) && !in.ui->Find("tab2", x, y), "a field over the buttons, the large show and the rows; two tabs");
+        in.ui->Key(VK_SHIFT, false, false);
+        for (int k = 0; k < 40 && in.ui->Focused() != "onair21"; ++k)
+            in.Key(VK_TAB);
+        in.Commands();
+        c = in.Key(VK_RETURN);
+        One(c, UiCommand::OpenInside, 0, "a show opens");
+        Expect(!c.empty() && c[0].text == "v1.1", "by its id");
+        in.Key(VK_DOWN); // the keyboard is used
+        in.state.opened = true, in.state.insideHead = "Lantern Courier", in.state.inside.loading = true;
+        in.Step();
+        Expect(in.ui->Find("findback", x, y) && !in.ui->Find("about", x, y), "on its way");
+        in.state.inside = Show(), in.Step();
+        Expect(in.ui->Find("abouthead", x, y) && in.ui->Find("found0", x, y) && !in.ui->Find("insidehead", x, y), "one show, its name once");
+        {
+            const std::string all = in.state.inside.text, shown = in.ui->Shown("abouttext"), words = shown.substr(0, (std::max)(shown.size(), size_t(3)) - 3);
+            Expect(shown.ends_with("...") && words.size() > 150 && all.starts_with(words) && all[words.size()] == ' ', "a long text ends behind a word, with ...: " + shown);
+            in.state.inside.text = "A courier carries lanterns.", in.Step();
+            Expect(in.ui->Shown("abouttext") == in.state.inside.text, "a short one is whole");
+            in.state.inside = Show(), in.Step();
+        }
+        c = in.Click("found1");
+        One(c, UiCommand::PlayFound, 1, "an episode gives one command");
+        Expect(!c.empty() && c[0].text == "https://www.crunchyroll.com/watch/GEP2", "with the checked link");
+        in.state.cardHead = text::NotYetHead, in.state.cardNo = "Close", in.Step();
+        One(in.Key(VK_ESCAPE), UiCommand::CardNo, 0, "its message closes");
+        in.state.cardHead.clear(), in.state.cardNo.clear(), in.Step();
+        in.Key(VK_DOWN);
+        One(in.Key(VK_BACK), UiCommand::LeaveInside, 0, "Backspace goes back");
+        in.state.opened = false, in.state.inside = {}, in.Step();
+        Expect(in.ui->Focused() == "onair21", "to the show it came from: " + in.ui->Focused());
+        in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "onair22", "Right goes along the row");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused().starts_with("onair3") && in.ui->Focused().size() == 7, "Down to the next one: " + in.ui->Focused());
+
+        // All shows: from page to page and back
+        in.Commands();
+        for (int k = 0; k < 60 && in.ui->Focused() != "onair1"; ++k)
+            in.Key(VK_UP), in.Key(VK_LEFT);
+        for (int k = 0; k < 60 && in.ui->Focused() != "onair1"; ++k)
+            in.Key(VK_TAB);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "bp.0.", "the list of all shows opens");
+        in.state.opened = true, in.state.insidePage = "bp.0.", in.state.insideHead = "All shows", in.state.inside = {}, in.state.inside.loading = true, in.Step();
+        in.state.inside = AllShows(), in.Step();
+        Expect(in.ui->Focused() == "found0" && in.ui->Find("insidehead", x, y), "on the order it is in: " + in.ui->Focused());
+        Expect(in.Key(VK_RETURN).empty(), "the order that is there already: nothing to open");
+        in.Key(VK_RIGHT);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "bn.0.", "another order");
+        in.state.insidePage = "bn.0.", in.state.inside = {}, in.state.inside.loading = true, in.Step();
+        in.state.inside = AllShows(), in.state.inside.rows[0].here = false, in.state.inside.rows[1].here = true, in.Step();
+        Expect(in.ui->Focused() == "found1", "stays on what was picked: " + in.ui->Focused());
+        for (int k = 0; k < 60 && in.ui->Focused() != "found24"; ++k)
+            in.Key(VK_TAB);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].text == "vs.5", "a show from there");
+        const UiList shows = in.state.inside;
+        in.state.insidePage = "vs.5", in.state.deeper = true, in.state.inside = Show(), in.Step();
+        Expect(in.ui->Shown("findbackwords") == "Back" && in.ui->Find("abouthead", x, y), "and it says Back");
+        One(in.Key(VK_BACK), UiCommand::LeaveInside, 0, "back");
+        in.state.insidePage = "bn.0.", in.state.deeper = false, in.state.inside = shows, in.Step();
+        Expect(in.ui->Focused() == "found24", "to the show in the list: " + in.ui->Focused());
+        in.Key(VK_BACK);
+        in.state.opened = false, in.state.insidePage.clear(), in.state.inside = {}, in.Step();
+        Expect(in.ui->Focused() == "onair1", "and to the button: " + in.ui->Focused());
+        in.Commands();
+
+        in.Click("findfield");
+        for (const char letter : std::string("tower"))
+            in.ui->Text(letter);
+        in.Step();
+        c = in.Key(VK_RETURN);
+        One(c, UiCommand::SearchTwitch, 0, "a search");
+        Expect(!c.empty() && c[0].text == "tower", "of the words");
+        in.state.twitch = As(in.state.onAir, player::AsTallGrid), in.Step();
+        Expect(in.ui->Find("found0", x, y) && !in.ui->Find("onair0", x, y), "what it found takes the rows' place");
+        c = in.Click("found2");
+        One(c, UiCommand::OpenInside, 0, "a show from there");
+        // a video that is opened now has no Crunchyroll beside it
+        in.state = Sample(), in.state.accountOffered = true, in.state.started = 1, in.Step(), in.Key('Y');
+        Expect(in.ui->Find("findfield", x, y) && in.Key(VK_RETURN).empty(), "its words stay on Home");
+        in.ui->Text('k'), in.Step();
+        One(in.Key(VK_RETURN), UiCommand::Search, 0, "the search there is YouTube's");
+        in.state = Crunchyroll(player::TabBrowse, true), in.state.started = 1, in.Step();
+        in.Click("findfield");
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "tower", "and back on Home they are there");
+    }
+    {
+        // what a source shows by itself did not come: why, and a way to ask again; and "Asking" only while somebody is asked
+        int x = 0, y = 0;
+        UiState none = Crunchyroll(player::TabBrowse, true);
+        none.onAir = {}, none.recent.clear(), none.recentNote.clear();
+        for (const int source : { int(player::SourceCrunchyroll), int(player::SourceTwitch) })
+        {
+            none.source = source, none.recentFixed = source == player::SourceCrunchyroll;
+            Input in(gpu, none);
+            in.Key(VK_SHIFT), in.Take(); // used once: it is asked
+            Expect(!in.ui->Find("acctnote", x, y) && !in.ui->Find("acctagain", x, y), "nobody was asked: nothing is said");
+            in.state.onAir.loading = true, in.Step();
+            Expect(in.ui->Find("acctnote", x, y) && !in.ui->Find("acctagain", x, y), "while it is asked: said so");
+            in.state.onAir.loading = false, in.state.onAir.error = "It did not answer.", in.Step();
+            Expect(in.ui->Find("acctnote", x, y) && in.ui->Find("findfield", x, y), "a failure: why, and the field stays");
+            in.Take();
+            One(in.Click("acctagain"), UiCommand::LookLive, 1, "Try again");
+            const std::set<std::string> stops = Reach(in);
+            Expect(stops.count("acctagain") == 1, "also with the keys");
+        }
+        none.source = player::SourceCrunchyroll, none.tab = player::TabRecents, none.recentFixed = true;
+        none.recentKnown = false;
+        Input in(gpu, none);
+        in.Key(VK_SHIFT), in.Take();
+        Expect(!in.ui->Find("norecent", x, y) && !in.ui->Find("recentagain", x, y), "its Recents before it was asked: nothing is said");
+        in.state.recentKnown = in.state.recentFailed = true, in.state.recentNote = "The list did not load. It did not answer.", in.Step();
+        Expect(in.ui->Find("norecent", x, y), "a failure is said there");
+        in.Take();
+        One(in.Click("recentagain"), UiCommand::LookLive, 1, "with Try again");
+        // behind a message nothing is pasted
+        in.state.cardHead = "?", in.state.cardYes = "Yes", in.state.cardNo = "No", in.Step(), in.Take();
+        in.ui->Key('V', true, false);
+        Expect(in.Take().empty(), "Ctrl+V behind a message");
+    }
+    {
+        // the sources and the two tabs, with the mouse and with the keys
+        int x = 0, y = 0;
+        Input in(gpu, Home(true));
+        One(in.Click("src2"), UiCommand::PickSource, player::SourceTwitch, "a click on a source");
+        One(in.Click("tab1"), UiCommand::PickTab, player::TabBrowse, "a click on a tab");
+        const auto lands = [&](int source, int tab, const std::string& id, const std::string& what) { // the player did as it was told
+            in.state.source = source, in.state.tab = tab;
+            in.Step();
+            Expect(in.ui->Focused() == id, what + ": " + in.ui->Focused());
+        };
+        for (int k = 0; k < player::Sources; ++k)
+        {
+            in.ui->Key('1' + k, true, false);
+            const auto c = in.Commands();
+            if (k == player::SourceLocal)
+                Expect(c.empty(), "the source that shows is not picked again");
+            else
+                One(c, UiCommand::PickSource, k, "Ctrl and a number");
+            in.state.accountOffered = k != player::SourceCrunchyroll;
+            lands(k, player::TabRecents, k == player::SourceCrunchyroll ? "src3" : "rec0", "the focus goes into the view");
+        }
+        Expect(in.ui->Find("blockedhead", x, y) && !in.ui->Find("tab0", x, y) && !in.ui->Find("rec0", x, y), "a source that cannot work: a sentence, no tabs");
+        in.ui->Key(VK_TAB, true, false);
+        Expect(in.Commands().empty(), "and none to change");
+        lands(player::SourceLocal, player::TabRecents, "src3", "the focus stays on the bar");
+        in.Key(VK_LEFT), in.Key(VK_LEFT), in.Key(VK_LEFT);
+        Expect(in.ui->Focused() == "src0" && in.Key(VK_LEFT).empty() && in.ui->Focused() == "src0", "Left on the bar moves, and stops at its end");
+        in.Key(VK_RIGHT);
+        One(in.Key(VK_RETURN), UiCommand::PickSource, player::SourceYouTube, "only Enter picks");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "tab0", "Down to the tabs: " + in.ui->Focused());
+        in.Key(VK_RIGHT);
+        One(in.Key(VK_SPACE), UiCommand::PickTab, player::TabBrowse, "Space picks a tab");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "rec0", "Down to the first card: " + in.ui->Focused());
+        in.Key(VK_RIGHT), in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "rec2", "Right along the cards: " + in.ui->Focused());
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "tab0", "Up from the first row: " + in.ui->Focused());
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "src0", "and to the bar: " + in.ui->Focused());
+        in.ui->Key(VK_TAB, true, false);
+        One(in.Commands(), UiCommand::PickTab, player::TabBrowse, "Ctrl+Tab");
+        lands(player::SourceLocal, player::TabBrowse, "tab1", "the focus is on the new tab");
+        for (const int back : { player::TabRecents, player::TabBrowse }) // from one tab to the other
+        {
+            in.ui->Key(VK_TAB, true, false);
+            One(in.Commands(), UiCommand::PickTab, back, "Ctrl+Tab again");
+            lands(player::SourceLocal, back, back == player::TabBrowse ? "tab1" : "tab0", "and it stays there");
+            in.Step();
+            Expect(!in.ui->Focused().empty(), "a frame later too");
+        }
+        in.Click("linkfield");
+        in.Key(VK_ESCAPE);
+        Expect(in.ui->Focused() == "tab1" && in.Key(VK_ESCAPE).empty() && in.Key(VK_BACK).empty(), "Escape leaves a field for the tabs, and then does nothing: " + in.ui->Focused());
+        in.state.fullscreen = true;
+        in.Step();
+        One(in.Key(VK_ESCAPE), UiCommand::SetFullscreen, 0, "but it leaves full screen");
+        One(in.Click("src1"), UiCommand::PickSource, player::SourceYouTube, "in full screen too");
+        in.state.cardHead = "?", in.state.cardNo = "No";
+        in.Step();
+        in.ui->Key('2', true, false);
+        in.ui->Key(VK_TAB, true, false);
+        Expect(in.Commands().empty(), "nothing behind a message");
+    }
+    {
+        // Recents: an entry goes away, the focus stays near; the whole list
+        int x = 0, y = 0;
+        Input in(gpu, Home(true));
+        const auto removed = [&](const std::vector<UiCommand>& c, const std::string& path) {
+            Expect(c.size() == 1 && c[0].type == UiCommand::RemoveRecent && c[0].text == path, "Remove " + path + (c.empty() ? "" : ", got " + c[0].text));
+            std::erase_if(in.state.recent, [&](const UiRecent& r) { return r.path == path; });
+            in.Step();
+        };
+        Expect(!in.ui->Find("recremove", x, y) && in.Key(VK_DELETE).empty(), "nothing in focus, nothing to remove");
+        in.Point("rec2");
+        in.Step();
+        removed(in.Click("recremove"), "c");
+        in.ui->MouseMove(2, 700);
+        for (int k = 0; k < 20 && in.ui->Focused() != "rec1"; ++k)
+            in.Key(VK_TAB);
+        Expect(in.ui->Find("recremove", x, y), "Remove shows on the card in focus");
+        removed(in.Key(VK_DELETE), "b");
+        Expect(in.ui->Focused() == "rec1", "the next one has the focus: " + in.ui->Focused());
+        removed(in.Key(VK_DELETE), "d");
+        Expect(in.ui->Focused() == "rec0", "or the one before: " + in.ui->Focused());
+        One(in.Click("clearlist"), UiCommand::ClearRecent, 0, "Clear this list");
+        in.Key(VK_TAB, true);
+        Expect(in.ui->Focused() == "rec0", "back on the card: " + in.ui->Focused());
+        removed(in.Key(VK_DELETE), "a");
+        Expect(in.ui->Focused() == "tab0" && in.ui->Find("norecent", x, y) && !in.ui->Find("clearlist", x, y), "or the tab: " + in.ui->Focused());
+    }
+    {
+        // Browse of Local: a folder and back
+        int x = 0, y = 0;
+        Input in(gpu, Folders());
+        for (int k = 0; k < 20 && in.ui->Focused() != "folder0"; ++k)
+            in.Key(VK_TAB);
+        in.Key(VK_DOWN);
+        auto c = in.Key(VK_RETURN);
+        Expect(in.ui->Focused() == "folder1" && c.size() == 1 && c[0].type == UiCommand::OpenFolder && c[0].text == "E:\\long", "Enter opens a folder");
+        in.state.folder = "E:\\long", in.state.files = {}, in.state.files.loading = true;
+        in.Step();
+        Expect(in.ui->Focused() == "folderback" && !in.ui->Find("choose", x, y), "inside, waiting: " + in.ui->Focused());
+        in.state.files = InFolder().files;
+        in.Step();
+        Expect(in.ui->Focused() == "file0", "its first video: " + in.ui->Focused());
+        in.Key(VK_DOWN);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFile && c[0].text == "file 2", "Enter plays it");
+        One(in.Key(VK_ESCAPE), UiCommand::LeaveFolder, 0, "Escape goes back");
+        One(in.Key(VK_BACK), UiCommand::LeaveFolder, 0, "Backspace too");
+        One(in.Click("folderback"), UiCommand::LeaveFolder, 0, "and the button");
+        in.Key(VK_TAB);
+        in.state.folder.clear(), in.state.files = {};
+        in.Step();
+        Expect(in.ui->Focused() == "folder1", "the folder it came from has the focus: " + in.ui->Focused());
+        // a link that was pasted
+        in.state.fill = "https://example.org/v", ++in.state.fills;
+        in.Step();
+        Expect(in.ui->Focused() == "linkfield", "a pasted link waits in its box: " + in.ui->Focused());
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenLink && c[0].text == "https://example.org/v", "Enter plays it");
+    }
+    {
+        // Twitch's Browse on Home
+        int x = 0, y = 0;
+        UiState s = On(player::SourceTwitch, player::TabBrowse);
+        s.accountOffered = true;
+        Input in(gpu, s);
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src2", "tab1", "connect" }, "Twitch, not connected");
+        One(in.Click("connect"), UiCommand::ConnectAccount, 0, "Connect");
+        in.state.connected = true, in.state.accountName = "me", in.state.onAir.done = true;
+        in.state.onAir.rows = { { "a", "a", "LIVE", nullptr, "a" }, { "b", "b", "LIVE", nullptr, "b" } };
+        in.Step();
+        in.Commands(); // it asks who is live
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src2", "tab1", "homeout", "findfield", "findgo", "onair0", "onair1" }, "Twitch, connected");
+        One(in.Click("homeout"), UiCommand::SignOut, 0, "Sign out");
+        in.Click("findfield");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "onair0", "Down from the field: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::PlayLive, 0, "a live channel");
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "findfield", "Up from the first row: " + in.ui->Focused());
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "tab1", "Up from the field: " + in.ui->Focused());
+        // each source keeps the words of its own field
+        in.Click("findfield");
+        in.ui->Text('k');
+        in.state.source = player::SourceYouTube;
+        in.Step();
+        in.Click("findfield");
+        Expect(in.Key(VK_RETURN).empty(), "YouTube's field is empty");
+        in.ui->Text('v');
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::Search && c[0].text == "v", "a search of YouTube");
+        in.state.source = player::SourceTwitch;
+        in.Step();
+        in.Click("findfield");
+        in.Commands(); // it asks who is live
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::SearchTwitch && c[0].text == "k", "Twitch's words are still there");
+        in.state.accountOffered = in.state.connected = false, in.state.accountName.clear();
+        in.Step();
+        Expect(in.ui->Find("blockedtext", x, y) && !in.ui->Find("tab0", x, y) && !in.ui->Find("findfield", x, y), "a build without Twitch says so");
+    }
+    {
+        // YouTube's Browse on Home: the channels, a search, an opened channel
+        const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}}";
+        int x = 0, y = 0;
+        UiState s = On(player::SourceYouTube, player::TabBrowse);
+        s.channels = { { "One", "", "", nullptr, "cone", true }, { hostile, "", "", nullptr, "ctwo", true } };
+        Input in(gpu, s);
+        Expect(in.Commands().empty(), "showing it asks for nothing");
+        Expect(!in.ui->Find("evil", x, y), "a channel's name is text");
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src1", "tab1", "findfield", "findgo", "chip0", "chip1", "openyt" }, "YouTube before a search");
+        in.Click("findfield");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "chip0", "Down from the field: " + in.ui->Focused());
+        in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "chip1", "Right to the next channel: " + in.ui->Focused());
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "ctwo", "Enter opens a channel");
+        in.state.opened = true, in.state.insideHead = hostile, in.state.inside.loading = true;
+        in.Step();
+        Expect(in.ui->Focused() == "findback" && !in.ui->Find("findfield", x, y) && !in.ui->Find("chip0", x, y) && !in.ui->Find("openyt", x, y) && !in.ui->Find("evil", x, y), "inside, waiting: " + in.ui->Focused());
+        in.state.inside = {}, in.state.inside.error = hostile;
+        in.Step();
+        Expect(!in.ui->Find("evil", x, y), "what went wrong is text");
+        c = in.Click("findcancel");
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text.empty(), "a failed list: once more");
+        in.state.inside = As({}, player::AsGrid);
+        for (int k = 0; k < 6; ++k)
+            in.state.inside.rows.push_back({ "v", "", "1:00", nullptr, "link-" + std::to_string(k) });
+        in.state.inside.sections[0].rows = 6;
+        in.Key(VK_TAB);
+        in.Step();
+        in.Click("findback");
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "found0", "Down from Back: " + in.ui->Focused());
+        in.Key(VK_DOWN);
+        Expect(in.ui->Focused() == "found4", "four beside each other: " + in.ui->Focused());
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayFound && c[0].text == "link-4", "a video plays");
+        Expect(in.Key(VK_LEFT).empty(), "Left at the first card does not leave the list");
+        One(in.Key(VK_ESCAPE), UiCommand::LeaveInside, 0, "Escape goes back");
+        One(in.Key(VK_BACK), UiCommand::LeaveInside, 0, "Backspace too");
+        One(in.Click("findback"), UiCommand::LeaveInside, 0, "and the button");
+        in.Key(VK_TAB);
+        in.state.opened = false, in.state.inside = {};
+        in.Step();
+        Expect(in.ui->Focused() == "chip1", "the channel it came from has the focus: " + in.ui->Focused());
+        // Y brings the field, out of an opened list too
+        in.state.opened = true, in.state.inside.loading = true;
+        in.Step();
+        in.Key('Y');
+        One(in.Take(), UiCommand::LeaveInside, 0, "Y leaves the list first");
+        in.state.opened = false, in.state.inside = {};
+        in.Step(), in.Take(); // it was said again while the list was still there
+        Expect(in.ui->Focused() == "findfield", "and the field is ready: " + in.ui->Focused());
+        // the results take the channels' place, and give it back when the words are gone
+        in.ui->Key('K', false, false), in.ui->Text('k');
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::Search && c[0].text == "k", "a search");
+        in.state.found = As({ .rows = { { hostile, hostile, "1:00", nullptr, "link-a" }, { "b", "b", "LIVE", nullptr, "link-b", false, true } } }, player::AsGrid);
+        in.Step();
+        Expect(in.ui->Find("found1", x, y) && !in.ui->Find("chip0", x, y) && in.ui->Find("openyt", x, y) && !in.ui->Find("evil", x, y), "the results");
+        in.Key(VK_DOWN);
+        in.Key(VK_UP);
+        Expect(in.ui->Focused() == "findfield", "Up from the first card: " + in.ui->Focused());
+        in.Key(VK_BACK);
+        in.Step();
+        Expect(in.ui->Find("chip0", x, y) && !in.ui->Find("found0", x, y), "no words: the channels again");
+    }
+    {
+        // YouTube without its add-on: one pane, one button
+        int x = 0, y = 0;
+        UiState s = On(player::SourceYouTube, player::TabBrowse);
+        s.channels = { { "One", "", "", nullptr, "cone", true } };
+        s.addOnWhy = "It is needed.";
+        {
+            Input first(gpu, s);
+            first.Key('Y');
+            One(first.Key(VK_RETURN), UiCommand::GetAddOn, 0, "Y, Enter, as the first keys at all");
+        }
+        Input in(gpu, s);
+        Same(Reach(in), { "minbtn", "maxbtn", "closebtn", "src1", "tab1", "addonget" }, "no add-on");
+        in.Key('Y');
+        Expect(in.ui->Focused() == "addonget", "Y goes to its button: " + in.ui->Focused());
+        One(in.Key(VK_RETURN), UiCommand::GetAddOn, 0, "Download the add-on");
+        in.state.addOnWhy.clear();
+        in.Step();
+        Expect(in.ui->Find("findfield", x, y) && in.ui->Find("chip0", x, y) && !in.ui->Find("addonget", x, y), "then the field");
+    }
+    {
+        // a page of several sections, as a source may give it: heads are text, the rows are numbered through, a live one wears its tag
+        const std::string hostile = "<button id=\"evil\" data-cmd=\"close\">x</button>{{x}}";
+        int x = 0, y = 0;
+        UiState s = On(player::SourceTwitch, player::TabBrowse);
+        s.accountOffered = s.connected = true, s.accountName = "me", s.onAir.done = true;
+        for (int k = 0; k < 10; ++k)
+            s.onAir.rows.push_back({ hostile, hostile, "LIVE", nullptr, "l" + std::to_string(k), false, true });
+        s.onAir.sections = { { player::AsPosters, hostile, hostile, "", 7 }, { player::AsList, hostile, "", hostile, 0 }, { player::AsPosters, "Two", "", "", 3 } };
+        Input in(gpu, s);
+        in.Commands();
+        Expect(!in.ui->Find("evil", x, y), "heads, hints and what an empty one says are text");
+        in.Click("findfield");
+        in.Key(VK_DOWN);
+        for (int k = 0; k < 6; ++k)
+            in.Key(VK_RIGHT);
+        Expect(in.ui->Focused() == "onair6", "Right goes to the row's end: " + in.ui->Focused());
+        in.Key(VK_DOWN);
+        const std::string below = in.ui->Focused();
+        Expect(below == "onair7" || below == "onair8" || below == "onair9", "Down goes to the next section: " + below);
+        auto c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::PlayLive && c[0].text == "l" + below.substr(5), "and its own row plays");
+        // the counts do not fit the rows: what is there is drawn, nothing more
+        in.state.onAir.sections = { { player::AsGrid, "", "", "", 4 }, { 99, "", "", "", 50 } };
+        in.Step();
+        Expect(in.ui->Find("onair0", x, y) && !in.ui->Find("onair10", x, y), "counts and kinds that are wrong");
     }
     {
         // what is hidden is not pressed by Space or Enter
@@ -1018,9 +1750,9 @@ void Inputs(Gpu& gpu)
     {
         // the connection to Twitch, in the search only
         int x = 0, y = 0;
-        UiState s = Home(false);
+        UiState s = playing;
         Input in(gpu, s);
-        in.Click("findbtn");
+        in.Key('Y'), in.ui->Text('y');
         Expect(!in.ui->Find("acct", x, y), "no sign-in without the player's registration");
         in.state.accountOffered = true;
         in.Step();
@@ -1037,7 +1769,7 @@ void Inputs(Gpu& gpu)
         One(in.Click("signcopy"), UiCommand::CopyCode, 0, "copy the code");
         One(in.Key(VK_ESCAPE), UiCommand::CardNo, 0, "Escape cancels");
         in.state.signing = false, in.state.signCode = in.state.cardHead = in.state.cardText = in.state.cardNo = "";
-        in.state.accountName = "<button id=\"evil\">x</button>";
+        in.state.connected = true, in.state.accountName = "<button id=\"evil\">x</button>";
         in.state.onAir.done = true;
         in.state.onAir.rows = { { in.state.accountName, in.state.accountName, "LIVE", nullptr }, { "b", "b", "LIVE", nullptr } };
         in.Step();
@@ -1067,10 +1799,10 @@ void Inputs(Gpu& gpu)
     {
         // the same with the mouse: a click puts the focus on what is inside the row, which has no name of its own
         int x = 0, y = 0;
-        UiState s = Home(false);
-        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        UiState s = playing;
+        s.accountOffered = s.connected = true, s.accountName = "me", s.onAir.done = true;
         Input in(gpu, s);
-        in.Click("findbtn"), in.Click("findtw"), in.Click("findfield");
+        in.Key('Y'), in.Click("findtw"), in.Click("findfield");
         in.ui->Key('K', false, false), in.ui->Text('k');
         in.Click("findgo");
         in.state.twitch.done = true;
@@ -1113,8 +1845,8 @@ void Inputs(Gpu& gpu)
     {
         // Twitch's search: rows that play, rows that open a list, and back
         int x = 0, y = 0;
-        UiState s = Home(false);
-        s.accountOffered = true, s.accountName = "me", s.onAir.done = true;
+        UiState s = playing;
+        s.accountOffered = s.connected = true, s.accountName = "me", s.onAir.done = true;
         Input in(gpu, s);
         in.Key('Y'), in.ui->Text('y');
         in.Key(VK_UP), in.Key(VK_RIGHT);
@@ -1139,7 +1871,7 @@ void Inputs(Gpu& gpu)
         in.Key(VK_DOWN);
         c = in.Key(VK_RIGHT);
         Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "channel 1", "Right opens a list");
-        in.state.opened = true, in.state.inside.loading = true, in.state.insideHead = hostile, in.state.insideNone = "none";
+        in.state.opened = true, in.state.inside.loading = true, in.state.insideHead = hostile;
         in.Step();
         Expect(in.ui->Focused() == "findback" && !in.ui->Find("findfield", x, y) && !in.ui->Find("findtw", x, y) && !in.ui->Find("found0", x, y), "inside, waiting: " + in.ui->Focused());
         in.state.inside = {}, in.state.inside.done = true;
@@ -1165,15 +1897,15 @@ void Inputs(Gpu& gpu)
         in.Click("findclose");
         const UiState search = in.state;
         in.state = AtEnd(true);
-        in.state.accountOffered = true, in.state.accountName = "me", in.state.opened = true, in.state.twitch = search.twitch;
+        in.state.accountOffered = true, in.state.connected = true, in.state.accountName = "me", in.state.opened = true, in.state.twitch = search.twitch;
         in.Step();
         in.Key(VK_RIGHT), in.Key(VK_LEFT);
         Expect(in.ui->Focused() == "again" && in.Key(VK_LEFT).empty(), "Left on the end card leaves the opened list alone: " + in.ui->Focused());
         in.state = search;
         in.Step();
-        in.Click("findbtn");
+        in.Key('Y');
         Expect(in.ui->Find("findback", x, y) && in.ui->Focused() == "findback", "opened again while the list is on its way: " + in.ui->Focused());
-        in.state.accountName.clear(), in.state.opened = false, in.state.twitch = in.state.inside = {};
+        in.state.connected = false, in.state.accountName.clear(), in.state.opened = false, in.state.twitch = in.state.inside = {};
         in.Step();
         Expect(!in.ui->Find("found0", x, y) && in.ui->Find("connect", x, y), "signed out: nothing of it is left");
         in.Key(VK_ESCAPE);
@@ -1238,6 +1970,10 @@ void Debug(Gpu& gpu)
             ui->Resize(size[0], size[1], frame / 50 % 3 == 2 ? 1.5f : 1.0f);
         }
         UiState s = frame / 100 % 3 == 2 ? Home(frame % 200 < 100) : Sample(); // new thumbnails each time
+        s.animate = true;
+        s.source = frame / 25 % 4, s.tab = frame / 50 % 2, s.accountOffered = frame / 200 % 2 == 0;
+        if (s.source == player::SourceYouTube)
+            s.found = Videos(20, true);
         s.position = frame;
         s.paused = frame / 100 % 2 == 0;
         if (frame % 90 == 0)

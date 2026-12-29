@@ -1,7 +1,7 @@
 # Drives f5player_fake in a test window: small, at the bottom of the window order, never activated, input by posted
 # messages to that window only. Everything it writes goes to the work folder.
 #   python tests/player_run.py <work folder> smoke | pace | input | shots | resize | removed | memory
-import atexit, collections, itertools, ctypes, ctypes.wintypes as w, os, shutil, statistics, struct, subprocess, sys, time, zlib
+import atexit, collections, itertools, ctypes, ctypes.wintypes as w, os, re, shutil, statistics, struct, subprocess, sys, time, zlib
 
 user = ctypes.windll.user32
 user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
@@ -177,7 +177,11 @@ def pictures(p):
 
 
 def commands(log):
-    return [(int(e.split()[1]), float(e.split()[2])) for _, e in log.events if e.startswith("command ")]
+    """by their names in src/ui/Ui.h, which the log has as numbers"""
+    header = open(os.path.join(ROOT, "src", "ui", "Ui.h"), encoding="utf-8").read()
+    body = re.sub(r"//[^\n]*", "", header[header.index("struct UiCommand"):].split("enum Type", 1)[1].split("}", 1)[0])
+    names = re.findall(r"\w+", body)
+    return [(names[int(e.split()[1])], float(e.split()[2])) for _, e in log.events if e.startswith("command ")]
 
 
 def drop(p, path):
@@ -257,16 +261,16 @@ def input(work):
     pictures(p)
     done = commands(log)
     kinds = collections.Counter(k for k, _ in done)
-    seeks = [round(v) for k, v in done if k == 2]
-    check(kinds[1] >= 2 and kinds[0] >= 2, "space pauses and plays (%d pauses, %d plays)" % (kinds[1], kinds[0]))
+    seeks = [round(v) for k, v in done if k == "Seek"]
+    check(kinds["Pause"] >= 2 and kinds["Play"] >= 2, "space pauses and plays (%d pauses, %d plays)" % (kinds["Pause"], kinds["Play"]))
     check(len(seeks) == 4 and seeks[1] - seeks[0] in range(29, 33) and seeks[3] < seeks[2], "left / right seek: %s" % seeks)
-    check(kinds[3] == 1 and kinds[4] == 2 and kinds[5] == 2, "volume, mute, speed")
-    check(kinds[12] >= 4, "F, Esc and double click go full screen and back (%d)" % kinds[12])
-    check(kinds[13] == 1 and log.has("open dialog"), "O asks for a file")
-    check(kinds[17] == 1 and log.has("maximise"), "the maximise button")
-    check(kinds[16] == 1 and log.has("hidden"), "minimised: nothing is drawn")
-    check(log.has("open at 0.000000 " + other), "a dropped file with a long name in several scripts opens")
-    check(kinds[15] == 1, "Backspace goes home")
+    check(kinds["SetVolume"] == 1 and kinds["SetMuted"] == 2 and kinds["SetSpeed"] == 2, "volume, mute, speed")
+    check(kinds["SetFullscreen"] >= 4, "F, Esc and double click go full screen and back (%d)" % kinds["SetFullscreen"])
+    check(kinds["OpenFileDialog"] == 1 and log.has("open dialog"), "O asks for a file")
+    check(kinds["ToggleMaximise"] == 1 and log.has("maximise"), "the maximise button")
+    check(kinds["Minimise"] == 1 and log.has("hidden"), "minimised: nothing is drawn")
+    check(log.has("open at 0.000000 " + os.path.splitext(os.path.basename(other))[0]), "a dropped file with a long name in several scripts opens")
+    check(kinds["GoHome"] == 1, "Backspace goes home")
     # the first pause lasts 6 s; input keeps it drawing for 4.5 s of them, however fast the screen is
     pause = next(t for t, e in log.events if e.startswith("command 1 "))
     shot = next(t for t, e in log.events if e == "shot" and t > pause)
@@ -311,6 +315,7 @@ def shots(work):
         p.key(0x27)
         p.key(0x27)
         p.key(0x08)
+        p.post(0x8066, 9, 1, 0.3)  # Ctrl+Tab: from Browse, where an empty list opens, to Recents
         p.post(SHOT, then=0.8)  # Home with a recent file
         drop(p, os.path.join(work, "broken file.mkv"))
         p.wait(0.5)
@@ -433,12 +438,22 @@ def timing(work):
         log.report(30 if name == "asis" else 24, 2, skip=3)
 
 
+class Counters(ctypes.Structure):
+    _fields_ = [("cb", w.DWORD), ("faults", w.DWORD)] + [(n, ctypes.c_size_t) for n in
+                ("peak", "working", "qpp", "qp", "qnpp", "qnp", "page", "peakpage", "private")]
+
+
+def used(p):
+    """the player's memory: .private, .working, in bytes"""
+    handle = ctypes.windll.kernel32.OpenProcess(0x1000 | 0x10, False, p.process.pid)
+    c = Counters(cb=ctypes.sizeof(Counters))
+    ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(c), c.cb)
+    ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
+    return c
+
+
 def memory(work):
     """five pieces of 55 s on show, minimised between them (and the GPU lock free for others)"""
-    class Counters(ctypes.Structure):
-        _fields_ = [("cb", w.DWORD), ("faults", w.DWORD)] + [(n, ctypes.c_size_t) for n in
-                    ("peak", "working", "qpp", "qp", "qnpp", "qnp", "page", "peakpage", "private")]
-
     lock = "H:/Temp/gpu-test.lock"
 
     def take():
@@ -464,8 +479,7 @@ def memory(work):
             samples = []
             for k in range(11):
                 p.wait(5)
-                c = Counters(cb=ctypes.sizeof(Counters))
-                ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(handle), ctypes.byref(c), c.cb)
+                c = used(p)
                 handles = w.DWORD()
                 ctypes.windll.kernel32.GetProcessHandleCount(ctypes.c_void_p(handle), ctypes.byref(handles))
                 samples.append((c.private / 2**20, c.working / 2**20, handles.value))

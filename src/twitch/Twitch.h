@@ -1,9 +1,8 @@
 #pragma once
 // Twitch's sign-in by device code, the followed channels that are live, and the search for channels, games and their videos. The user signs in on Twitch's own page in the
 // computer's browser; no password comes near the player. What it holds is a key that can read the list of followed
-// channels and what everybody can see on Twitch, nothing else (scope user:read:follows), kept encrypted by Windows for this
-// user (DPAPI).
-#include "youtube/YouTube.h"
+// channels and what everybody can see on Twitch, nothing else (scope user:read:follows). Where it is kept: src/player/Account.h.
+#include "player/Source.h"
 
 namespace twitch
 {
@@ -23,21 +22,12 @@ struct Answer
 };
 // Throws a sentence without a connection. No redirect is followed.
 using Call = Answer (*)(const Request& request, const char* clientId, const std::atomic<bool>& cancel);
+bool GetsKey(const std::string& url); // the key goes to Twitch's two servers and nowhere else: Http throws std::invalid_argument for any other
 Answer Http(const Request& request, const char* clientId, const std::atomic<bool>& cancel);
 
-struct Code
-{
-    std::string device; // a secret of this sign-in
-    std::string user;   // to type on the page
-    std::string page;   // https://www.twitch.tv/activate...
-    double seconds = 0; // how long it is good for
-    double interval = 5;
-};
-struct Key
-{
-    std::string access, refresh, login, id;
-};
-enum class Said { Waiting, Slower, Yes, No };
+using player::Code; // its page: https://www.twitch.tv/activate...
+using player::Key;
+using player::Said;
 
 struct Entry // of a search, or of a list opened from one
 {
@@ -47,7 +37,8 @@ struct Entry // of a search, or of a list opened from one
     std::string detail; // Live: the stream's title. Video: whose, and
     std::string date;   // of which day, 2026-12-28; or empty
     double duration = 0;
-    std::string link;   // Live, Video
+    std::string link;    // Live, Video
+    std::string picture; // Live (of the followed channels), Video: as Twitch says it, for 320x180. Not checked here
 };
 
 // All throw a sentence for the user, or youtube::Cancelled. Nothing in it is a key.
@@ -62,7 +53,7 @@ struct Service
     // take it. Throws too if it can do more than read the followed channels.
     bool Validate(Key& key, const std::atomic<bool>& cancel) const;
     bool Renew(Key& key, const std::atomic<bool>& cancel) const; // works once for a key: keep the new one at once. False: refused
-    bool Live(const Key& key, std::vector<youtube::Found>& live, const std::atomic<bool>& cancel) const; // the first 20. False: as Validate
+    bool Live(const Key& key, std::vector<Entry>& live, const std::atomic<bool>& cancel) const; // the first 20. False: as Validate
     // Games whose name begins with the words, then the channels Twitch finds by their name; one that is live comes twice, Live
     // first. Twitch has no search in the titles of videos. At most kListed. False: as Validate
     bool Search(const Key& key, const std::string& words, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
@@ -70,8 +61,4 @@ struct Service
     bool Videos(const Key& key, bool ofGame, const std::string& id, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
     void Revoke(const Key& key, const std::atomic<bool>& cancel) const;
 };
-
-void Save(const std::filesystem::path& file, const Key& key); // throws a sentence
-bool Delete(const std::filesystem::path& file); // false: Windows does not let it
-Key Load(const std::filesystem::path& file);                  // empty: none, or not this user's
 } // namespace twitch

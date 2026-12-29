@@ -1,6 +1,7 @@
 // The shipped program's side of Links.h: the add-on library and the Windows clipboard.
 #include "Links.h"
 #include "Presenter.h"
+#include "Sources.h"
 
 #include <shellapi.h>
 
@@ -58,9 +59,10 @@ void Browser(const std::string& address)
 }
 } // namespace
 
-LinkBackend Backend()
+LinkBackend Backend(const std::filesystem::path& data)
 {
-    return { youtube::State, youtube::Install, youtube::Remove, youtube::Resolve, List, youtube::FetchPicture, Browser, CopyCount, Clipboard, Copy,
-             { twitch::Http, twitch::ClientId } };
+    const AddOnCalls addOn { youtube::State, youtube::Resolve, List };
+    return { youtube::State, youtube::Install, youtube::Remove, FetchPicture, Browser, CopyCount, Clipboard, Copy,
+             { LocalSource(addOn), YouTubeSource(addOn), TwitchSource(addOn, { twitch::Http, twitch::ClientId }), CrunchyrollSource(data, crunchyroll::Http) } };
 }
 } // namespace player

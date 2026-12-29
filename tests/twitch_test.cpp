@@ -1,6 +1,7 @@
 // The sign-in at Twitch, the list of followed live channels and the search (src/twitch, src/player/Account.cpp) against a stand-in. No internet.
 #include "check.h"
 #include "player/Account.h"
+#include "player/Sources.h"
 
 #include <windows.h>
 
@@ -26,14 +27,14 @@ const std::string Good[] = {
     R"(200 {"device_code":"devSECRET","expires_in":1800,"interval":5,"user_code":"ABCDEFGH","verification_uri":"https://www.twitch.tv/activate?public=true&device-code=ABCDEFGH"})",
     R"(200 {"access_token":"acc1","expires_in":14400,"refresh_token":"ref1","scope":["user:read:follows"],"token_type":"bearer"})",
     R"(200 {"client_id":"us","login":"some_one","scopes":["user:read:follows"],"user_id":"12345","expires_in":14000})",
-    R"(200 {"data":[{"user_login":"a_b","user_name":"A B","title":"playing\nchess","type":"live"},{"user_login":"x/../y","user_name":"evil","title":""},{"user_login":"cc","user_name":"","title":""},7]})",
+    R"(200 {"data":[{"user_login":"a_b","user_name":"A B","title":"playing\nchess","type":"live","thumbnail_url":"https://static-cdn.jtvnw.net/previews-ttv/live_user_a_b-{width}x{height}.jpg"},{"user_login":"x/../y","user_name":"evil","title":""},{"user_login":"cc","user_name":"","title":""},7]})",
     "200 ",
     R"(200 {"data":[{"id":"29595","name":"Dota 2"},{"id":"1","name":"Not DOTA"},{"id":"2x","name":"Dota evil"},{"id":"3","name":""},5]})",
     R"(200 {"data":[{"id":"11","broadcaster_login":"dota_a","display_name":"Dota\nA","is_live":true,"title":"final <b>","thumbnail_url":"https://evil.example/"},
         {"id":"12","broadcaster_login":"dotab","display_name":"","is_live":false,"title":"old"},{"id":"13","broadcaster_login":"x/../y","display_name":"evil","is_live":true},
         {"id":"1&x","broadcaster_login":"dotac","is_live":true},{"id":"14","broadcaster_login":"dotad","display_name":"D","is_live":"true"},null]})",
-    R"(200 {"data":[{"id":"123","title":"one","user_name":"A","created_at":"2026-12-24T10:00:00Z","duration":"3h8m33s","url":"https://evil.example/"},
-        {"id":"124","title":"","user_name":"A","created_at":"<b>12-24T10","duration":"5x"},{"id":"../../x","title":"evil"},{"title":"none"}]})" };
+    R"(200 {"data":[{"id":"123","title":"one","user_name":"A","created_at":"2026-12-24T10:00:00Z","duration":"3h8m33s","url":"https://evil.example/","thumbnail_url":"https://static-cdn.jtvnw.net/cf_vods/x/thumb0-%{width}x%{height}.jpg"},
+        {"id":"124","title":"","user_name":"A","created_at":"<b>12-24T10","duration":"5x","thumbnail_url":"https://evil.example/%{width}x%{height}.jpg"},{"id":"../../x","title":"evil"},{"title":"none"}]})" };
 
 Answer Fake(const Request& r, const char* clientId, const std::atomic<bool>& cancel)
 {
@@ -58,6 +59,9 @@ Answer Fake(const Request& r, const char* clientId, const std::atomic<bool>& can
     return {};
 }
 const Service service { Fake, "us" };
+const player::Source source = player::TwitchSource({}, service);
+using player::Delete, player::Load;
+void Save(const fs::path& file, const Key& key) { player::Save(file, key, "Twitch"); }
 
 void Reset()
 {
@@ -158,10 +162,11 @@ void Checking()
     Say(Token, ""); // no connection is not a no
     CHECK(!Why([&] { service.Renew(key, go); }).empty() && key.refresh == "ref1");
 
-    std::vector<youtube::Found> live;
+    std::vector<Entry> live;
     CHECK(service.Live(key, live, go) && asked.back().key == "acc1" && asked.back().url.ends_with("user_id=12345"));
-    CHECK(live.size() == 2 && live[0].link == "https://www.twitch.tv/a_b" && live[0].title == "A B" && live[0].live && live[1].title == "cc");
-    CHECK(live[0].channel.find('\n') == std::string::npos);
+    CHECK(live.size() == 2 && live[0].link == "https://www.twitch.tv/a_b" && live[0].name == "A B" && live[0].kind == Entry::Live && live[1].name == "cc");
+    CHECK(live[0].detail == "playingchess" || live[0].detail == "playing chess");
+    CHECK(live[0].picture == "https://static-cdn.jtvnw.net/previews-ttv/live_user_a_b-320x180.jpg" && live[1].picture.empty());
     Say(Streams, "401 {}");
     CHECK(!service.Live(key, live, go));
     for (const char* bad : { "200 {}", "200 x", "500 {}", "" })
@@ -206,6 +211,7 @@ void Searching()
     Reset();
     CHECK(service.Videos(key, false, "11", found, go) && asked.back().url == "https://api.twitch.tv/helix/videos?first=20&sort=time&type=all&user_id=11");
     CHECK(found.size() == 2 && found[0].link == "https://www.twitch.tv/videos/123" && found[0].duration == 3 * 3600 + 8 * 60 + 33 && found[0].date == "2026-12-24" && found[0].detail == "A");
+    CHECK(found[0].picture == "https://static-cdn.jtvnw.net/cf_vods/x/thumb0-320x180.jpg");
     CHECK(found[1].duration == 0 && found[1].date.empty() && !found[1].name.empty());
     for (const auto& [text, seconds] : { std::pair("21s", 21.0), { "1h0m5s", 3605.0 }, { "2m", 120.0 }, { "5m2h", 0.0 }, { "12", 0.0 }, { "h", 0.0 }, { "99999h", 0.0 }, { "-1s", 0.0 }, { "", 0.0 } })
     {
@@ -219,6 +225,21 @@ void Searching()
     CHECK(!service.Videos(key, true, "29595", found, go));
     const size_t before = asked.size();
     CHECK(!Why([&] { service.Videos(key, true, "1&user_id=2", found, go); }).empty() && asked.size() == before);
+}
+
+// What the player gets of it: pages, with pictures from Twitch's own server only
+void Pages()
+{
+    Reset();
+    const Key key { "acc1", "ref1", "some_one", "12345" };
+    const auto open = [&](const char* id) { return player::Checked(source, source.open({}, id, key, go)); };
+    const player::Page live = open(""), found = open("sdota"), channel = open("11"), game = open("g29595");
+    CHECK(live.sections.size() == 1 && live.sections[0].as == player::AsPosters && !live.sections[0].head.empty() && live.sections[0].hint.find("20") != std::string::npos && !live.sections[0].none.empty());
+    CHECK(live.Rows().size() == 2 && live.Rows()[0].live && live.Rows()[0].picture.ends_with("live_user_a_b-320x180.jpg"));
+    CHECK(found.sections.size() == 1 && found.sections[0].as == player::AsList && found.Rows().size() == 5 && found.Rows()[1].live && !found.Rows()[1].opens && found.Rows()[0].opens && found.Rows()[2].opens);
+    CHECK(channel.sections[0].as == player::AsGrid && channel.Rows()[0].detail == "2026-12-24" && channel.Rows()[0].duration > 3 * 3600 && channel.Rows()[0].picture.ends_with("thumb0-320x180.jpg"));
+    CHECK(channel.Rows()[1].picture.empty()); // from elsewhere
+    CHECK(game.Rows()[0].detail == "A" && game.sections[0].none != channel.sections[0].none);
 }
 
 void Files(const fs::path& file)
@@ -270,13 +291,13 @@ void SignIn(const fs::path& file)
 {
     Reset();
     {
-        player::Account none({ Fake, "" }, file);
+        player::Account none(player::TwitchSource({}, { Fake, "" }), file);
         CHECK(!none.Now().offered);
         none.Connect();
         CHECK(!none.Now().signing && Count("") == 0);
     }
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         Sleep(50);
         CHECK(a.Now().offered && a.Now().name.empty() && Count("") == 0); // nobody is asked before the user connects
         a.Look();
@@ -306,7 +327,7 @@ void SignIn(const fs::path& file)
         CHECK(Until(a, [](const View&) { return Count("/validate") == 1; }));
         Say(Validate, Good[Validate]);
         CHECK(Until(a, [](const View& v) { return v.name == "some_one" && !v.signing && Listed(v); }));
-        CHECK(a.Now().live.size() == 2 && fs::exists(file) && a.Now().code.empty() && Count("/token") == 2 && Revoked().empty());
+        CHECK(a.Now().live.Rows().size() == 2 && fs::exists(file) && a.Now().code.empty() && Count("/token") == 2 && Revoked().empty());
         const int before = Count("");
         a.Look(); // within the minute: no new request
         Sleep(50);
@@ -314,7 +335,7 @@ void SignIn(const fs::path& file)
     }
     {
         // the next run: connected at once, asked only when the search opens; the key is renewed and kept
-        player::Account a(service, file);
+        player::Account a(source, file);
         const int before = Count("");
         Sleep(50);
         CHECK(a.Now().name == "some_one" && Count("") == before);
@@ -325,7 +346,7 @@ void SignIn(const fs::path& file)
         CHECK(Until(a, Listed));
         CHECK(Load(file).refresh == "ref2");
         a.SignOut();
-        CHECK(a.Now().name.empty() && a.Now().live.empty() && !fs::exists(file)); // at once
+        CHECK(a.Now().name.empty() && a.Now().live.Rows().empty() && !fs::exists(file)); // at once
         CHECK(Until(a, [&](const View&) { return Revoked() == "acc2 "; }));
     }
     CHECK(!fs::exists(file));
@@ -337,7 +358,7 @@ void TooMuch(const fs::path& file)
     Reset();
     CHECK(Delete(file));
     Say(Validate, R"(200 {"client_id":"us","login":"a","scopes":["user:read:follows","chat:edit"],"user_id":"1"})");
-    player::Account a(service, file);
+    player::Account a(source, file);
     a.Connect();
     CHECK(Until(a, [](const View& v) { return v.ended; }) && Until(a, [](const View&) { return Revoked() == "acc1 "; }));
     CHECK(a.Now().name.empty() && !fs::exists(file));
@@ -349,7 +370,7 @@ void Later(const fs::path& file)
     Save(file, Kept);
     {
         // it ran out since it was looked at: the list is asked for again with a new one
-        player::Account a(service, file);
+        player::Account a(source, file);
         Say(Streams, "401 {}");
         Say(Validate, "401 {}");
         Say(Token, Renewed);
@@ -370,7 +391,7 @@ void Later(const fs::path& file)
     Save(file, Kept);
     {
         // Twitch takes the key no more: said so, and deleted
-        player::Account a(service, file);
+        player::Account a(source, file);
         Say(Validate, "401 {}");
         Say(Token, R"(400 {"message":"Invalid refresh token"})");
         a.Look();
@@ -379,7 +400,7 @@ void Later(const fs::path& file)
     }
     Save(file, Kept);
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         Say(Validate, ""); // without a connection it is kept
         a.Look();
         CHECK(Until(a, [](const View& v) { return !v.loading && v.problem.starts_with("Twitch did not answer"); }));
@@ -393,8 +414,8 @@ void Finding(const fs::path& file)
     Reset();
     CHECK(Delete(file));
     {
-        player::Account a(service, file);
-        a.Find("dota"), a.Open({ Entry::Channel, "11", "x" });
+        player::Account a(source, file);
+        a.Find("dota"), a.Open({ .id = "11", .title = "x", .opens = true });
         Sleep(50);
         CHECK(Count("") == 0 && !a.Now().found.loading && !a.Now().opened); // not connected: nobody is asked
     }
@@ -402,32 +423,32 @@ void Finding(const fs::path& file)
     const auto Found = [](const View& v) { return v.found.done && !v.found.loading; };
     const auto Inside = [](const View& v) { return v.videos.done && !v.videos.loading; };
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         a.Look(), a.Find("dota"); // the search first, then the list that waited
-        CHECK(Until(a, Found) && a.Now().found.rows.size() == 5 && a.Now().found.problem.empty());
-        CHECK(Until(a, Listed) && a.Now().live.size() == 2 && a.Now().found.rows.size() == 5);
-        a.Open(a.Now().found.rows[1]); // a live one has no list
+        CHECK(Until(a, Found) && a.Now().found.page.Rows().size() == 5 && a.Now().found.problem.empty());
+        CHECK(Until(a, Listed) && a.Now().live.Rows().size() == 2 && a.Now().found.page.Rows().size() == 5);
+        a.Open(a.Now().found.page.Rows()[1]); // a live one has no list
         CHECK(!a.Now().opened);
-        a.Open(a.Now().found.rows[2]);
+        a.Open(a.Now().found.page.Rows()[2]);
         CHECK(a.Now().opened && a.Now().of.id == "11" && a.Now().videos.loading);
-        CHECK(Until(a, Inside) && a.Now().videos.rows.size() == 2);
+        CHECK(Until(a, Inside) && a.Now().videos.page.Rows().size() == 2);
         const int before = Count("");
         a.Back();
-        CHECK(!a.Now().opened && a.Now().videos.rows.empty() && a.Now().found.rows.size() == 5);
+        CHECK(!a.Now().opened && a.Now().videos.page.Rows().empty() && a.Now().found.page.Rows().size() == 5);
         Sleep(50);
         CHECK(Count("") == before);
 
         Say(Past, "503 {}"); // said where it happened, and the rest stays
-        a.Open(a.Now().found.rows[0]);
-        CHECK(Until(a, Inside) && a.Now().videos.problem.starts_with("Twitch is busy") && a.Now().problem.empty() && a.Now().found.rows.size() == 5);
+        a.Open(a.Now().found.page.Rows()[0]);
+        CHECK(Until(a, Inside) && a.Now().videos.problem.starts_with("Twitch is busy") && a.Now().problem.empty() && a.Now().found.page.Rows().size() == 5);
         Say(Past, Good[Past]);
         a.Open(a.Now().of);
-        CHECK(Until(a, Inside) && a.Now().videos.problem.empty() && a.Now().videos.rows.size() == 2);
+        CHECK(Until(a, Inside) && a.Now().videos.problem.empty() && a.Now().videos.page.Rows().size() == 2);
 
         Say(Channels, R"(200 {"data":[]})"), Say(Games, R"(200 {"data":[]})");
         a.Find("nobody");
-        CHECK(!a.Now().opened && a.Now().found.rows.empty());
-        CHECK(Until(a, Found) && a.Now().found.rows.empty() && a.Now().found.problem.empty());
+        CHECK(!a.Now().opened && a.Now().found.page.Rows().empty());
+        CHECK(Until(a, Found) && a.Now().found.page.Rows().empty() && a.Now().found.problem.empty());
     }
     // the newest search wins; Stop and Back end what runs; the followed channels come after all of it
     Reset();
@@ -439,7 +460,7 @@ void Finding(const fs::path& file)
                 Sleep(1);
     };
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         a.Find("slow");
         while (!held)
             Sleep(1);
@@ -447,7 +468,7 @@ void Finding(const fs::path& file)
         CHECK(a.Now().loading);
         a.Find("dota");
         hold = false;
-        CHECK(Until(a, Found) && a.Now().found.rows.size() == 5 && Until(a, Listed));
+        CHECK(Until(a, Found) && a.Now().found.page.Rows().size() == 5 && Until(a, Listed));
         hold = true, held = 0;
         a.Find("slow");
         while (!held)
@@ -458,43 +479,43 @@ void Finding(const fs::path& file)
         a.Find("dota");
         CHECK(Until(a, Found));
         hold = true, held = 0;
-        a.Open(a.Now().found.rows[2]);
+        a.Open(a.Now().found.page.Rows()[2]);
         while (!held)
             Sleep(1);
         a.Back();
         hold = false;
         Sleep(100);
-        CHECK(!a.Now().opened && !a.Now().videos.done && a.Now().found.rows.size() == 5);
+        CHECK(!a.Now().opened && !a.Now().videos.done && a.Now().found.page.Rows().size() == 5);
 
         // signed out meanwhile: nothing of it comes back
         hold = true, held = 0;
-        a.Open(a.Now().found.rows[2]);
+        a.Open(a.Now().found.page.Rows()[2]);
         while (!held)
             Sleep(1);
         a.SignOut();
         const View v = a.Now();
-        CHECK(v.name.empty() && !v.opened && v.found.rows.empty() && !v.videos.loading);
+        CHECK(v.name.empty() && !v.opened && v.found.page.Rows().empty() && !v.videos.loading);
         hold = false;
         CHECK(Until(a, [](const View&) { return Revoked() == "acc3 "; }));
-        CHECK(a.Now().videos.rows.empty() && !a.Now().videos.done && !a.Now().found.done && !fs::exists(file));
+        CHECK(a.Now().videos.page.Rows().empty() && !a.Now().videos.done && !a.Now().found.done && !fs::exists(file));
     }
     onAskFree = nullptr;
     // it ran out meanwhile: renewed once; refused: not connected, and why
     Reset();
     Save(file, Kept);
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         a.Look();
         CHECK(Until(a, Listed));
         Say(Channels, "401 {}"), Say(Validate, "401 {}"), Say(Token, Renewed);
         onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate], replies[Channels] = Good[Channels]; };
         a.Find("dota");
-        CHECK(Until(a, Found) && a.Now().found.rows.size() == 5 && Load(file).access == "acc2" && Count("/token") == 1);
+        CHECK(Until(a, Found) && a.Now().found.page.Rows().size() == 5 && Load(file).access == "acc2" && Count("/token") == 1);
         onAsk = nullptr;
         Say(Past, "401 {}"), Say(Validate, "401 {}"), Say(Token, R"(400 {"message":"Invalid refresh token"})");
-        a.Open(a.Now().found.rows[2]);
+        a.Open(a.Now().found.page.Rows()[2]);
         CHECK(Until(a, [](const View& v) { return v.name.empty() && v.problem.starts_with("Twitch ended"); }));
-        CHECK(!a.Now().opened && a.Now().found.rows.empty() && !fs::exists(file));
+        CHECK(!a.Now().opened && a.Now().found.page.Rows().empty() && !fs::exists(file));
     }
 }
 
@@ -514,7 +535,7 @@ void Races(const fs::path& file)
                     Sleep(1);
         };
         {
-            player::Account a(service, file);
+            player::Account a(source, file);
             a.Look();
             while (!asking)
                 Sleep(1);
@@ -544,7 +565,7 @@ void Races(const fs::path& file)
     std::atomic<bool> asking { false };
     onAskFree = [&](const Request& r) { if (r.url.ends_with("/token")) asking = true, Sleep(1500); };
     {
-        player::Account a(service, file);
+        player::Account a(source, file);
         a.Look();
         while (!asking)
             Sleep(1);
@@ -556,7 +577,7 @@ void Races(const fs::path& file)
     Reset();
     Save(file, Kept);
     {
-        player::Account a(service, file), b(service, file);
+        player::Account a(source, file), b(source, file);
         Say(Validate, "401 {}");
         Say(Token, Renewed);
         onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate], replies[Token] = R"(400 {"message":"Invalid refresh token"})"; };
@@ -566,7 +587,7 @@ void Races(const fs::path& file)
         CHECK(Until(b, Listed) && b.Now().name == "some_one" && Load(file).access == "acc2" && Count("/token") == 1);
     }
     {
-        player::Account a(service, file), b(service, file);
+        player::Account a(source, file), b(source, file);
         a.SignOut();
         b.Look();
         CHECK(Until(b, [](const View& v) { return v.name.empty(); }) && !fs::exists(file));
@@ -575,7 +596,7 @@ void Races(const fs::path& file)
     Reset();
     Save(file, Kept);
     {
-        player::Account a(service, file), b(service, file);
+        player::Account a(source, file), b(source, file);
         Say(Validate, "401 {}");
         Say(Token, Renewed);
         onAsk = [](const Request& r) { if (r.url.ends_with("/token")) replies[Validate] = Good[Validate]; };
@@ -587,6 +608,27 @@ void Races(const fs::path& file)
         CHECK(!fs::exists(file));
     }
     CHECK(!fs::exists(file));
+}
+
+// A key goes to its own servers only. nobody.invalid: a name no server ever has, so nothing gets a request even without the check
+void OwnHost()
+{
+    CHECK(GetsKey("https://id.twitch.tv/oauth2/token") && GetsKey("https://api.twitch.tv/helix/videos?id=1") && GetsKey("https://API.twitch.tv:443/x"));
+    for (const char* url : { "http://api.twitch.tv/x", "https://api.twitch.tv", "https://api.twitch.tv.example.org/x", "https://example.org/api.twitch.tv/", "https://api.twitch.tv@example.org/x", "https://example.org\\@api.twitch.tv/x", "https://notapi.twitch.tv/x", "https://www.twitch.tv/x", "https://nobody.invalid/", "" })
+        CHECK(!GetsKey(url));
+    bool refused = false;
+    try
+    {
+        Http({ "https://nobody.invalid/", "notakey", "" }, "x", go);
+    }
+    catch (const std::invalid_argument&)
+    {
+        refused = true;
+    }
+    catch (const std::exception&) // it was asked
+    {
+    }
+    CHECK(refused);
 }
 } // namespace
 
@@ -602,7 +644,6 @@ int Net()
     printf("followed: %d %s\n", live.status, live.body.c_str());
     CHECK(code.status == 400 && valid.status == 401 && live.status == 401);
     printf("Begin: %s\n", Why([&] { real.Begin(go); }).c_str());
-    CHECK(!Why([] { Http({ "https://example.org/", "notakey", "" }, "x", go); }).empty()); // a key goes to Twitch only
     return Report("twitch_test net");
 }
 
@@ -612,10 +653,12 @@ int main(int argc, char** argv)
         return Net();
     const fs::path folder = fs::temp_directory_path() / (L"f5low_twitch_test_" + std::to_wstring(GetCurrentProcessId()));
     fs::create_directories(folder);
+    OwnHost();
     Begin();
     Asking();
     Checking();
     Searching();
+    Pages();
     Files(folder / L"key");
     SignIn(folder / L"twitch.key");
     Later(folder / L"twitch.key");

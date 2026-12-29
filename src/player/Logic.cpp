@@ -239,7 +239,29 @@ float Unit(std::string_view s, float otherwise)
 }
 
 constexpr const char* SettingsHead = "F5Low settings 1";
-constexpr const char* RecentHead = "F5Low recent 1";
+constexpr const char* FoldersHead = "F5Low folders 1";
+
+// True: exactly four numbers, each in the range
+bool Four(std::string_view text, int (&v)[4], int least, int most)
+{
+    for (int k = 0; k < 4; ++k)
+    {
+        const size_t space = k < 3 ? text.find(' ') : text.size();
+        if (space == std::string_view::npos || !Number(text.substr(0, space), v[k]) || v[k] < least || v[k] > most)
+            return false;
+        text.remove_prefix((std::min)(space + 1, text.size()));
+    }
+    return true;
+}
+
+// A folder's full name on a drive or a network share; no device, no link, nothing relative
+bool FolderPath(std::string_view s)
+{
+    if (s.size() < 3 || s.size() > 32000 || std::any_of(s.begin(), s.end(), [](unsigned char c) { return c < 32 || c == 127; }) || s.find('/') != s.npos || s.find("..\\") != s.npos || s.ends_with(".."))
+        return false;
+    const bool drive = ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) && s[1] == ':' && s[2] == '\\';
+    return drive || (s.starts_with("\\\\") && s[2] != '?' && s[2] != '.' && s[2] != '\\');
+}
 } // namespace
 
 Shown ShownSize(int width, int height, int outWidth, int outHeight)
@@ -257,7 +279,9 @@ std::string WriteSettings(const Settings& s)
 {
     std::string out = std::string(SettingsHead) + "\nvolume=" + Str(s.volume) + "\nmuted=" + (s.muted ? "1" : "0") + "\ngenerator=" + s.generator +
                       "\nmultiplier=" + std::to_string(s.multiplier) + "\nneural=" + (s.neural ? "1" : "0") + "\nstrength=" + Str(s.neuralStrength) +
-                      "\nupscale=" + std::to_string(s.upscale) + "\nsharpen=" + std::to_string(s.sharpen) + "\nsharpness=" + Str(s.sharpenStrength) + "\n";
+                      "\nupscale=" + std::to_string(s.upscale) + "\nsharpen=" + std::to_string(s.sharpen) + "\nsharpness=" + Str(s.sharpenStrength) + "\nsource=" + std::to_string(s.source) + "\ntabs=";
+    for (int k = 0; k < Sources; ++k)
+        out += std::to_string(s.tabs[k]) + (k + 1 < Sources ? " " : "\n");
     if (s.placed)
         out += "window=" + std::to_string(s.x) + " " + std::to_string(s.y) + " " + std::to_string(s.width) + " " + std::to_string(s.height) +
                "\nmaximised=" + (s.maximised ? "1" : "0") + "\n";
@@ -302,53 +326,59 @@ Settings ReadSettings(std::string_view text)
         }
         else if (key == "sharpness")
             s.sharpenStrength = Unit(value, s.sharpenStrength);
+        else if (key == "source")
+        {
+            int k = 0;
+            if (Number(value, k) && k >= 0 && k < Sources)
+                s.source = k;
+        }
+        else if (key == "tabs")
+        {
+            static_assert(Sources == 4);
+            if (int v[4] {}; Four(value, v, TabRecents, 2)) // 2: a build had a third tab, whose list is under Browse now
+                std::transform(v, v + 4, s.tabs, [](int tab) { return (std::min)(tab, static_cast<int>(TabBrowse)); });
+        }
         else if (key == "maximised")
             s.maximised = value == "1";
         else if (key == "window")
         {
-            std::string_view rest = value;
             int v[4] {};
-            bool good = true;
-            for (int k = 0; k < 4; ++k)
-            {
-                const size_t space = k < 3 ? rest.find(' ') : rest.size();
-                good = good && space != std::string_view::npos && Number(rest.substr(0, space), v[k]) && std::abs(v[k]) < 100000;
-                rest.remove_prefix((std::min)(space == std::string_view::npos ? rest.size() : space + 1, rest.size()));
-            }
-            if (good && v[2] >= 200 && v[3] >= 150)
+            if (Four(value, v, -99999, 99999) && v[2] >= 200 && v[3] >= 150)
                 s.x = v[0], s.y = v[1], s.width = v[2], s.height = v[3], s.placed = true;
         }
     }
     return s;
 }
 
-std::string WriteRecent(const std::vector<Recent>& recent)
+std::string WriteRecent(const std::vector<Recent>& recent, const char* head)
 {
-    std::string out = std::string(RecentHead) + "\n"; // no Windows path or URL holds a tab or a line break
+    const auto text = [](std::string s) { // comes from a web page
+        std::replace_if(s.begin(), s.end(), [](char c) { return c == '\t' || c == '\r' || c == '\n'; }, ' ');
+        return "\t" + s;
+    };
+    std::string out = std::string(head) + "\n"; // no Windows path or URL holds a tab or a line break
     for (const Recent& r : recent)
     {
         out += r.path + "\t" + Str(r.position) + "\t" + Str(r.duration) + "\t" + r.detail + "\t" + r.thumbnail;
-        if (!r.title.empty())
-        {
-            std::string title = r.title; // comes from a web page
-            std::replace_if(title.begin(), title.end(), [](char c) { return c == '\t' || c == '\r' || c == '\n'; }, ' ');
-            out += "\t" + title;
-        }
+        if (!r.title.empty() || !r.channel.empty() || !r.channelId.empty())
+            out += text(r.title);
+        if (!r.channel.empty() || !r.channelId.empty())
+            out += text(r.channel) + text(r.channelId);
         out += "\n";
     }
     return out;
 }
 
-std::vector<Recent> ReadRecent(std::string_view text)
+std::vector<Recent> ReadRecent(std::string_view text, size_t most, const char* head)
 {
     std::vector<Recent> recent;
-    if (Line(text) != RecentHead)
+    if (Line(text) != head)
         return recent;
-    while (!text.empty() && recent.size() < MaxRecent)
+    while (!text.empty() && recent.size() < most)
     {
-        std::string_view line = Line(text), field[6];
+        std::string_view line = Line(text), field[8];
         size_t fields = 0;
-        while (fields < 6)
+        while (fields < std::size(field))
         {
             const size_t tab = line.find('\t');
             field[fields++] = line.substr(0, tab);
@@ -366,21 +396,65 @@ std::vector<Recent> ReadRecent(std::string_view text)
         if (field[4].ends_with(".thumb") && field[4].find_first_of("\\/:") == std::string_view::npos)
             r.thumbnail = field[4];
         r.title = field[5].substr(0, 1000);
+        r.channel = field[6].substr(0, 1000);
+        r.channelId = field[7].substr(0, 100);
         recent.push_back(std::move(r));
     }
     return recent;
 }
 
-std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry)
+std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry, const std::function<bool(const Recent&)>& counts)
 {
     std::erase_if(recent, [&](const Recent& r) { return r.path == entry.path; });
     recent.insert(recent.begin(), std::move(entry));
     std::vector<Recent> dropped;
-    while (recent.size() > MaxRecent)
-    {
-        dropped.push_back(std::move(recent.back()));
-        recent.pop_back();
-    }
+    size_t kept = 0;
+    for (auto r = recent.begin(); r != recent.end();)
+        if ((!counts || counts(*r)) && ++kept > MaxRecent)
+            dropped.push_back(std::move(*r)), r = recent.erase(r);
+        else
+            ++r;
     return dropped;
+}
+
+std::vector<Recent> Forget(std::vector<Recent>& recent, const std::function<bool(const Recent&)>& which)
+{
+    std::vector<Recent> gone, kept;
+    for (Recent& r : recent)
+        (which(r) ? gone : kept).push_back(std::move(r));
+    recent = std::move(kept);
+    return gone;
+}
+
+void RememberFolder(std::vector<std::string>& folders, const std::string& folder)
+{
+    if (!FolderPath(folder))
+        return;
+    std::erase(folders, folder);
+    folders.insert(folders.begin(), folder);
+    if (folders.size() > MaxFolders)
+        folders.resize(MaxFolders);
+}
+
+std::string WriteFolders(const std::vector<std::string>& folders)
+{
+    std::string out = std::string(FoldersHead) + "\n";
+    for (const std::string& f : folders)
+        out += f + "\n";
+    return out;
+}
+
+std::vector<std::string> ReadFolders(std::string_view text)
+{
+    std::vector<std::string> folders;
+    if (Line(text) != FoldersHead)
+        return folders;
+    while (!text.empty() && folders.size() < MaxFolders)
+    {
+        const std::string folder(Line(text));
+        if (FolderPath(folder) && std::find(folders.begin(), folders.end(), folder) == folders.end())
+            folders.push_back(folder);
+    }
+    return folders;
 }
 } // namespace player

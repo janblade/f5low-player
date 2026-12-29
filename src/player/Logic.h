@@ -126,6 +126,85 @@ Shown ShownSize(int width, int height, int outWidth, int outHeight);
 // hdr10: only when enlarged, as the passes would cost its fine steps
 bool Sharpens(int which, float strength, Shown size, bool hdr10);
 
+// Home: four sources, each with the same two tabs
+enum SourceId
+{
+    SourceLocal,
+    SourceYouTube,
+    SourceTwitch,
+    SourceCrunchyroll,
+    Sources,
+};
+enum Tab
+{
+    TabRecents,
+    TabBrowse,
+};
+// The tab a source shows when it is picked, or at the start: its last one, but never an empty Recents.
+constexpr int OpensOn(int last, bool recentsEmpty) { return recentsEmpty ? TabBrowse : last; }
+
+// How the rows of a page's section are shown (Source.h: Section)
+enum RowsAs
+{
+    AsList,        // one line each
+    AsGrid,        // pictures, four in a row
+    AsPosters,     // one row of pictures that scrolls sideways
+    AsPictureList, // one line each, with a small picture
+    AsChips,       // names only
+    AsTall,        // one row of upright pictures that scrolls sideways
+    AsTallGrid,    // upright pictures, as many in a row as there is room for
+    AsHero,        // one, over the whole width, with its words beside a large picture
+    AsFeature,     // the same, half as high
+};
+
+// What a key does on Home. The bar and the tabs are one stop each; View is what the tab shows.
+enum class HomePlace
+{
+    None,
+    Bar,
+    Tabs,
+    View,
+};
+struct HomeAt // where the focus is
+{
+    HomePlace place = HomePlace::None;
+    bool field = false;  // typing in a text field
+    bool top = false;    // nothing in the view is above it
+    bool hasTabs = true; // not: a source that cannot work here
+    bool opened = false; // the view shows a folder, or a channel's or playlist's list
+};
+enum class HomeKey
+{
+    Up,
+    Down,
+    Escape,
+    Backspace,
+};
+enum class HomeGo
+{
+    Stay,
+    Bar,
+    Tabs,
+    View, // its first control
+    Move, // to the nearest control that way
+    Back, // out of the opened folder or list
+};
+constexpr HomeGo HomeStep(const HomeAt& at, HomeKey key)
+{
+    const HomeGo above = at.hasTabs ? HomeGo::Tabs : HomeGo::Bar;
+    switch (key)
+    {
+    case HomeKey::Escape:
+        return at.field ? above : at.opened ? HomeGo::Back : HomeGo::Stay;
+    case HomeKey::Backspace:
+        return !at.field && at.opened ? HomeGo::Back : HomeGo::Stay;
+    case HomeKey::Down:
+        return at.place == HomePlace::Bar && at.hasTabs ? HomeGo::Tabs : at.place == HomePlace::View ? HomeGo::Move : HomeGo::View;
+    default:
+        return at.place == HomePlace::View ? at.top ? above : HomeGo::Move : at.place == HomePlace::Bar ? HomeGo::Stay : HomeGo::Bar;
+    }
+}
+
 struct Settings
 {
     float volume = 0.7f;
@@ -140,6 +219,7 @@ struct Settings
     bool placed = false; // x, y, width, height hold the window's place
     int x = 0, y = 0, width = 0, height = 0;
     bool maximised = false;
+    int source = SourceLocal, tabs[Sources] {}; // Home's, and the last tab of each
 };
 
 struct Recent
@@ -147,14 +227,25 @@ struct Recent
     std::string path, detail, thumbnail; // thumbnail: a file name in the data folder
     double position = 0, duration = 0;
     std::string title {}; // of a link, whose path says nothing; empty for a file
+    std::string channel {}, channelId {}; // of a YouTube video, where known
 };
-constexpr size_t MaxRecent = 12;
+constexpr size_t MaxRecent = 12; // of each source
 
 // Text files that a user or a crash can break: what cannot be read is left at its default.
 std::string WriteSettings(const Settings& settings);
 Settings ReadSettings(std::string_view text);
-std::string WriteRecent(const std::vector<Recent>& recent);
-std::vector<Recent> ReadRecent(std::string_view text);
-// To the front; the oldest beyond MaxRecent are dropped and returned.
-std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry);
+// The list of what was opened; head: the file's first line. Two files hold one each (History.h).
+constexpr const char* RecentHead = "F5Low recent 1";
+std::string WriteRecent(const std::vector<Recent>& recent, const char* head = RecentHead);
+std::vector<Recent> ReadRecent(std::string_view text, size_t most = MaxRecent, const char* head = RecentHead);
+// To the front; the oldest beyond MaxRecent are dropped and returned. counts: which are of its kind; empty: all.
+std::vector<Recent> Remember(std::vector<Recent>& recent, Recent entry, const std::function<bool(const Recent&)>& counts = {});
+// Takes those out for which `which` is true, and returns them.
+std::vector<Recent> Forget(std::vector<Recent>& recent, const std::function<bool(const Recent&)>& which);
+
+// The folders videos were opened from, newest first, in a text file as above.
+constexpr size_t MaxFolders = 8;
+void RememberFolder(std::vector<std::string>& folders, const std::string& folder);
+std::string WriteFolders(const std::vector<std::string>& folders);
+std::vector<std::string> ReadFolders(std::string_view text);
 } // namespace player

@@ -233,7 +233,7 @@ void Pages()
     const auto open = [&](const std::string& id) { return player::Checked(source, source.open({}, id, Kept, go)); };
 
     const player::Page past = open(source.recents);
-    CHECK(asked.back().url == "https://beta-api.crunchyroll.com/content/v2/discover/acct%2D1/history" && asked.back().key == "acc3");
+    CHECK(asked.back().url == "https://beta-api.crunchyroll.com/content/v2/discover/acct-1/history" && asked.back().key == "acc3");
     const std::vector<player::Row> seen = past.Rows();
     CHECK(past.sections[0].as == player::AsGrid && seen.size() == 2);
     if (seen.size() == 2)

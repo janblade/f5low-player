@@ -243,13 +243,22 @@ Entry InPanel(const JsonObject& o)
 }
 bool Opens(const Entry& e) { return !e.id.empty() || !e.series.empty() || !e.link.empty(); }
 
+std::string Says(const std::string& body) // the server's own words about a refusal
+{
+    std::string out;
+    for (const char c : body.substr(0, 160))
+        if (c > 32 && c < 127)
+            out += c;
+    return out;
+}
+
 bool List(const Answer& a) // false: the key is not taken
 {
     if (a.status == 401)
         return false;
     Refused(a);
     if (a.status != 200)
-        throw std::runtime_error(std::string(kNoList) + " (" + std::to_string(a.status) + ").");
+        throw std::runtime_error(std::string(kNoList) + " (" + std::to_string(a.status) + "). " + Says(a.body));
     return true;
 }
 } // namespace
@@ -365,7 +374,7 @@ bool Service::Renew(Key& key, const std::atomic<bool>& cancel) const
 
 bool Service::History(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
 {
-    const Answer a = call({ At("/content/v2/discover/" + Encoded(key.id) + "/history"), key.access }, registration, cancel);
+    const Answer a = call({ At("/content/v2/discover/" + key.id + "/history"), key.access }, registration, cancel);
     if (!List(a))
         return false;
     found.clear();
@@ -383,7 +392,8 @@ bool Service::History(const Key& key, std::vector<Entry>& found, const std::atom
 
 bool Service::Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
 {
-    const Answer a = call({ At("/content/v2/discover/" + Encoded(key.id) + "/watchlist"), key.access }, registration, cancel);
+    // the id stands bare: Encoded would turn its dashes into %2D, and the watchlist route takes no %2D
+    const Answer a = call({ At("/content/v2/discover/" + key.id + "/watchlist"), key.access }, registration, cancel);
     if (!List(a))
         return false;
     found.clear();
@@ -396,7 +406,7 @@ bool Service::Watchlist(const Key& key, std::vector<Entry>& found, const std::at
 
 bool Service::Feed(const Key& key, std::vector<Shelf>& found, const std::atomic<bool>& cancel) const
 {
-    const Answer a = call({ At("/content/v2/discover/" + Encoded(key.id) + "/home_feed?n=" + std::to_string(kListed)), key.access }, registration, cancel);
+    const Answer a = call({ At("/content/v2/discover/" + key.id + "/home_feed?n=" + std::to_string(kListed)), key.access }, registration, cancel);
     if (!List(a))
         return false;
     found.clear();

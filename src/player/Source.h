@@ -108,6 +108,7 @@ struct Source
     std::function<Resolved(const std::filesystem::path& folder, const std::string& link, const youtube::Decodes& gpu, const std::atomic<bool>& cancel)> resolve;
     SignIn signIn; // begin empty: none
     std::string recents; // the page with what the account watched, instead of what was played here; empty: none
+    std::string watchlist; // the page with the account's whole watchlist, for the tab that shows it; empty: none
     std::vector<std::string> pictureHosts; // the servers its rows' pictures may come from, over https. Fixed: never from an answer
 };
 

@@ -150,6 +150,10 @@ UiState Crunchyroll(player::Tab tab, bool in)
         for (int k = 0; k < 12; ++k)
             s.onAir.rows.push_back({ shows[(k + part * 5) % 12], "", "", k == 6 ? nullptr : k == 2 && part == 0 ? Thumbnail(k) : Poster(k + part * 5), "v" + std::to_string(part) + "." + std::to_string(k), true });
     s.onAir.sections = { { player::AsTall, "New this week", "", "", 12 }, { player::AsTall, "Popular", "", "", 12 }, { player::AsTall, "Watchlist", "", "Your watchlist is empty.", 12 } };
+    for (int k = 0; k < 10; ++k) // the Watchlist tab's own whole list, one grid of tall cards as Sources.cpp makes it
+        s.watch.rows.push_back({ shows[k], "", "", Poster(k + 40), "w" + std::to_string(k), true });
+    s.watch.sections = { { player::AsTallGrid, "", "", "", 10 } };
+    s.watch.done = true;
     return s;
 }
 
@@ -528,7 +532,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState twitchRecents = On(player::SourceTwitch, player::TabRecents, true);
     twitchRecents.accountOffered = true, twitchRecents.connected = true, twitchRecents.accountName = "moonjar_fan";
     twitchRecents.recent = { { "a", "tin_lantern", "Live", -1, Thumbnail(1), true }, { "b", "ridge_runner", "Channel", -1, Thumbnail(2) }, { "c", "Day 40: the whole port in one sitting", "1 h 12 min left", 0.6f, Thumbnail(3) } };
-    const UiState crunchyConnect = Crunchyroll(player::TabRecents, false), crunchyBrowse = Crunchyroll(player::TabBrowse, true), crunchyRecents = Crunchyroll(player::TabRecents, true);
+    const UiState crunchyConnect = Crunchyroll(player::TabRecents, false), crunchyBrowse = Crunchyroll(player::TabBrowse, true), crunchyRecents = Crunchyroll(player::TabRecents, true), crunchyWatch = Crunchyroll(player::TabWatchlist, true);
     UiState crunchyNone = crunchyRecents, crunchyFound = crunchyBrowse, crunchyShow = crunchyBrowse, crunchyNoSeason, crunchyBlocked = On(player::SourceCrunchyroll, player::TabRecents);
     crunchyNone.recent.clear(), crunchyNone.recentNote.clear(), crunchyNone.accountName.clear();
     crunchyFound.twitch = As(crunchyBrowse.onAir, player::AsTallGrid);
@@ -584,6 +588,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
         { "twitch-blocked", On(player::SourceTwitch, player::TabBrowse), {} },
         { "crunchyroll-blocked", On(player::SourceCrunchyroll, player::TabBrowse), {} }, { "crunchyroll-blocked-folder", crunchyBlocked, {} },
         { "crunchyroll-recents", crunchyRecents, {} }, { "crunchyroll-recents-empty", crunchyNone, {} }, { "crunchyroll-browse", crunchyBrowse, {} },
+        { "crunchyroll-watchlist", crunchyWatch, {} },
         { "crunchyroll-results", crunchyFound, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, -2, VK_DOWN } }, { "crunchyroll-show", crunchyShow, {} }, { "crunchyroll-show-noseason", crunchyNoSeason, {} },
         { "twitch-noanswer", twitchNoAnswer, {} }, { "crunchyroll-noanswer", crunchyNoAnswer, {} }, { "crunchyroll-recents-noanswer", crunchyNoRecents, {} },
         { "crunchyroll-signin", crunchyConnect, {} }, { "crunchyroll-sign", crunchySign, {} }, { "crunchyroll-notyet", notYet, {} },
@@ -1246,6 +1251,16 @@ void Inputs(Gpu& gpu)
         Expect(in.ui->Focused() == "onair14", "Right goes along the row");
         in.Key(VK_DOWN);
         Expect(in.ui->Focused().starts_with("onair2") && in.ui->Focused().size() == 7, "Down to the next one: " + in.ui->Focused());
+
+        in.state.tab = player::TabWatchlist; // the third tab is Crunchyroll's: its own button, its own whole list
+        in.Step(), in.Commands();
+        Expect(in.ui->Find("tab2", x, y) && in.ui->Find("onair0", x, y), "the Watchlist tab: its own button, and its whole list");
+        c = in.Click("onair0");
+        One(c, UiCommand::OpenInside, 0, "a watchlist card gives one command");
+        Expect(!c.empty() && c[0].text == "w0", "by its id");
+        in.state.tab = player::TabBrowse;
+        in.Step(), in.Commands();
+        Expect(in.ui->Find("onair0", x, y) && in.ui->Find("tab2", x, y), "back to Browse, and the tab stays");
 
         in.Click("findfield");
         for (const char letter : std::string("tower"))

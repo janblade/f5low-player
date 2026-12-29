@@ -111,6 +111,7 @@ struct UiState // all texts UTF-8
     bool connected = false;   // also without a name
     std::string accountName;  // connected as
     UiList onAir;             // what it shows by itself: followed channels that are live, the front page. Its error shows without a connection too
+    UiList watch;             // Crunchyroll's whole watchlist on its own tab; empty on the others
     UiList twitch;            // what its search found
     bool opened = false;      // one of these rows (on Home, under YouTube: one of `channels`), and
     UiList inside;            // the videos in it

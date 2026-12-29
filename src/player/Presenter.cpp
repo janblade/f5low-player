@@ -542,7 +542,7 @@ std::vector<std::string> Presenter::WantedPictures()
     case UiInView::Found: rows = _search.page.Rows(); break;
     case UiInView::Account: rows = of.found.page.Rows(); break;
     case UiInView::Inside: rows = inside.Rows(); break;
-    case UiInView::OnAir: rows = of.live.Rows(); break;
+    case UiInView::OnAir: rows = OnCrunchyroll() && _tab == player::TabWatchlist ? of.watchlist.page.Rows() : of.live.Rows(); break;
     case UiInView::Recent: rows = OnCrunchyroll() ? of.recents.page.Rows() : std::vector<player::Row>(); break; // the others' are thumbnails
     case UiInView::More: rows = !AtEnd() ? std::vector<player::Row>() : Neighbour(1) ? Following() : _channel.page.Rows(); break;
     }
@@ -970,6 +970,8 @@ void Presenter::PickSource(int source)
 {
     _settings.source = std::clamp(source, 0, player::Sources - 1);
     _tab = player::OpensOn(_settings.tabs[_settings.source], !HasRecent(_settings.source));
+    if (_tab == player::TabWatchlist && _settings.source != player::SourceCrunchyroll)
+        _tab = player::TabBrowse; // the Watchlist tab is Crunchyroll's only
     _linkProblem.clear(); // it stands under the field it was typed in
     SaveSettings();
     _dirty = true;
@@ -977,7 +979,8 @@ void Presenter::PickSource(int source)
 
 void Presenter::PickTab(int tab)
 {
-    _settings.tabs[_settings.source] = _tab = tab == player::TabBrowse ? player::TabBrowse : player::TabRecents;
+    const bool watch = _settings.source == player::SourceCrunchyroll && tab == player::TabWatchlist;
+    _settings.tabs[_settings.source] = _tab = watch ? player::TabWatchlist : tab == player::TabBrowse ? player::TabBrowse : player::TabRecents;
     _linkProblem.clear();
     SaveSettings();
     _dirty = true;
@@ -1171,6 +1174,7 @@ void Presenter::AccountState(UiState& s)
     s.connected = of.connected;
     s.accountName = of.name;
     s.onAir = Show(of.live, of.loading, of.listed, of.signing ? std::string() : of.problem);
+    s.watch = Show(of.watchlist.page, of.watchlist.loading, of.watchlist.done, of.watchlist.problem);
     s.twitch = Show(of.found);
     s.opened = of.opened;
     s.inside = Show(of.videos);

@@ -338,7 +338,7 @@ struct Ui::Impl : Rml::EventListener
         std::set<std::shared_ptr<const Image>> now_;
         for (const UiRecent& r : s.recent)
             now_.insert(r.thumbnail);
-        for (const UiList* list : { &s.more, &s.found, &s.onAir, &s.twitch, &s.inside })
+        for (const UiList* list : { &s.more, &s.found, &s.onAir, &s.watch, &s.twitch, &s.inside })
             for (const UiRow& r : list->rows)
                 now_.insert(r.picture);
         now_.insert(s.inside.picture);
@@ -580,6 +580,7 @@ struct Ui::Impl : Rml::EventListener
     bool Twitch() const { return twitch && s.accountOffered; }
     bool In() const { return s.connected; }
     bool Crunchyroll() const { return !s.open && s.source == player::SourceCrunchyroll; }
+    const UiList& Pane() const { return s.tab == player::TabWatchlist ? s.watch : s.onAir; } // what the account pane shows
     const text::Service& Said() const { return text::WordsOf(Crunchyroll() ? player::SourceCrunchyroll : player::SourceTwitch); }
     bool Inside() const { return s.opened && (Twitch() ? In() : !s.open); } // of YouTube on Home only
     const UiList& Found() const { return Inside() ? s.inside : Twitch() ? s.twitch : s.found; } // what #found shows
@@ -616,7 +617,7 @@ struct Ui::Impl : Rml::EventListener
             if (!Twitch())
                 look("chip", s.channels);
             else if (!look("found", Found().rows))
-                look("onair", s.onAir.rows);
+                look("onair", Pane().rows);
         }
         inside = now_;
     }
@@ -818,7 +819,7 @@ struct Ui::Impl : Rml::EventListener
         const text::Service& said = Said();
         El("acct")->SetClass("pane", home && !in);
         Show("accthead", in || home);
-        const bool drawn = home && in && !s.onAir.sections.empty(); // with its own head
+        const bool drawn = home && in && !Pane().sections.empty(); // with its own head
         Show("acctop", !drawn && !(in && Crunchyroll()), home ? "flex" : "block"); // its rows have their own heads
         Words("accthead", !home ? text::AcctHead : in ? text::LiveHead : said.head);
         Show("acctline", in && !home, "flex"); // on Home beside the tabs
@@ -828,24 +829,24 @@ struct Ui::Impl : Rml::EventListener
         Words("acctname", With(said.named, "{name}", s.accountName));
         Words("signout", text::SignOut);
         const char* offer = home ? said.pane : said.offer;
-        const std::string note = !s.onAir.error.empty() ? s.onAir.error + (in ? "" : std::string(" ") + offer)
+        const std::string note = !Pane().error.empty() ? Pane().error + (in ? "" : std::string(" ") + offer)
                                  : !in                  ? offer
-                                 : s.onAir.loading && s.onAir.rows.empty() ? said.wait
-                                 : !s.onAir.done         ? "" // nobody was asked yet
-                                 : s.onAir.rows.empty()  ? drawn ? "" : text::LiveNone
-                                 : !home && s.onAir.rows.size() >= 20 ? With(text::LiveFirst, "{n}", static_cast<int>(s.onAir.rows.size()))
+                                 : Pane().loading && Pane().rows.empty() ? said.wait
+                                 : !Pane().done         ? "" // nobody was asked yet
+                                 : Pane().rows.empty()  ? drawn ? "" : text::LiveNone
+                                 : !home && Pane().rows.size() >= 20 ? With(text::LiveFirst, "{n}", static_cast<int>(Pane().rows.size()))
                                                         : "";
         Show("acctnote", !note.empty());
         Words("acctnote", note);
-        Show("acctagain", in && !s.onAir.error.empty() && !s.onAir.loading);
+        Show("acctagain", in && !Pane().error.empty() && !Pane().loading);
         Words("acctagain", text::TryAgain);
         Show("connect", !in);
         Words("connect", said.connect);
         Show("onair", in);
         if (home)
-            Sections("onair", "onair", "onair", in ? s.onAir : UiList());
+            Sections("onair", "onair", "onair", in ? Pane() : UiList());
         else
-            Beside("onair", "onair", in ? s.onAir : UiList(), true);
+            Beside("onair", "onair", in ? Pane() : UiList(), true);
     }
 
     void OpenFind(bool on)
@@ -926,11 +927,12 @@ struct Ui::Impl : Rml::EventListener
                        With(With(text::SourceTip, "{name}", std::string(text::SourceNames[k])), "{n}", k + 1) + "\">" + text::SourceNames[k] + "</button>";
         Content("sources", sources);
         stops("src", s.source, player::Sources);
-        for (int k = 0; k < 2; ++k)
+        const int tabCount = s.source == player::SourceCrunchyroll ? 3 : 2; // the Watchlist tab is Crunchyroll's only
+        for (int k = 0; k < tabCount; ++k)
             tabs += "<button class=\"tab\" id=\"tab" + std::to_string(k) + "\" data-cmd=\"tab\" data-arg=\"" + std::to_string(k) + "\" data-tip=\"" +
                     With(text::TabTip, "{name}", std::string(text::TabNames[k])) + "\">" + text::TabNames[k] + "</button>";
         Content("tabs", tabs);
-        stops("tab", s.tab, 2);
+        stops("tab", s.tab, tabCount);
         Show("tabrow", !Blocked(), "flex");
         const bool account = (s.source == player::SourceTwitch || (Crunchyroll() && !Blocked())) && In();
         Show("homename", account);
@@ -1314,7 +1316,7 @@ struct Ui::Impl : Rml::EventListener
             find = false, started = s.started, beforeCard.clear(), going.on = false;
         if (!s.open)
         {
-            find = !Blocked() && s.source != player::SourceLocal && (s.tab == player::TabBrowse || (Crunchyroll() && !In()));
+            find = !Blocked() && s.source != player::SourceLocal && (s.tab == player::TabBrowse || s.tab == player::TabWatchlist || (Crunchyroll() && !In()));
             if (find)
                 Turn(s.source);
         }
@@ -1628,9 +1630,9 @@ struct Ui::Impl : Rml::EventListener
             insideOf = s.channels[k].link, Emit(UiCommand::OpenInside, 0, insideOf);
         else if (cmd == "getaddon")
             Emit(UiCommand::GetAddOn);
-        else if (cmd == "onair" && k < static_cast<int>(s.onAir.rows.size()))
+        else if (cmd == "onair" && k < static_cast<int>(Pane().rows.size()))
         {
-            const UiRow& row = s.onAir.rows[k];
+            const UiRow& row = Pane().rows[k];
             if (row.opens)
                 insideOf = row.link, Emit(UiCommand::OpenInside, 0, row.link);
             else
@@ -2061,7 +2063,7 @@ void Ui::Update(const UiState& state, double seconds)
             i.Fonts(r.title);
     for (const UiRow& r : state.files.rows)
         i.Fonts(r.title);
-    for (const UiList* list : { &state.more, &state.found, &state.onAir, &state.twitch, &state.inside })
+    for (const UiList* list : { &state.more, &state.found, &state.onAir, &state.watch, &state.twitch, &state.inside })
     {
         for (const UiRow& r : list->rows)
             i.Fonts(r.title), i.Fonts(r.detail);

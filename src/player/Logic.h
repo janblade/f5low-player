@@ -139,6 +139,7 @@ enum Tab
 {
     TabRecents,
     TabBrowse,
+    TabWatchlist, // Crunchyroll's own: the TV app keeps the whole watchlist one stop away
 };
 // The tab a source shows when it is picked, or at the start: its last one, but never an empty Recents.
 constexpr int OpensOn(int last, bool recentsEmpty) { return recentsEmpty ? TabBrowse : last; }

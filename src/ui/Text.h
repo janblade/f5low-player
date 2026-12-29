@@ -81,7 +81,7 @@ inline constexpr const char* SharpenFailed = "OptiSharpen could not start. The n
 // Home: the sources by player::SourceId, and what they show
 inline constexpr const char* SourceNames[] = { "Local", "YouTube", "Twitch", "Crunchyroll" };
 inline constexpr const char* SourceTip = "{name} (Ctrl+{n})";
-inline constexpr const char* TabNames[] = { "Recents", "Browse" };
+inline constexpr const char* TabNames[] = { "Recents", "Browse", "Watchlist" }; // the third is Crunchyroll's only
 inline constexpr const char* TabTip = "{name} (Ctrl+Tab)";
 inline constexpr const char* RemoveRecent = "Remove";
 inline constexpr const char* RemoveTip = "Remove from this list (Delete)";

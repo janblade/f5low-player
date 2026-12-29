@@ -78,7 +78,8 @@ struct Service
     bool Renew(Key& key, const std::atomic<bool>& cancel) const;    // works once for a key: keep the new one at once
     // At most kListed of everything, but for a season's episodes: kPlaylist
     bool History(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
-    bool Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
+    // `most`: how many of them, at most; the default is youtube::kListed, and the tab that shows the whole list asks for more
+    bool Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel, size_t most = 20) const;
     bool Feed(const Key& key, std::vector<Shelf>& found, const std::atomic<bool>& cancel) const;
     bool Search(const Key& key, const std::string& words, std::vector<Entry>& found, const std::atomic<bool>& cancel) const; // each show once
     bool About(const Key& key, const std::string& series, const std::string& season, Show& found, const std::atomic<bool>& cancel) const;

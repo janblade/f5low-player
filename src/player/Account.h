@@ -36,6 +36,7 @@ class Account
         bool loading = false, listed = false;
         Page live;            // what it shows by itself: the followed channels, the front page
         Results recents;      // of Source::recents
+        Results watchlist;    // of Source::watchlist
         Results found;         // of the search
         bool opened = false;   // one of its rows
         Row of;                // that row

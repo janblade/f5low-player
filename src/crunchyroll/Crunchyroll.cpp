@@ -390,15 +390,15 @@ bool Service::History(const Key& key, std::vector<Entry>& found, const std::atom
     return true;
 }
 
-bool Service::Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
+bool Service::Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel, size_t most) const
 {
     // the id stands bare: Encoded would turn its dashes into %2D, and the watchlist route takes no %2D
-    const Answer a = call({ At("/content/v2/discover/" + key.id + "/watchlist"), key.access }, registration, cancel);
+    const Answer a = call({ At("/content/v2/discover/" + key.id + "/watchlist?n=" + std::to_string(most)), key.access }, registration, cancel);
     if (!List(a))
         return false;
     found.clear();
     Each(a, [&](const JsonObject& o) {
-        if (Entry e = InPanel(o); found.size() < kListed && Opens(e))
+        if (Entry e = InPanel(o); found.size() < most && Opens(e))
             found.push_back(std::move(e));
     });
     return true;

@@ -335,7 +335,7 @@ Settings ReadSettings(std::string_view text)
         else if (key == "tabs")
         {
             static_assert(Sources == 4);
-            if (int v[4] {}; Four(value, v, TabRecents, TabBrowse))
+            if (int v[4] {}; Four(value, v, TabRecents, TabWatchlist))
                 std::copy(v, v + 4, s.tabs);
         }
         else if (key == "maximised")

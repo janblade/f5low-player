@@ -519,11 +519,48 @@ struct Account::Shared
         return true;
     }
 
+    // The account's whole watchlist, for the tab that shows all of it. A failure is said there and keeps the rest back
+    bool WatchedAll(const std::atomic<bool>& mine)
+    {
+        Results got { .done = true };
+        int began = 0;
+        {
+            std::lock_guard lock(m);
+            if (mine)
+                throw Cancelled();
+            view.watchlist.loading = true;
+            began = generation;
+        }
+        try
+        {
+            if (!Asked(source.watchlist, got.page, began, mine))
+                return false;
+        }
+        catch (const Cancelled&)
+        {
+            std::lock_guard lock(m);
+            view.watchlist.loading = false;
+            throw;
+        }
+        catch (const std::exception& e)
+        {
+            got.problem = CleanSentence(e.what());
+        }
+        std::lock_guard lock(m);
+        if (mine || began != generation)
+            throw Cancelled();
+        view.watchlist = std::move(got);
+        news = true;
+        return true;
+    }
+
     void Following(const std::atomic<bool>& mine)
     {
         Page live;
         int began = 0;
         if (!source.recents.empty() && !Watched(mine))
+            return;
+        if (!source.watchlist.empty() && !WatchedAll(mine))
             return;
         if (!Asked("", live, began, mine))
             return;
@@ -629,6 +666,7 @@ void Account::Look(bool again)
         return;
     _s->view.loading = true;
     _s->view.recents.loading = !_s->source.recents.empty();
+    _s->view.watchlist.loading = !_s->source.watchlist.empty();
     _s->view.problem.clear();
     _s->news = true;
     if (_s->view.found.loading || _s->view.videos.loading)

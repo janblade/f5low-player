@@ -244,11 +244,12 @@ void Pages()
     }
 
     const player::Page front = open("");
-    CHECK(front.sections.size() == 3 && front.sections[0].as == player::AsTall && front.sections[0].head == "New this week" && front.sections[0].rows.size() == 2 && front.sections[1].head == "Picks" && front.sections[2].head == "Watchlist");
-    if (front.sections.size() == 3 && front.sections[0].rows.size() == 2 && front.sections[1].rows.size() == 2 && front.sections[2].rows.size() == 1)
+    CHECK(front.sections.size() == 3 && front.sections[0].as == player::AsTall && front.sections[0].head == "Watchlist" && front.sections[0].rows.size() == 1 && front.sections[1].head == "New this week" && front.sections[1].rows.size() == 2 && front.sections[2].head == "Picks");
+    if (front.sections.size() == 3 && front.sections[0].rows.size() == 1 && front.sections[1].rows.size() == 2 && front.sections[2].rows.size() == 2)
     {
-        const player::Row &episode = front.sections[0].rows[0], &show = front.sections[0].rows[1], &listed = front.sections[2].rows[0];
-        const player::Row &artist = front.sections[1].rows[0], &video = front.sections[1].rows[1];
+        const player::Row &listed = front.sections[0].rows[0]; // the watchlist stands first now
+        const player::Row &episode = front.sections[1].rows[0], &show = front.sections[1].rows[1];
+        const player::Row &artist = front.sections[2].rows[0], &video = front.sections[2].rows[1];
         CHECK(episode.id == "https://www.crunchyroll.com/watch/GEP7" && !episode.opens && episode.title == "New this week" && episode.picture == "https://static.crunchyroll.com/tall.png");
         CHECK(show.id == "vGFEED." && show.opens && show.head == "A show" && show.picture.empty());
         CHECK(listed.id == "vGOTHER.GSEASON2" && listed.opens && listed.title == "Lantern Courier");
@@ -257,11 +258,11 @@ void Pages()
         CHECK(video.id == "https://www.crunchyroll.com/watch/musicvideo/MV58C48356/yes" && !video.opens && video.title == "A video");
     }
     Say(List, "503 x"); // the rows above are there all the same
-    CHECK(open("").sections.size() == 3 && open("").sections[2].none.starts_with("Crunchyroll is busy"));
+    CHECK(open("").sections.size() == 3 && open("").sections[0].none.starts_with("Crunchyroll is busy"));
     Say(List, "401 {}");
     CHECK(!Why([&] { open(""); }).empty());
     Say(List, R"(200 {"data":[]})");
-    CHECK(open("").sections[2].none == "Your watchlist is empty.");
+    CHECK(open("").sections[0].none == "Your watchlist is empty.");
 
     const player::Page found = open("slantern & c");
     CHECK(asked.back().url.find("search?q=lantern%20%26%20c&n=20") != std::string::npos);
@@ -342,7 +343,7 @@ void Hostile()
         shelves += std::string(k ? "," : "") + R"({"title":"r","items":[{"title":"x","link":"https://www.crunchyroll.com/series/GA"}]})";
     Say(Front, shelves + "]}");
     const player::Page front = open("");
-    CHECK(front.sections.size() == youtube::kListed && front.sections.back().rows.size() == youtube::kListed && front.sections.back().head == "Watchlist");
+    CHECK(front.sections.size() == youtube::kListed && front.sections[0].rows.size() == youtube::kListed && front.sections[0].head == "Watchlist");
     std::string deep = "200 ";
     for (int k = 0; k < 5000; ++k)
         deep += "[";
@@ -429,7 +430,13 @@ void SignIn(const fs::path& file)
 
         a.Find("lantern");
         CHECK(Until(a, [](const View& f) { return f.found.done; }) && a.Now().found.page.Rows().size() == 2);
-        a.Open(a.Now().live.Rows()[1]);
+        const std::vector<player::Row> live = a.Now().live.Rows(); // the watchlist stands first now: find the show's row by its id
+        size_t at = 0;
+        while (at < live.size() && live[at].id != "vGFEED.")
+            ++at;
+        CHECK(at < live.size());
+        if (at < live.size())
+            a.Open(live[at]);
         CHECK(Until(a, [](const View& f) { return f.videos.done; }) && a.Now().of.id == "vGFEED." && a.Now().videos.page.About());
         a.Back();
         CHECK(!a.Now().opened);

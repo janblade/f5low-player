@@ -188,17 +188,21 @@ Section Cards(int as, const std::vector<crunchyroll::Entry>& found, const std::s
     return s;
 }
 
+// The Watchlist tab's page: the whole watchlist, the way the TV app's own watchlist screen shows it
+Page WatchlistPage(const crunchyroll::Service& service, const Key& key, const std::atomic<bool>& cancel)
+{
+    std::vector<crunchyroll::Entry> watchlist;
+    if (!service.Watchlist(key, watchlist, cancel, 100))
+        throw NeedsSignIn();
+    return Page { .sections = { Cards(AsTallGrid, watchlist, "", text::CrunchyWatchlistNone) } };
+}
+
 Page FrontPage(const crunchyroll::Service& service, const Key& key, const std::atomic<bool>& cancel)
 {
     std::vector<crunchyroll::Shelf> shelves;
     std::vector<crunchyroll::Entry> watchlist;
     Page page;
-    if (!service.Feed(key, shelves, cancel))
-        throw NeedsSignIn();
-    if (shelves.size() >= youtube::kListed)
-        shelves.resize(youtube::kListed - 1); // the watchlist is one of them
-    for (const crunchyroll::Shelf& s : shelves)
-        page.sections.push_back(Cards(AsTall, s.entries, s.name, ""));
+    // the watchlist stands first, the way the TV app's Home keeps its watchlist carousel above the curation rows
     std::string failed;
     try
     {
@@ -218,6 +222,12 @@ Page FrontPage(const crunchyroll::Service& service, const Key& key, const std::a
         failed = e.what();
     }
     page.sections.push_back(Cards(AsTall, watchlist, text::CrunchyWatchlist, failed.empty() ? text::CrunchyWatchlistNone : failed.c_str()));
+    if (!service.Feed(key, shelves, cancel))
+        throw NeedsSignIn();
+    if (shelves.size() >= youtube::kListed)
+        shelves.resize(youtube::kListed - 1); // the watchlist is one of them
+    for (const crunchyroll::Shelf& s : shelves)
+        page.sections.push_back(Cards(AsTall, s.entries, s.name, ""));
     return page;
 }
 
@@ -296,11 +306,14 @@ Source CrunchyrollSource(const std::filesystem::path& data, crunchyroll::Call ca
         return { Readiness::NeedsSignIn, {} };
     };
     s.recents = "history";
+    s.watchlist = "w";
     s.open = [service](const std::filesystem::path&, const std::string& id, const Key& key, const std::atomic<bool>& cancel) {
         if (key.access.empty())
             throw NeedsSignIn();
         if (id.empty())
             return FrontPage(service, key, cancel);
+        if (id == "w") // Source::watchlist: the Watchlist tab's page
+            return WatchlistPage(service, key, cancel);
         if (id.starts_with('v'))
             return ShowPage(service, id, key, cancel);
         std::vector<crunchyroll::Entry> found;

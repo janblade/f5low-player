@@ -246,7 +246,7 @@ void Files()
     h.source = SourceTwitch, h.tabs[SourceLocal] = TabBrowse, h.tabs[SourceTwitch] = TabBrowse;
     const Settings home = ReadSettings(WriteSettings(h));
     CHECK(home.source == SourceTwitch && home.tabs[0] == TabBrowse && home.tabs[1] == TabRecents && home.tabs[2] == TabBrowse && home.tabs[3] == TabRecents);
-    for (const char* bad : { "source=4\ntabs=2 0 0 0\n", "source=-1\ntabs=1 1 1\n", "source=1x\ntabs=1 1 1 1 1\n", "source=\ntabs=\n", "source=99999999999\ntabs=1 1 1 9999999999999\n" })
+    for (const char* bad : { "source=4\ntabs=3 0 0 0\n", "source=-1\ntabs=1 1 1\n", "source=1x\ntabs=1 1 1 1 1\n", "source=\ntabs=\n", "source=99999999999\ntabs=1 1 1 9999999999999\n" })
     {
         const Settings g = ReadSettings(std::string("F5Low settings 1\n") + bad);
         CHECK(g.source == SourceLocal && g.tabs[0] == TabRecents && g.tabs[1] == TabRecents && g.tabs[2] == TabRecents && g.tabs[3] == TabRecents);

@@ -19,8 +19,8 @@ namespace
 const std::atomic<bool> go { false };
 std::mutex m;
 std::vector<Request> asked;
-enum { Device, First, Later, Me, Profile, Past, List, Front, Found, Series, Season, Seasons, Calls };
-const char* const Names[] = { "/device/code", "/device/token", "/v1/token", "/me", "/me/profile", "/history", "/watchlist", "/home_feed", "/search?", "/series/", "/seasons/", "/seasons" };
+enum { Device, First, Later, Me, Profile, Past, List, Front, Found, Series, Season, Seasons, All, Fresh, Kinds, Objects, Calls };
+const char* const Names[] = { "/device/code", "/device/token", "/v1/token", "/me", "/me/profile", "/history", "/watchlist", "/home_feed", "/search?", "/series/", "/seasons/", "/seasons", "/browse", "/browse", "/categories", "/objects/" };
 std::string replies[Calls]; // "<status> <body>", "" = no connection
 std::function<void(const Request&)> onAsk, onAskFree; // under the lock, and before it: may block
 
@@ -32,6 +32,16 @@ std::string Panel(const std::string& id, const std::string& show, const std::str
            R"(","season_id":")" + season + R"(","series_title":"Lantern Courier","season_title":"Season one","episode_number":)" + std::to_string(number) + R"(,"season_number":1,"duration_ms":1440000}})";
 }
 
+// A show as the front page and the list of all shows have it, with a picture as the service's servers name them
+std::string Presents(const std::string& id, const std::string& title)
+{
+    const auto picture = [&](const char* size, const char* kind) { return "https://www.crunchyroll.com/imgsrv/display/thumbnail/" + std::string(size) + "/catalog/crunchyroll/" + id + kind + ".png"; };
+    return R"({"id":")" + id + R"(","type":"series","title":")" + title + R"(","description":"One line.\nAnd another.","images":{"poster_tall":[[{"width":240,"height":360,"source":")" + picture("240x360", "tall") +
+           R"("}]],"poster_wide":[[{"width":320,"height":180,"source":")" + picture("320x180", "wide") +
+           R"("}]]},"series_metadata":{"maturity_ratings":["TV-14"],"is_subbed":true,"is_dubbed":true,"tenant_categories":["Action","Drama","Fantasy","Shonen"]}})";
+}
+std::string Jpeg(const std::string& name, const char* size) { return "https://imgsrv.crunchyroll.com/cdn-cgi/image/format=jpeg,fit=cover,quality=80," + std::string(size) + "/catalog/crunchyroll/" + name + ".png"; }
+
 const std::string Good[Calls] = {
     R"(200 {"device_code":"devSECRET.1-2","user_code":"ABCD12","expires_in":300,"interval":500,"verification_uri":"https://evil.example/activate"})",
     R"(200 {"access_token":"acc1.SECRET-x_y","refresh_token":"ref1.SECRET","expires_in":300,"token_type":"Bearer","account_id":"acct-1"})",
@@ -41,10 +51,23 @@ const std::string Good[Calls] = {
     "200 {\"data\":[{\"playhead\":900,\"fully_watched\":false,\"panel\":" + Panel("GEP4", "GSHOW", "GSEASON", "The clock tower route", 4) + "},{\"playhead\":1440,\"fully_watched\":true,\"panel\":" +
         Panel("GEP3", "GSHOW", "GSEASON", "x", 3) + "}],\"meta\":{},\"total\":2}",
     "200 {\"data\":[{\"panel\":" + Panel("GEP9", "GOTHER", "GSEASON2", "nine", 9) + "}],\"total\":1}",
-    R"(200 {"data":[{"id":"hero-1","title":"New this week","resource_type":"hero_carousel","items":[{"id":100055,"images":{"landscape_poster":"https://static.crunchyroll.com/wide.png","portrait_poster":"https://static.crunchyroll.com/tall.png"},"link":"https://www.crunchyroll.com/watch/GEP7/words"},
-        {"id":2,"title":"A show","images":{},"link":"https://www.crunchyroll.com/series/GFEED"},{"id":3,"link":"https://evil.example/watch/GEVIL"}]},
+    // As the service's own front page: most of its shelves only say where their content is
+    R"(200 {"data":[{"title":"[internal] LiSA","resource_type":"hero_carousel","items":[{"title":"x","link":"https://www.crunchyroll.com/series/GCAROUSEL"}]},
+        {"id":"GHERO","resource_type":"panel","display_type":"hero","panel":)" + Presents("GHERO", "Iron Orchard") + R"(},
+        {"title":"Continue Watching","resource_type":"dynamic_collection","response_type":"history","link":"/content/v2/discover/acct-1/history?locale=en-US&n=20"},
+        {"id":"GLONE","resource_type":"panel","display_type":"shelf","panel":)" + Presents("GLONE", "Low Tide") + R"(},
+        {"title":"Your Watchlist","resource_type":"dynamic_collection","response_type":"watchlist","link":"/content/v2/discover/acct-1/watchlist?locale=en-US&n=20"},
+        {"title":"New Episodes","resource_type":"dynamic_collection","response_type":"recent_episodes","link":"/content/v2/discover/browse?locale=en-US&n=100&sort_by=newly_added&type=episode"},
+        {"title":"News","resource_type":"dynamic_collection","response_type":"news_feed","link":"/content/v2/discover/news_feed?locale=en-US"},
+        {"title":"Most Popular","resource_type":"dynamic_collection","response_type":"browse","link":"/content/v2/discover/browse?locale=en-US&n=20&sort_by=popularity"},
+        {"resource_type":"game","display_type":"shelf","game":{"title":"x"}},
+        {"title":"Elsewhere","resource_type":"dynamic_collection","response_type":"browse","link":"https://evil.example/content/v2/x"},
+        {"title":"Up","resource_type":"dynamic_collection","response_type":"browse","link":"/content/v2/../../auth/v1/token"},
+        {"title":"Up in other letters","resource_type":"dynamic_collection","response_type":"browse","link":"/content/v2/%2e%2e/%2E%2E/auth/v1/me?n=1"},
+        {"title":"Other","resource_type":"dynamic_collection","response_type":"browse","link":"/content/v2/x\r\nHost: evil"},
         {"id":"picks","title":"Picks","items":[{"id":9,"title":"An artist","images":{},"link":"https://www.crunchyroll.com/artist/MA899F289/mwm"},
-        {"id":8,"title":"A video","images":{},"link":"https://www.crunchyroll.com/watch/musicvideo/MV58C48356/yes?utm_medium=x"}]},
+        {"id":8,"title":"A video","images":{},"link":"https://www.crunchyroll.com/watch/musicvideo/MV58C48356/yes?utm_medium=x"},{"id":3,"title":"x","link":"https://evil.example/watch/GEVIL"}]},
+        {"title":"The bottom","resource_type":"curated_collection","response_type":"series","ids":["GOTHER","../x","GSHOW",7]},
         {"id":"nameless","title":"","items":[{"id":7,"title":"x","images":{},"link":"https://www.crunchyroll.com/artist/MA58CBDFEB/arf"}]}],"meta":{},"total":16})",
     "200 {\"data\":[{\"type\":\"series\",\"items\":[{\"id\":\"GSHOW\",\"type\":\"series\",\"title\":\"Lantern Courier\"}]},{\"type\":\"episode\",\"items\":[" + Panel("GEP4", "GSHOW", "GSEASON", "x", 4) + "," +
         Panel("GEP9", "GOTHER", "GSEASON2", "nine", 9) + "]}],\"total\":3}",
@@ -52,7 +75,11 @@ const std::string Good[Calls] = {
     "200 {\"data\":[" + Panel("GEP1", "GSHOW", "GSEASON", "One", 1) + "," + Panel("GEP2", "GSHOW", "GSEASON", "Two", 2) + "],\"total\":2}",
     // The show's seasons, out of order on purpose: the player sorts them by their number
     R"(200 {"data":[{"id":"GSEASON2","title":"Season two","series_id":"GSHOW","season_number":2,"season_sequence_number":2,"is_complete":false},
-        {"id":"GSEASON","title":"Season one","series_id":"GSHOW","season_number":1,"season_sequence_number":1,"is_complete":false}],"total":2})"
+        {"id":"GSEASON","title":"Season one","series_id":"GSHOW","season_number":1,"season_sequence_number":1,"is_complete":false}],"total":2})",
+    "200 {\"total\":250,\"data\":[" + Presents("GFEED", "A show") + "," + Presents("GSHOW", "Lantern Courier") + "]}",
+    "200 {\"total\":2,\"data\":[" + Panel("GEP12", "GSHOW", "GSEASON", "twelve", 12) + "," + Panel("GEP11", "GSHOW", "GSEASON", "eleven", 11) + "," + Panel("GEP9", "GOTHER", "GSEASON2", "nine", 9) + "]}",
+    R"(200 {"data":[{"id":"action","localization":{"title":"Action"}},{"id":"slice of life","localization":{"title":"Slice of life"}},{"id":"a&b","localization":{"title":"Odd"}},{"id":"nameless"}]})",
+    "200 {\"data\":[" + Presents("GOTHER", "Tidewater Kitchen") + "," + Presents("GSHOW", "Lantern Courier") + "]}"
 };
 
 int Which(const std::string& url)
@@ -63,6 +90,12 @@ int Which(const std::string& url)
             return k;
     if (path.find("/cms/series/") != std::string::npos)
         return path.ends_with("/seasons") ? Seasons : Series;
+    if (path.ends_with("/discover/browse"))
+        return url.find("type=episode") != std::string::npos ? Fresh : All;
+    if (path.ends_with("/discover/categories"))
+        return Kinds;
+    if (path.find("/cms/objects/") != std::string::npos)
+        return Objects;
     return path.find("/cms/seasons/") != std::string::npos ? Season : -1;
 }
 
@@ -233,7 +266,7 @@ void Pages()
     const auto open = [&](const std::string& id) { return player::Checked(source, source.open({}, id, Kept, go)); };
 
     const player::Page past = open(source.recents);
-    CHECK(asked.back().url == "https://beta-api.crunchyroll.com/content/v2/discover/acct-1/history" && asked.back().key == "acc3");
+    CHECK(asked.back().url == "https://beta-api.crunchyroll.com/content/v2/discover/acct-1/history?n=100" && asked.back().key == "acc3");
     const std::vector<player::Row> seen = past.Rows();
     CHECK(past.sections[0].as == player::AsGrid && seen.size() == 2);
     if (seen.size() == 2)
@@ -244,25 +277,63 @@ void Pages()
     }
 
     const player::Page front = open("");
-    CHECK(front.sections.size() == 3 && front.sections[0].as == player::AsTall && front.sections[0].head == "Watchlist" && front.sections[0].rows.size() == 1 && front.sections[1].head == "New this week" && front.sections[1].rows.size() == 2 && front.sections[2].head == "Picks");
-    if (front.sections.size() == 3 && front.sections[0].rows.size() == 1 && front.sections[1].rows.size() == 2 && front.sections[2].rows.size() == 2)
+    CHECK(front.sections.size() == 9);
+    if (front.sections.size() == 9)
     {
-        const player::Row &listed = front.sections[0].rows[0]; // the watchlist stands first now
-        const player::Row &episode = front.sections[1].rows[0], &show = front.sections[1].rows[1];
-        const player::Row &artist = front.sections[2].rows[0], &video = front.sections[2].rows[1];
-        CHECK(episode.id == "https://www.crunchyroll.com/watch/GEP7" && !episode.opens && episode.title == "New this week" && episode.picture == "https://static.crunchyroll.com/tall.png");
-        CHECK(show.id == "vGFEED." && show.opens && show.head == "A show" && show.picture.empty());
-        CHECK(listed.id == "vGOTHER.GSEASON2" && listed.opens && listed.title == "Lantern Courier");
-        // the live front page is curation: artists and music videos stand by their own address
-        CHECK(artist.id == "https://www.crunchyroll.com/artist/MA899F289/mwm" && !artist.opens && artist.title == "An artist");
-        CHECK(video.id == "https://www.crunchyroll.com/watch/musicvideo/MV58C48356/yes" && !video.opens && video.title == "A video");
+        const std::vector<player::Section>& on = front.sections;
+        const std::pair<int, std::string> looks[] = { { player::AsChips, "" }, { player::AsHero, "" }, { player::AsPosters, "Continue Watching" }, { player::AsFeature, "" }, { player::AsTall, "Your Watchlist" },
+                                                      { player::AsPosters, "New Episodes" }, { player::AsTall, "Most Popular" }, { player::AsTall, "Picks" }, { player::AsTall, "The bottom" } };
+        for (int k = 0; k < 9; ++k)
+            CHECK(on[k].as == looks[k].first && on[k].head == looks[k].second && !on[k].rows.empty());
+        CHECK(on[0].rows.size() == 2 && on[0].rows[0].id == "w" && on[0].rows[1].id == "bp.0." && on[0].rows[1].opens);
+        const player::Row &hero = on[1].rows[0], &single = on[3].rows[0];
+        CHECK(hero.id == "vGHERO." && hero.opens && hero.title == "Iron Orchard" && hero.detail == "TV-14 \xC2\xB7 Sub | Dub \xC2\xB7 Action, Drama, Fantasy" && hero.text == "One line. And another.");
+        CHECK(hero.picture == Jpeg("GHEROwide", "width=1280,height=720") && single.picture == Jpeg("GLONEwide", "width=480,height=270"));
+        CHECK(on[2].rows.size() == 1 && on[2].rows[0].id == "https://www.crunchyroll.com/watch/GEP4?series=GSHOW&season=GSEASON" && on[2].rows[0].watched == 0.625); // the other one is of the same show
+        CHECK(on[4].rows[0].id == "vGOTHER.GSEASON2" && on[4].rows[0].picture == Jpeg("GOTHERtall", "width=240,height=360")); // the show's: an episode has no upright one
+        CHECK(on[5].rows.size() == 2 && on[5].rows[0].id == "vGSHOW.GSEASON" && on[5].rows[0].detail == "S1 E12 \xC2\xB7 24 min" && on[5].rows[0].picture == "https://static.crunchyroll.com/GEP12-320.jpg"); // each show once
+        CHECK(on[6].rows.size() == 2 && on[6].rows[0].id == "vGFEED." && on[6].rows[0].picture == Jpeg("GFEEDtall", "width=240,height=360"));
+        CHECK(on[7].rows.size() == 2 && on[7].rows[0].id == "https://www.crunchyroll.com/artist/MA899F289/mwm" && !on[7].rows[0].opens && on[7].rows[1].id == "https://www.crunchyroll.com/watch/musicvideo/MV58C48356/yes");
+        CHECK(on[8].rows.size() == 2 && on[8].rows[0].id == "vGOTHER.");
     }
-    Say(List, "503 x"); // the rows above are there all the same
-    CHECK(open("").sections.size() == 3 && open("").sections[0].none.starts_with("Crunchyroll is busy"));
-    Say(List, "401 {}");
+    for (const Request& r : asked) // the key went to the lists of this server and nowhere else
+        CHECK(r.url.starts_with("https://beta-api.crunchyroll.com/content/v2/") && r.url.find("..") == std::string::npos && r.url.find("%2") == std::string::npos && r.url.find("news_feed") == std::string::npos);
+    CHECK(std::any_of(asked.begin(), asked.end(), [](const Request& r) { return r.url.ends_with("/browse?n=20&locale=en-US&sort_by=popularity"); }) &&
+          std::any_of(asked.begin(), asked.end(), [](const Request& r) { return r.url.ends_with("/objects/GOTHER,GSHOW"); }));
+    Say(List, "503 x"); // the other rows are there all the same
+    CHECK(open("").sections.size() == 8 && open("").sections[4].head == "New Episodes");
+    Say(List, "401 {}"); // that one's own matter: the others were answered
+    CHECK(open("").sections.size() == 8);
+    for (const int each : { Past, List, All, Fresh, Objects })
+        Say(each, "401 {}"); // a key that ran out between two questions
     CHECK(!Why([&] { open(""); }).empty());
+    for (const int each : { Past, List, All, Fresh, Objects })
+        Say(each, Good[each]);
     Say(List, R"(200 {"data":[]})");
-    CHECK(open("").sections[0].none == "Your watchlist is empty.");
+    CHECK(open("").sections.size() == 8 && open("w").sections[0].none == "Your watchlist is empty.");
+    Say(List, Good[List]), Say(Objects, "503 x"); // the episode's own picture then
+    CHECK(open("w").Rows().size() == 1 && open("w").Rows()[0].picture == "https://static.crunchyroll.com/GEP9-320.jpg");
+    Say(Objects, Good[Objects]);
+    const player::Page whole = open("w");
+    CHECK(whole.head == "Watchlist" && whole.sections[0].as == player::AsTallGrid && whole.Rows().size() == 1 && whole.Rows()[0].picture == Jpeg("GOTHERtall", "width=240,height=360"));
+
+    // All shows: the orders and the categories to pick from, the shows, and the way on
+    const player::Page all = open("bn.100.slice_of_life");
+    CHECK(std::any_of(asked.begin(), asked.end(), [](const Request& r) { return r.url.ends_with("/browse?type=series&sort_by=newly_added&n=100&start=100&categories=slice%20of%20life"); }));
+    CHECK(all.sections.size() == 4 && all.sections[0].rows.size() == 3 && all.sections[1].rows.size() == 3 && all.sections[2].as == player::AsTallGrid && all.sections[2].rows.size() == 2 && all.sections[3].rows.size() == 2);
+    if (all.sections.size() == 4 && all.sections[0].rows.size() == 3 && all.sections[1].rows.size() == 3 && all.sections[3].rows.size() == 2)
+    {
+        CHECK(all.sections[0].rows[1].here && !all.sections[0].rows[0].here && all.sections[0].rows[2].id == "ba.0.slice_of_life" && all.sections[0].rows[2].instead);
+        CHECK(all.sections[1].rows[0].id == "bn.0." && all.sections[1].rows[1].id == "bn.0.action" && all.sections[1].rows[2].here);
+        CHECK(all.sections[3].rows[0].id == "bn.0.slice_of_life" && all.sections[3].rows[1].id == "bn.200.slice_of_life" && open("bp.200.").sections[3].rows.size() == 1);
+    }
+    Say(Kinds, "503 x");
+    CHECK(open("bp.0.").sections.size() == 3 && open("bp.0.").sections[1].as == player::AsTallGrid);
+    Say(Kinds, Good[Kinds]);
+    const int before = Count();
+    for (const char* odd : { "b", "bp", "bp.", "bp.0", "bx.0.", "bp.-1.", "bp.1x.", "bp.99999999999.", "bp.0.a&b", "bp.0.a/b" })
+        CHECK(!Why([&] { open(odd); }).empty());
+    CHECK(Count() == before);
 
     const player::Page found = open("slantern & c");
     CHECK(asked.back().url.find("search?q=lantern%20%26%20c&n=20") != std::string::npos);
@@ -278,6 +349,7 @@ void Pages()
     CHECK(show.sections[1].as == player::AsPictureList && show.sections[1].rows.size() == 2 && show.sections[1].rows[1].title == "2. Two" && show.sections[1].rows[1].detail == "24 min" && show.sections[1].rows[1].id.find("/watch/GEP2?") != std::string::npos);
     // Without a season in the address the first season is shown, and the seasons stand above its episodes
     const player::Page unknown = open("vGSHOW.");
+    CHECK(unknown.sections[0].rows[0].here && !unknown.sections[0].rows[1].here); // and it is said which one that is
     CHECK(unknown.sections.size() == 2 && unknown.sections[0].rows[0].id == "vGSHOW.GSEASON" && unknown.sections[1].rows.size() == 2 && unknown.sections[1].rows[0].id.find("/watch/GEP1?") != std::string::npos);
     // A show Crunchyroll says nothing of its seasons: the page says so and lists none
     Say(Seasons, R"(200 {"data":[]})");
@@ -299,9 +371,9 @@ void Pages()
         CHECK(!Why([&] { open(odd); }).empty());
     CHECK(Count() == asks);
 
-    for (const int which : { Past, Front, Found, Series })
+    for (const int which : { Past, Front, Found, Series, All })
     {
-        const std::string id = which == Past ? source.recents : which == Front ? "" : which == Found ? "sx" : "vGSHOW.GSEASON";
+        const std::string id = which == Past ? source.recents : which == All ? "bp.0." : which == Front ? "" : which == Found ? "sx" : "vGSHOW.GSEASON";
         for (const char* bad : { "", "200 x", "200 {}", "404 {}", "429 x", "503 x" })
         {
             Say(which, bad);
@@ -343,7 +415,7 @@ void Hostile()
         shelves += std::string(k ? "," : "") + R"({"title":"r","items":[{"title":"x","link":"https://www.crunchyroll.com/series/GA"}]})";
     Say(Front, shelves + "]}");
     const player::Page front = open("");
-    CHECK(front.sections.size() == youtube::kListed && front.sections[0].rows.size() == youtube::kListed && front.sections[0].head == "Watchlist");
+    CHECK(front.sections.size() == youtube::kListed + 1 && open("w").Rows().size() == 100);
     std::string deep = "200 ";
     for (int k = 0; k < 5000; ++k)
         deep += "[";
@@ -417,7 +489,7 @@ void SignIn(const fs::path& file)
         CHECK(Until(a, [](const View& v) { return v.code == "ABCD12" && v.page == "https://www.crunchyroll.com/activate?code=ABCD12"; }));
         CHECK(Until(a, [](const View& v) { return v.connected && !v.signing && Both(v); }) && Count(First) == 2);
         const View v = a.Now();
-        CHECK(v.name == "Some One" && v.code.empty() && v.live.sections.size() == 3 && v.recents.page.Rows().size() == 2 && v.recents.problem.empty() && fs::exists(file));
+        CHECK(v.name == "Some One" && v.code.empty() && v.live.sections.size() == 9 && v.recents.page.Rows().size() == 2 && v.recents.problem.empty() && fs::exists(file));
         const Key key = player::Load(file);
         for (const std::string& kept : { key.access, key.refresh, key.login, key.id, key.pc, v.name, v.page, v.problem, Raw(file) })
             CHECK(kept.find("hidden") == std::string::npos);
@@ -430,7 +502,7 @@ void SignIn(const fs::path& file)
 
         a.Find("lantern");
         CHECK(Until(a, [](const View& f) { return f.found.done; }) && a.Now().found.page.Rows().size() == 2);
-        const std::vector<player::Row> live = a.Now().live.Rows(); // the watchlist stands first now: find the show's row by its id
+        const std::vector<player::Row> live = a.Now().live.Rows(); 
         size_t at = 0;
         while (at < live.size() && live[at].id != "vGFEED.")
             ++at;
@@ -438,6 +510,17 @@ void SignIn(const fs::path& file)
         if (at < live.size())
             a.Open(live[at]);
         CHECK(Until(a, [](const View& f) { return f.videos.done; }) && a.Now().of.id == "vGFEED." && a.Now().videos.page.About());
+        a.Back();
+        CHECK(!a.Now().opened);
+        // from page to page and back: each is as it was left, and one that takes another's place is no step
+        const auto to = [&](const player::Row& row) { a.Open(row); return Until(a, [&](const View& f) { return f.videos.done && f.of.id == row.id; }); };
+        CHECK(to(live[1]) && !a.Now().deeper); // all shows
+        const std::vector<player::Row> all = a.Now().videos.page.Rows();
+        CHECK(all.size() == 9 && to(all[1]) && a.Now().of.id == "bn.0." && !a.Now().deeper);
+        CHECK(to(a.Now().videos.page.Rows()[7]) && a.Now().of.id == "vGSHOW." && a.Now().deeper);
+        const int asks = Count();
+        a.Back();
+        CHECK(a.Now().opened && a.Now().of.id == "bn.0." && a.Now().videos.done && a.Now().videos.page.Rows().size() == 9 && !a.Now().deeper && Count() == asks);
         a.Back();
         CHECK(!a.Now().opened);
     }
@@ -479,7 +562,7 @@ void SignIn(const fs::path& file)
         CHECK(a.Now().connected && a.Now().name.empty());
         Say(Past, "503 x"); // one part fails, the other is there
         a.Look();
-        CHECK(Until(a, Both) && a.Now().recents.problem.starts_with("Crunchyroll is busy") && a.Now().problem.empty() && a.Now().live.sections.size() == 3);
+        CHECK(Until(a, Both) && a.Now().recents.problem.starts_with("Crunchyroll is busy") && a.Now().problem.empty() && a.Now().live.sections.size() == 8);
     }
     Say(Past, Good[Past]);
     {

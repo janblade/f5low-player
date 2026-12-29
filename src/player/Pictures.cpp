@@ -20,9 +20,10 @@ struct Pictures::Shared
     std::map<std::string, Kept> have;
     size_t bytes = 0;
     uint64_t turn = 1;
-    std::string fetching;
-    std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
-    bool news = false, stop = false, done = false;
+    std::string large;
+    std::map<std::string, std::shared_ptr<std::atomic<bool>>> fetching; // each with what stops it
+    bool news = false, stop = false;
+    size_t running = AtOnce;
 
     void Run()
     {
@@ -34,6 +35,11 @@ struct Pictures::Shared
             auto next = wanted.begin();
             for (; next != wanted.end() && room >= Largest; ++next)
             {
+                if (fetching.contains(*next))
+                {
+                    room -= Largest;
+                    continue;
+                }
                 const auto at = have.find(*next);
                 if (at == have.end())
                     break;
@@ -44,22 +50,24 @@ struct Pictures::Shared
                 cv.wait(lock);
                 continue;
             }
-            const std::string link = fetching = *next;
-            const auto stopped = cancel;
+            const std::string link = *next;
+            const auto stopped = fetching[link] = std::make_shared<std::atomic<bool>>(false);
+            const bool wide = link == large;
             lock.unlock();
             std::shared_ptr<const Image> image;
             try
             {
-                if (Image decoded = DecodeJpeg(backend.picture(backend.sources, link, *stopped), 640, 360, MostWidth, MostHeight); decoded.width)
+                if (Image decoded = DecodeJpeg(backend.picture(backend.sources, link, *stopped), wide ? LargeWidth : 640, wide ? LargeHeight : 360, wide ? LargeWidth : MostWidth, wide ? LargeHeight : MostHeight);
+                    decoded.width)
                     image = std::make_shared<Image>(std::move(decoded));
             }
             catch (const std::exception&) // a row without a picture is no trouble
             {
             }
             lock.lock();
-            fetching.clear();
-            if (*stopped)
+            if (*stopped) // it is out of `fetching` already, or asked for anew there
                 continue;
+            fetching.erase(link);
             Kept kept { std::move(image), turn };
             while (!have.empty() && bytes + kept.Bytes() > Budget) // those that were wanted longest ago go; of the wanted ones the least wanted
             {
@@ -81,7 +89,7 @@ struct Pictures::Shared
             have[link] = std::move(kept);
             news = true;
         }
-        done = true;
+        --running;
         cv.notify_all();
     }
 };
@@ -89,10 +97,11 @@ struct Pictures::Shared
 Pictures::Pictures(const LinkBackend& backend) : _s(std::make_shared<Shared>())
 {
     _s->backend = backend;
-    _thread = std::thread([s = _s] {
-        SetThreadDescription(GetCurrentThread(), L"pictures");
-        s->Run();
-    });
+    for (size_t k = 0; k < AtOnce; ++k)
+        _threads.emplace_back([s = _s] {
+            SetThreadDescription(GetCurrentThread(), L"pictures");
+            s->Run();
+        });
 }
 
 Pictures::~Pictures()
@@ -101,19 +110,19 @@ Pictures::~Pictures()
     {
         std::unique_lock lock(_s->m);
         _s->stop = true;
-        *_s->cancel = true;
+        for (const auto& [link, cancel] : _s->fetching)
+            *cancel = true;
         _s->cv.notify_all();
-        done = _s->cv.wait_for(lock, std::chrono::seconds(1), [this] { return _s->done; });
+        done = _s->cv.wait_for(lock, std::chrono::seconds(1), [this] { return _s->running == 0; });
     }
-    if (done)
-        _thread.join();
-    else
-        _thread.detach(); // as in ~Links
+    for (std::thread& t : _threads)
+        done ? t.join() : t.detach(); // as in ~Links
 }
 
-void Pictures::Want(const std::vector<std::string>& pageLinks)
+void Pictures::Want(const std::vector<std::string>& pageLinks, const std::string& large)
 {
     std::lock_guard lock(_s->m);
+    _s->large = large;
     if (pageLinks == _s->wanted)
         return;
     _s->wanted = pageLinks;
@@ -121,11 +130,12 @@ void Pictures::Want(const std::vector<std::string>& pageLinks)
     for (const std::string& link : pageLinks)
         if (const auto at = _s->have.find(link); at != _s->have.end())
             at->second.wanted = _s->turn;
-    if (!_s->fetching.empty() && std::find(pageLinks.begin(), pageLinks.end(), _s->fetching) == pageLinks.end())
-    {
-        *_s->cancel = true;
-        _s->cancel = std::make_shared<std::atomic<bool>>(false);
-    }
+    std::erase_if(_s->fetching, [&](const auto& f) {
+        const bool unwanted = std::find(pageLinks.begin(), pageLinks.end(), f.first) == pageLinks.end();
+        if (unwanted)
+            *f.second = true;
+        return unwanted;
+    });
     _s->cv.notify_all();
 }
 

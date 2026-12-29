@@ -222,7 +222,7 @@ struct Window
 
     void MouseAt(int x, int y)
     {
-        Send([=](Presenter& p) { p.MouseAt(x, y); });
+        Mouse([=](Ui& ui) { ui.MouseMove(x, y); });
     }
 
     void Button(int button, bool down, LPARAM l)

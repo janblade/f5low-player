@@ -158,21 +158,13 @@ void Presenter::RunPosted()
 LRESULT Presenter::HitTest(int x, int y)
 {
     std::lock_guard lock(_uiMutex);
-    const int px = int(x / _scale), py = int(y / _scale); // the pointer speaks in window pixels, the Ui in its own
     if (!_ui)
-        return py < 48 ? HTCAPTION : HTCLIENT; // still a window that can be moved
+        return y < 48 * _scale ? HTCAPTION : HTCLIENT; // still a window that can be moved
     int bx = 0, by = 0;
-    const int half = 24;
-    if (_ui->Find("maxbtn", bx, by) && std::abs(px - bx) <= half && std::abs(py - by) <= half)
+    const float half = 24 * _scale; // the Ui's places are window pixels, as the pointer's are
+    if (_ui->Find("maxbtn", bx, by) && std::abs(x - bx) <= half && std::abs(y - by) <= half)
         return HTMAXBUTTON;
-    return _ui->DragArea(px, py) ? HTCAPTION : HTCLIENT;
-}
-
-void Presenter::MouseAt(int x, int y)
-{
-    std::lock_guard lock(_uiMutex);
-    if (_ui)
-        _ui->MouseMove(int(x / _scale), int(y / _scale));
+    return _ui->DragArea(x, y) ? HTCAPTION : HTCLIENT;
 }
 
 void Presenter::Event(const std::string& text, bool often)
@@ -526,11 +518,13 @@ void Presenter::Lists()
     const bool changed = LookupNews(_channel) | LookupNews(_search) | LookupNews(_playlist) | LookupNews(_inside);
     if (changed || _pictures->News())
         _dirty = true;
-    _pictures->Want(WantedPictures());
+    std::string large;
+    const std::vector<std::string> wanted = WantedPictures(large);
+    _pictures->Want(wanted, large);
 }
 
 // Of the rows on screen and near them, as the Ui says
-std::vector<std::string> Presenter::WantedPictures()
+std::vector<std::string> Presenter::WantedPictures(std::string& large)
 {
     const player::Account::View& of = Shown().now;
     const player::Page& inside = OnYouTube() ? _inside.page : of.videos.page;
@@ -542,11 +536,16 @@ std::vector<std::string> Presenter::WantedPictures()
     case UiInView::Found: rows = _search.page.Rows(); break;
     case UiInView::Account: rows = of.found.page.Rows(); break;
     case UiInView::Inside: rows = inside.Rows(); break;
-    case UiInView::OnAir: rows = OnCrunchyroll() && _tab == player::TabWatchlist ? of.watchlist.page.Rows() : of.live.Rows(); break;
+    case UiInView::OnAir: rows = of.live.Rows(); break;
     case UiInView::Recent: rows = OnCrunchyroll() ? of.recents.page.Rows() : std::vector<player::Row>(); break; // the others' are thumbnails
     case UiInView::More: rows = !AtEnd() ? std::vector<player::Row>() : Neighbour(1) ? Following() : _channel.page.Rows(); break;
     }
     std::vector<std::string> links = player::PicturesAt(rows, _inView.first, _inView.end);
+    large.clear(); // the one that is drawn over the whole width
+    if (_inView.list == UiInView::OnAir)
+        for (const player::Section& part : of.live.sections)
+            if (part.as == player::AsHero && !part.rows.empty())
+                large = part.rows[0].picture;
     if (OnYouTube() ? !_inside.key.empty() : of.opened)
         about = !inside.picture.empty() ? inside.picture : inside.About() ? of.of.picture : "";
     if (!about.empty())
@@ -660,7 +659,7 @@ std::vector<UiRow> Presenter::Rows(const std::vector<player::Row>& rows) const
 {
     std::vector<UiRow> out;
     for (const player::Row& r : rows)
-        out.push_back({ r.title, r.detail, r.live ? text::Live : player::LengthText(r.duration), _pictures->Get(r.picture), r.id, r.opens, r.live });
+        out.push_back({ r.title, r.detail, r.live ? text::Live : player::LengthText(r.duration), _pictures->Get(r.picture), r.id, r.opens, r.live, r.text, static_cast<float>(r.watched), r.here });
     return out;
 }
 
@@ -970,8 +969,6 @@ void Presenter::PickSource(int source)
 {
     _settings.source = std::clamp(source, 0, player::Sources - 1);
     _tab = player::OpensOn(_settings.tabs[_settings.source], !HasRecent(_settings.source));
-    if (_tab == player::TabWatchlist && _settings.source != player::SourceCrunchyroll)
-        _tab = player::TabBrowse; // the Watchlist tab is Crunchyroll's only
     _linkProblem.clear(); // it stands under the field it was typed in
     SaveSettings();
     _dirty = true;
@@ -979,8 +976,7 @@ void Presenter::PickSource(int source)
 
 void Presenter::PickTab(int tab)
 {
-    const bool watch = _settings.source == player::SourceCrunchyroll && tab == player::TabWatchlist;
-    _settings.tabs[_settings.source] = _tab = watch ? player::TabWatchlist : tab == player::TabBrowse ? player::TabBrowse : player::TabRecents;
+    _settings.tabs[_settings.source] = _tab = tab == player::TabBrowse ? player::TabBrowse : player::TabRecents;
     _linkProblem.clear();
     SaveSettings();
     _dirty = true;
@@ -1174,9 +1170,8 @@ void Presenter::AccountState(UiState& s)
     s.connected = of.connected;
     s.accountName = of.name;
     s.onAir = Show(of.live, of.loading, of.listed, of.signing ? std::string() : of.problem);
-    s.watch = Show(of.watchlist.page, of.watchlist.loading, of.watchlist.done, of.watchlist.problem);
     s.twitch = Show(of.found);
-    s.opened = of.opened;
+    s.opened = of.opened, s.deeper = of.deeper, s.insidePage = of.of.id;
     s.inside = Show(of.videos);
     s.insideHead = of.videos.page.head.empty() ? of.of.head : of.videos.page.head;
     if (s.inside.about && of.videos.page.picture.empty()) // the one it was picked by
@@ -1348,7 +1343,7 @@ UiState Presenter::State(const PlayerStatus& status)
         s.channels = Rows(Channels());
         s.addOnWhy = _addOnWhy;
         s.opened = !_inside.key.empty();
-        s.inside = Show(_inside);
+        s.inside = Show(_inside), s.insidePage = _inside.key;
         s.insideHead = _insideHead;
     }
     s.previous = Neighbour(-1), s.next = Neighbour(1);
@@ -1474,8 +1469,10 @@ void Presenter::Commands()
             Connection& a = Shown();
             if (c.text.empty())
                 a.account->Open(a.now.of);
-            std::vector<player::Row> rows = a.now.found.page.Rows(), more = a.now.live.Rows();
-            rows.insert(rows.end(), more.begin(), more.end());
+            std::vector<player::Row> rows;
+            for (const player::Page* page : { &a.now.videos.page, &a.now.found.page, &a.now.live })
+                for (player::Row& r : page->Rows())
+                    rows.push_back(std::move(r));
             if (const auto e = std::find_if(rows.begin(), rows.end(), [&](const player::Row& r) { return r.opens && r.id == c.text; }); e != rows.end())
                 a.account->Open(*e);
             break;

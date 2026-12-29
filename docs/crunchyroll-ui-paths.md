@@ -87,9 +87,10 @@ keepAlive, country` (403 html here). Skip events: `skip-events/production` on `s
 ## 9. Browse
 
 **Path:** drawer → Browse → a category → its catalog → a panel → Show details (§6).
-**DEX:** `GET /browse/index` → `BrowseIndex(Container)` (`index, categoryCatalogs, menuCategoryItems`);
+**Requests:** `GET /content/v2/discover/categories`, then `GET /content/v2/discover/browse?type=series&sort_by=&n=&start=&categories=`
+(the player's, LIVE). **DEX:** `GET /browse/index` → `BrowseIndex(Container)` (`index, categoryCatalogs, menuCategoryItems`);
 `GET /browse` + `/categories` → `Category(Container)` (`categories, categoryItems, categoryTitle, title,
-images`). All three 502 from this machine, so their shapes stay dex-only.
+images`). These three answer 502 from this machine, so their shapes stay dex-only.
 
 ## 10. Search
 
@@ -114,5 +115,5 @@ teens. None answered from this machine yet.
 
 **LIVE:** 401 `{"code":"content.error.invalid_auth_token"}` = the 300 s token died (renew, §2);
 400 `{"code":…,"context":[{"code":…,"field":…}],"error":…}` (`authorization_pending`,
-`missing_required_field`); 502 = a service down from this machine (browse, profiles, recommendations,
+`missing_required_field`); 502 = a service down from this machine (`/browse`, profiles, recommendations,
 languages); 404 = a path or host wrong for this machine (streams, panels, similar, rating).

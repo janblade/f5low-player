@@ -21,6 +21,9 @@ struct Row // of a page: something to play, or another page
     std::string picture; // for LinkBackend::picture: a video's page, or an address on one of Source::pictureHosts; empty: none
     bool opens = false;
     std::string head; // opens: what stands over that page while it is on its way, or has no head of its own
+    std::string text; // AsHero and AsFeature: some words under the detail
+    bool instead = false; // opens: in the place of the page it is on, so that Back leads past that one
+    bool here = false;    // it is what this page shows: one of several to pick from
 };
 
 struct Section
@@ -108,7 +111,6 @@ struct Source
     std::function<Resolved(const std::filesystem::path& folder, const std::string& link, const youtube::Decodes& gpu, const std::atomic<bool>& cancel)> resolve;
     SignIn signIn; // begin empty: none
     std::string recents; // the page with what the account watched, instead of what was played here; empty: none
-    std::string watchlist; // the page with the account's whole watchlist, for the tab that shows it; empty: none
     std::vector<std::string> pictureHosts; // the servers its rows' pictures may come from, over https. Fixed: never from an answer
 };
 

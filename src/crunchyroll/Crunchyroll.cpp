@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <future>
+#include <map>
 
 namespace crunchyroll
 {
@@ -175,6 +177,49 @@ std::string Pick(const JsonObject& images, std::initializer_list<const wchar_t*>
     return best;
 }
 
+// Crunchyroll keeps its pictures as PNG files; its picture server hands out the same ones as a JPEG of any size. An address of
+// any other form stays as it is
+std::string AsJpeg(const std::string& source, int width, int height)
+{
+    const size_t at = source.find("/catalog/crunchyroll/");
+    const std::string name = at == std::string::npos ? std::string() : source.substr(at);
+    if (!(source.starts_with("https://www.crunchyroll.com/imgsrv/") || source.starts_with("https://imgsrv.crunchyroll.com/")) || !Plain(name, 200, "/._-") || name.find("..") != std::string::npos)
+        return source;
+    return "https://imgsrv.crunchyroll.com/cdn-cgi/image/format=jpeg,fit=cover,quality=80,width=" + std::to_string(width) + ",height=" + std::to_string(height) + name;
+}
+
+// "TV-14 · Sub | Dub · Action, Drama, Fantasy"
+std::string Facts(const JsonObject& show)
+{
+    std::vector<std::string> parts;
+    const auto words = [&](const wchar_t* key, size_t most) {
+        std::string out;
+        if (const IJsonValue list = Get(show, key, JsonValueType::Array))
+            for (const IJsonValue& v : list.GetArray())
+                if (v.ValueType() == JsonValueType::String && most && !v.GetString().empty())
+                    out += (out.empty() ? "" : ", ") + Title(std::wstring(v.GetString()), 30), --most;
+        return out;
+    };
+    const auto is = [&](const wchar_t* key) {
+        const IJsonValue v = Get(show, key, JsonValueType::Boolean);
+        return v && v.GetBoolean();
+    };
+    const bool sub = is(L"is_subbed"), dub = is(L"is_dubbed");
+    for (const std::string& part : { words(L"maturity_ratings", 1), std::string(sub && dub ? "Sub | Dub" : sub ? "Sub" : dub ? "Dub" : ""), words(L"tenant_categories", 3) })
+        if (!part.empty())
+            parts.push_back(part);
+    std::string line;
+    for (const std::string& part : parts)
+        line += (line.empty() ? "" : " \xC2\xB7 ") + part;
+    return line;
+}
+
+std::string Flat(std::wstring words) // Title would leave the ends of lines out
+{
+    std::replace_if(words.begin(), words.end(), [](wchar_t c) { return c == L'\n' || c == L'\r' || c == L'\t'; }, L' ');
+    return Title(words, 600);
+}
+
 int Whole(double v) { return v >= 1 && v < 100000 ? static_cast<int>(v) : 0; }
 
 // What the front page, the lists, the search and a season say of an episode or a show. Without an id of either: nothing to open
@@ -232,8 +277,10 @@ Entry Of(const JsonObject& o)
     }
     e.title = Title(Text(o, L"title"));
     const JsonObject images = Inside(o, L"images");
-    e.wide = Pick(images, { L"thumbnail", L"landscape_poster", L"poster_wide" }, L"width", 320);
-    e.tall = Pick(images, { L"portrait_poster", L"poster_tall" }, L"height", 300); // on the show's page it is that high
+    const std::string wide = Pick(images, { L"thumbnail", L"landscape_poster", L"poster_wide" }, L"width", 320);
+    e.wide = AsJpeg(wide, 480, 270); // the largest a card gets
+    e.tall = AsJpeg(Pick(images, { L"portrait_poster", L"poster_tall" }, L"height", 300), 240, 360); // on the show's page it is that high
+    e.large = AsJpeg(wide, 1280, 720);
     return e;
 }
 Entry InPanel(const JsonObject& o)
@@ -264,6 +311,7 @@ bool List(const Answer& a) // false: the key is not taken
 } // namespace
 
 bool Id(const std::string& s) { return Plain(s, 32); }
+bool CategoryId(const std::string& s) { return Plain(s, 40, " -"); }
 
 Registration ReadRegistration(const std::filesystem::path& file)
 {
@@ -372,36 +420,113 @@ bool Service::Renew(Key& key, const std::atomic<bool>& cancel) const
     return true;
 }
 
+namespace
+{
+Entry WithPosition(const JsonObject& o) // of the history
+{
+    Entry e = InPanel(o);
+    const IJsonValue all = Get(o, L"fully_watched", JsonValueType::Boolean);
+    e.watched = all && all.GetBoolean();
+    e.position = std::clamp(Number(o, L"playhead"), 0.0, e.duration);
+    return e;
+}
+
+bool Twice(const std::vector<Entry>& found, const Entry& e) // the show is there already
+{
+    return std::any_of(found.begin(), found.end(), [&](const Entry& f) { return e.series.empty() ? f.id == e.id && f.link == e.link : f.series == e.series; });
+}
+
+// The address of a shelf's content, as the front page's answer names it: the key goes there, so it has to be one of this server's
+// lists. With `n` instead of its own number. Empty: it is not
+std::string ShelfPath(const std::string& link, int n)
+{
+    if (!link.starts_with("/content/v2/") || !Plain(link, 1000, "/-_.?=&,%+:") || link.find("..") != std::string::npos || link.find("//") != std::string::npos)
+        return {};
+    const size_t question = link.find('?');
+    if (link.find('%') < question) // "%2e%2e" is ".." to a server that reads it
+        return {};
+    std::string out = link.substr(0, question), rest = question == std::string::npos ? "" : link.substr(question + 1);
+    out += "?n=" + std::to_string(n);
+    for (size_t at = 0; at < rest.size();)
+    {
+        const size_t end = (std::min)(rest.find('&', at), rest.size());
+        if (const std::string one = rest.substr(at, end - at); !one.empty() && !one.starts_with("n="))
+            out += "&" + one;
+        at = end + 1;
+    }
+    return out;
+}
+
+std::string ObjectsPath(const std::vector<std::string>& ids)
+{
+    std::string path;
+    for (const std::string& id : ids)
+        path += (path.empty() ? "/content/v2/cms/objects/" : ",") + id;
+    return path;
+}
+
+// An episode has no upright picture: its show's. Without them the cards have the episodes' own
+bool Uprights(const Service& service, const Key& key, const std::vector<std::vector<Entry>*>& lists, const std::atomic<bool>& cancel)
+{
+    std::vector<std::string> ids;
+    for (const std::vector<Entry>* list : lists)
+        for (const Entry& e : *list)
+            if (e.tall.empty() && !e.series.empty() && ids.size() < kWhole && std::find(ids.begin(), ids.end(), e.series) == ids.end())
+                ids.push_back(e.series);
+    if (ids.empty())
+        return true;
+    std::map<std::string, std::string> tall;
+    try
+    {
+        const Answer a = service.call({ At(ObjectsPath(ids)), key.access }, service.registration, cancel);
+        if (!List(a))
+            return false;
+        Each(a, [&](const JsonObject& o) {
+            if (Entry e = Of(o); !e.series.empty())
+                tall[e.series] = e.tall;
+        });
+    }
+    catch (const Cancelled&)
+    {
+        throw;
+    }
+    catch (const std::exception&)
+    {
+    }
+    for (std::vector<Entry>* list : lists)
+        for (Entry& e : *list)
+            if (const auto at = tall.find(e.series); at != tall.end() && e.tall.empty())
+                e.tall = at->second;
+    return true;
+}
+} // namespace
+
 bool Service::History(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
 {
-    const Answer a = call({ At("/content/v2/discover/" + key.id + "/history"), key.access }, registration, cancel);
+    // without a number it is one episode
+    const Answer a = call({ At("/content/v2/discover/" + key.id + "/history?n=" + std::to_string(kWhole)), key.access }, registration, cancel);
     if (!List(a))
         return false;
     found.clear();
     Each(a, [&](const JsonObject& o) {
-        Entry e = InPanel(o);
-        if (found.size() >= kListed || e.id.empty())
-            return;
-        const IJsonValue all = Get(o, L"fully_watched", JsonValueType::Boolean);
-        e.watched = all && all.GetBoolean();
-        e.position = std::clamp(Number(o, L"playhead"), 0.0, e.duration);
-        found.push_back(std::move(e));
+        if (Entry e = WithPosition(o); found.size() < kWhole && !e.id.empty())
+            found.push_back(std::move(e));
     });
     return true;
 }
 
-bool Service::Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel, size_t most) const
+bool Service::Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const
 {
     // the id stands bare: Encoded would turn its dashes into %2D, and the watchlist route takes no %2D
-    const Answer a = call({ At("/content/v2/discover/" + key.id + "/watchlist?n=" + std::to_string(most)), key.access }, registration, cancel);
+    const Answer a = call({ At("/content/v2/discover/" + key.id + "/watchlist?n=" + std::to_string(kWhole)), key.access }, registration, cancel);
     if (!List(a))
         return false;
     found.clear();
     Each(a, [&](const JsonObject& o) {
-        if (Entry e = InPanel(o); found.size() < most && Opens(e))
+        if (Entry e = InPanel(o); found.size() < kWhole && Opens(e))
             found.push_back(std::move(e));
     });
-    return true;
+    return Uprights(*this, key, { &found }, cancel);
 }
 
 bool Service::Feed(const Key& key, std::vector<Shelf>& found, const std::atomic<bool>& cancel) const
@@ -410,19 +535,125 @@ bool Service::Feed(const Key& key, std::vector<Shelf>& found, const std::atomic<
     if (!List(a))
         return false;
     found.clear();
+    std::vector<std::string> paths; // where the content of each shelf is; empty: it is here
     Each(a, [&](const JsonObject& o) {
-        Shelf shelf { Title(Text(o, L"title")) };
-        EachIn(o, L"items", [&](const JsonObject& item) {
-            Entry e = InPanel(item);
-            if (shelf.entries.size() >= kListed || !Opens(e))
+        const std::string type = Word(o, L"resource_type", 64, "_"), holds = Word(o, L"response_type", 64, "_");
+        // announcements under the names their makers gave them, and news: they are pages of the web site
+        if (found.size() >= kListed || type == "hero_carousel" || holds == "news_feed")
+            return;
+        Shelf shelf { .kind = holds == "history" ? Shelf::Past : holds == "recent_episodes" ? Shelf::Episodes : Shelf::Shows, .name = Title(Text(o, L"title")) };
+        std::string path;
+        if (const JsonObject panel = Inside(o, L"panel"))
+        {
+            Entry e = Of(panel);
+            if (e.series.empty() || e.title.empty())
                 return;
-            if (e.title.empty()) // the large pictures at the top have none of their own
-                e.title = shelf.name;
-            shelf.entries.push_back(std::move(e));
-        });
-        if (found.size() < kListed && !shelf.entries.empty() && !shelf.name.empty()) // a shelf without a name has no head to draw
-            found.push_back(std::move(shelf));
+            e.text = Flat(Text(panel, L"description"));
+            if (const JsonObject more = Inside(panel, L"series_metadata"))
+                e.facts = Facts(more);
+            shelf = { .kind = Shelf::Alone, .entries = { std::move(e) } };
+        }
+        else if (shelf.name.empty()) // it has no head to draw
+            return;
+        else if (const std::string link = winrt::to_string(Text(o, L"link")); !link.empty())
+            path = ShelfPath(link, static_cast<int>(shelf.kind == Shelf::Episodes ? kWhole / 2 : kListed)); // of the new episodes many are of the same few shows
+        else if (const IJsonValue list = Get(o, L"ids", JsonValueType::Array))
+        {
+            std::vector<std::string> ids;
+            for (const IJsonValue& v : list.GetArray())
+                if (const std::string id = v.ValueType() == JsonValueType::String ? winrt::to_string(v.GetString()) : ""; Id(id) && ids.size() < kListed)
+                    ids.push_back(id);
+            path = ObjectsPath(ids);
+        }
+        else
+            EachIn(o, L"items", [&](const JsonObject& item) {
+                if (Entry e = InPanel(item); shelf.entries.size() < kListed && Opens(e) && !e.title.empty())
+                    shelf.entries.push_back(std::move(e));
+            });
+        if (path.empty() && shelf.entries.empty())
+            return;
+        found.push_back(std::move(shelf)), paths.push_back(std::move(path));
     });
+    // All at the same time: one after the other they take seconds
+    std::vector<std::future<Answer>> answers(found.size());
+    for (size_t k = 0; k < found.size(); ++k)
+        if (!paths[k].empty())
+            answers[k] = std::async(std::launch::async, [this, &key, &cancel, path = paths[k]] { return call({ At(path), key.access }, registration, cancel); });
+    std::string failed;
+    bool taken = false, refused = false;
+    for (size_t k = 0; k < found.size(); ++k)
+        if (answers[k].valid())
+            try
+            {
+                const Answer shelf = answers[k].get();
+                if (!List(shelf))
+                {
+                    refused = true;
+                    continue;
+                }
+                taken = true;
+                std::vector<Entry>& entries = found[k].entries;
+                std::vector<Entry> over; // shows whose last one was watched to its end: an older one is nothing to go on with
+                Each(shelf, [&](const JsonObject& o) {
+                    Entry e = found[k].kind == Shelf::Past ? WithPosition(o) : InPanel(o);
+                    if (entries.size() >= kListed || !Opens(e) || Twice(entries, e) || Twice(over, e) || (found[k].kind == Shelf::Past && e.id.empty()))
+                        return;
+                    (e.watched ? over : entries).push_back(std::move(e));
+                });
+            }
+            catch (const Cancelled&)
+            {
+                throw; // the others stop by themselves: a future waits for its work
+            }
+            catch (const std::exception& e)
+            {
+                failed = e.what();
+            }
+    if (refused && !taken) // one refusal among answers is that shelf's own; the key was good a moment ago
+        return false;
+    std::erase_if(found, [](const Shelf& s) { return s.entries.empty(); });
+    if (found.empty() && !failed.empty())
+        throw std::runtime_error(failed);
+    std::vector<std::vector<Entry>*> upright;
+    for (Shelf& s : found)
+        if (s.kind == Shelf::Shows)
+            upright.push_back(&s.entries);
+    return Uprights(*this, key, upright, cancel);
+}
+
+bool Service::Categories(const Key& key, std::vector<Category>& found, const std::atomic<bool>& cancel) const
+{
+    const Answer a = call({ At("/content/v2/discover/categories"), key.access }, registration, cancel);
+    if (!List(a))
+        return false;
+    found.clear();
+    Each(a, [&](const JsonObject& o) {
+        Category c { winrt::to_string(Text(o, L"id")) };
+        if (const JsonObject words = Inside(o, L"localization"))
+            c.name = Title(Text(words, L"title"), 60);
+        if (found.size() < kWhole && CategoryId(c.id) && !c.name.empty())
+            found.push_back(std::move(c));
+    });
+    return true;
+}
+
+bool Service::Browse(const Key& key, Sort sort, const std::string& category, int start, std::vector<Entry>& found, int& total, const std::atomic<bool>& cancel) const
+{
+    if (!(category.empty() || CategoryId(category)) || start < 0 || start > 100000)
+        throw std::runtime_error(kOdd);
+    const char* const names[] = { "popularity", "newly_added", "alphabetical" };
+    const Answer a = call({ At("/content/v2/discover/browse?type=series&sort_by=" + std::string(names[static_cast<int>(sort)]) + "&n=" + std::to_string(kWhole) + "&start=" + std::to_string(start) +
+                               (category.empty() ? "" : "&categories=" + Encoded(category))),
+                            key.access },
+                          registration, cancel);
+    if (!List(a))
+        return false;
+    found.clear();
+    Each(a, [&](const JsonObject& o) {
+        if (Entry e = InPanel(o); found.size() < kWhole && !e.series.empty())
+            found.push_back(std::move(e));
+    });
+    total = Whole(Number(Read(a), L"total"));
     return true;
 }
 
@@ -434,8 +665,7 @@ bool Service::Search(const Key& key, const std::string& words, std::vector<Entry
     found.clear();
     const auto take = [&](const JsonObject& o) {
         Entry e = InPanel(o);
-        const bool twice = std::any_of(found.begin(), found.end(), [&](const Entry& f) { return e.series.empty() ? f.id == e.id : f.series == e.series; });
-        if (found.size() < kListed && Opens(e) && !twice)
+        if (found.size() < kListed && Opens(e) && !Twice(found, e))
             found.push_back(std::move(e));
     };
     Each(a, [&](const JsonObject& o) { // the results, or one list of them for each kind
@@ -462,9 +692,7 @@ bool Service::About(const Key& key, const std::string& series, const std::string
             return;
         const Entry e = Of(o);
         found.title = e.title, found.tall = e.tall;
-        std::wstring words(Text(o, L"description"));
-        std::replace_if(words.begin(), words.end(), [](wchar_t c) { return c == L'\n' || c == L'\r' || c == L'\t'; }, L' '); // Title would leave them out
-        found.text = Title(words, 600);
+        found.text = Flat(Text(o, L"description"));
         if (named.empty())
             named = Word(o, L"season_id", 32);
     });
@@ -497,7 +725,7 @@ bool Service::About(const Key& key, const std::string& series, const std::string
     const Answer a = call({ At("/content/v2/cms/seasons/" + named + "/episodes?n=" + std::to_string(kPlaylist)), key.access }, registration, cancel);
     if (!List(a))
         return false;
-    found.season = true;
+    found.season = true, found.seasonId = named;
     Each(a, [&](const JsonObject& o) {
         Entry e = Of(o);
         if (found.episodes.size() >= kPlaylist || e.id.empty())

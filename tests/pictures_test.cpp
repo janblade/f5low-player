@@ -37,6 +37,7 @@ void Jpegs()
 
 std::string jpeg;
 std::atomic<int> asked { 0 }, cancelled { 0 };
+std::atomic<bool> held { true };
 std::string Fetch(const std::vector<player::Source>&, const std::string& link, const std::atomic<bool>& cancel)
 {
     ++asked;
@@ -48,7 +49,11 @@ std::string Fetch(const std::vector<player::Source>&, const std::string& link, c
             ++cancelled;
             throw youtube::Cancelled();
         }
-    return link == "none" ? "" : jpeg;
+    for (int k = 0; link == "deaf" && held && k < 500; ++k) // hears of its end only when it is done
+        Sleep(10);
+    if (link == "deaf" && cancel)
+        throw youtube::Cancelled();
+    return link == "none" ? "" : link == "hero" ? MakeJpeg(1280, 720) : jpeg;
 }
 
 void Fetching()
@@ -70,13 +75,29 @@ void Fetching()
         Sleep(100);
         CHECK(asked == 4); // each once
         p.Want({ "slow", "c" });
-        CHECK(until([] { return asked == 5; }));
+        CHECK(until([&] { return p.Get("c") != nullptr; }) && asked == 6 && cancelled == 0); // a slow one keeps no other back
         p.Want({ "c" });
-        CHECK(until([&] { return p.Get("c") != nullptr; }) && cancelled == 1);
+        CHECK(until([] { return cancelled == 1; }));
         p.Want({ "slow" });
         CHECK(until([] { return asked == 7; }));
     }
     CHECK(cancelled == 2); // the end stops it
+    {
+        player::Pictures p(backend);
+        p.Want({ "hero", "a" }, "hero");
+        CHECK(until([&] { return p.Get("hero") && p.Get("a"); }) && p.Get("hero")->width == 1280 && p.Get("hero")->height == 720);
+        // wanted again while its cancelled fetch still goes on: asked anew, and the old one's end takes nothing away
+        const int before = asked;
+        p.Want({ "deaf" });
+        CHECK(until([&] { return asked == before + 1; }));
+        p.Want({});
+        p.Want({ "deaf" });
+        CHECK(until([&] { return asked == before + 2; }));
+        held = false;
+        CHECK(until([&] { return p.Get("deaf") != nullptr; }));
+        Sleep(100);
+        CHECK(p.Get("deaf") && asked == before + 2);
+    }
 }
 
 // A source with a thousand large pictures, every one of them wanted: memory stays under the budget (64 MB)

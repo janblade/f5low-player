@@ -1,7 +1,7 @@
 # YouTube links in the window, driven as tests/player_run.py drives it: f5player_fake with its stand-in add-on and resolver
 # (tests/fake_youtube.cpp), posted messages to the test window only. No internet, no clipboard: paste reads clipboard.txt.
 #   python tests/player_links.py <work folder> <case> | shots <picture folder> [size..]
-# The cases: home flow sites source failure lost live cancel end search browser playlist twitch crunchyroll pictures recents apart browse secrets.
+# The cases: home flow sites source failure lost live cancel end search browser playlist twitch crunchyroll pointer pictures recents apart browse secrets.
 # "secrets" looks through everything the runs before it wrote in that work folder.
 import os, re, shutil, sys, time
 
@@ -31,7 +31,8 @@ class Run(Player):
         if "--render-size" not in args:
             args = ["--render-size", "1280x720"] + args
         super().__init__(work, name, ["--data", data] + args, stderr=self.errors)
-        width, height = 320, 180
+        scale = user.GetDpiForWindow(self.window) / 96
+        width, height = int(640 * scale), int(360 * scale)  # the smallest it takes (Window.cpp)
         user.SetWindowPos(self.window, None, user.GetSystemMetrics(0) - width, user.GetSystemMetrics(1) - height - 60, width, height,
                           0x0004 | 0x0010)  # no change of order, no activation
 
@@ -835,25 +836,25 @@ def crunchyroll(work):
     pages = lines(p, "browser.txt")
     check(len(pages) == 1 and pages[0].startswith("https://www.crunchyroll.com/activate") and "evil" not in pages[0] and lines(p, "copied.txt") == ["CRUNCH"],
           "Crunchyroll's own page in the browser whatever the answer names, the code copied: %s" % pages)
-    p.until("^crunchyroll: 3 listed$", timeout=15)
+    p.until("^crunchyroll: 6 listed$", timeout=15)
     p.drawn()
-    check(asked() == ["code", "token", "me", "profile", "history", "home_feed", "watchlist"] and p.count("^crunchyroll: 2 found$") == 1, "connected, its lists once each: %s" % asked())
+    check(asked() == ["code", "token", "me", "profile", "history", "home_feed", "history", "GSHOW1,GSHOW2"] and p.count("^crunchyroll: 2 found$") == 1, "connected, its lists once each: %s" % asked())
     unasked = lambda n: len(asked()) == n and len(lines(p, "browser.txt")) == 1 and not p.calls() and not p.count("^open at")
-    p.keys(DOWN, DOWN, ENTER)  # Browse: the field, the first show
+    p.keys(DOWN, DOWN, DOWN, ENTER)  # Browse: the field, the buttons, the large show
     p.until("^crunchyroll: 2 found$", times=2)
     p.drawn()
-    check(asked()[7:] == ["GSHOW1", "episodes"], "a show and its season: %s" % asked()[7:])
+    check(asked()[8:] == ["GSHOW1", "seasons", "episodes", "history"], "a show, its season, and what of it was watched: %s" % asked()[8:])
     p.keys(DOWN, ENTER)  # its second episode
     p.until("^cannot play yet: Playing Crunchyroll episodes is not set up yet")
     p.wait(0.5)
-    check(unasked(9), "an episode: the card, and nobody is asked: %s" % asked()[9:])
+    check(unasked(12), "an episode: the card, and nobody is asked: %s" % asked()[12:])
     p.keys(ESC, then=0.5)
     p.keys(ESC, then=0.5)
     p.other_tab()  # Recents
     p.keys(DOWN, ENTER)
     p.until("^cannot play yet: Playing Crunchyroll", times=2)
     p.wait(0.5)
-    check(unasked(9), "nor does one of Recents: %s" % asked()[9:])
+    check(unasked(12), "nor does one of Recents: %s" % asked()[12:])
     p.keys(ESC, then=0.5)
     p.keys(DELETE, then=0.3)
     p.other_tab()
@@ -862,7 +863,7 @@ def crunchyroll(work):
     p.keys(ENTER)
     p.until("^crunchyroll: 1 found$")
     p.drawn()
-    check(asked()[9:] == ["search"], "one search is one request: %s" % asked()[9:])
+    check(asked()[12:] == ["search"], "one search is one request: %s" % asked()[12:])
     p.close()
     check(not lines(p, "history.txt")[1:], "nothing of it is in the player's own Recents")
     key = open(os.path.join(p.data, "crunchyroll.key"), "rb").read()
@@ -880,7 +881,7 @@ def crunchyroll(work):
     p = registered("crunchyroll", "crunchyroll-old", clear=False)  # the kept key ran out
     p.wait(1.5)
     p.ctrl("4")
-    p.until("^crunchyroll: 3 listed$")
+    p.until("^crunchyroll: 6 listed$")
     check(asked()[before:before + 3] == ["me", "token", "me"] and asked()[before:].count("token") == 1, "a key that ran out is renewed once: %s" % asked()[before:])
     p.close()
 
@@ -892,7 +893,7 @@ def crunchyroll(work):
     before = len(asked())
     p.wait(1.5)
     p.ctrl("4")
-    p.until("^crunchyroll: 3 listed$")  # the renewed key is good: no new one is needed
+    p.until("^crunchyroll: 6 listed$")  # the renewed key is good: no new one is needed
     check("token" not in asked()[before:], "the new key was kept: %s" % asked()[before:])
     p.until("^crunchyroll: 2 found$")
     p.close()
@@ -901,7 +902,7 @@ def crunchyroll(work):
     p.wait(1.5)
     p.ctrl("4")
     p.keys(ENTER)
-    p.until("^crunchyroll: 3 listed$", timeout=15)
+    p.until("^crunchyroll: 6 listed$", timeout=15)
     p.close()
     p = registered("crunchyroll_ended", "crunchyroll-old", "crunchyroll-ended", clear=False)
     p.wait(1.5)
@@ -916,7 +917,7 @@ def crunchyroll(work):
     p.wait(1.5)
     p.ctrl("4")
     p.keys(ENTER)
-    p.until("^crunchyroll: 3 listed$", timeout=15)
+    p.until("^crunchyroll: 6 listed$", timeout=15)
     p.close()
     p = registered("crunchyroll_two", "crunchyroll-old", clear=False)
     second = Run(work, "crunchyroll_other", clear=False, installed=True, data="crunchyroll_two")
@@ -924,8 +925,8 @@ def crunchyroll(work):
     before = len(asked())
     p.ctrl("4")
     second.ctrl("4")
-    p.until("^crunchyroll: 3 listed$", timeout=15)
-    second.until("^crunchyroll: 3 listed$", timeout=15)
+    p.until("^crunchyroll: 6 listed$", timeout=15)
+    second.until("^crunchyroll: 6 listed$", timeout=15)
     check(asked()[before:].count("token") == 1, "two players renew a key once: %s" % asked()[before:])
     p.close()
     second.close()
@@ -938,6 +939,19 @@ def crunchyroll(work):
     p.keys(ESC, then=0.5)
     check(not os.path.exists(os.path.join(p.data, "crunchyroll.key")) and p.process.poll() is None, "a No on Crunchyroll connects nothing")
     p.close()
+
+
+def pointer(work):
+    """at 150 % too, a click lands on what is drawn under it: the window's pixels are the Ui's"""
+    for dpi, render in ((96, "1280x720"), (144, "1920x1080")):
+        p = Run(work, "pointer", ["--render-size", render], installed=True)
+        p.post(DPI, dpi, then=1)
+        at = lambda dp: round(dp * dpi / 96)
+        for x, source in ((188, 1), (313, 2), (452, 3), (71, 0)):  # the middle of each name in the bar
+            p.click(at(x), at(84), then=0.8)
+            said = open(os.path.join(p.data, "settings.txt"), encoding="utf-8").read()
+            check("source=%d\n" % source in said.replace("\r", ""), "%d dpi: a click on source %d picks it" % (dpi, source))
+        p.close()
 
 
 def pictures(work):

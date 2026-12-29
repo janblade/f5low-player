@@ -104,12 +104,12 @@ void About()
     const player::Source source = made_up::Source();
     const auto page = [&](const std::string& picture) {
         return player::Checked(source, player::Page { .line = made_up::Hostile + std::string(100000, 'x'), .text = made_up::Hostile + std::string(100000, 'x'), .picture = picture,
-                                                      .sections = { { .as = player::AsTallGrid }, { .as = player::AsTallGrid + 1 } } });
+                                                      .sections = { { .as = player::AsFeature }, { .as = player::AsFeature + 1 } } });
     };
     const player::Page good = page("https://pictures.made-up.example/a.jpg");
     CHECK(good.About() && good.line.starts_with(Shown) && good.line.size() <= 300 && good.text.starts_with(Shown) && good.text.size() > 300 && good.text.size() <= 600);
     CHECK(good.picture == "https://pictures.made-up.example/a.jpg" && page("https://evil.example/a.jpg").picture.empty() && page("file:///C:/a.jpg").picture.empty());
-    CHECK(good.sections[0].as == player::AsTallGrid && good.sections[1].as == player::AsList);
+    CHECK(good.sections[0].as == player::AsFeature && good.sections[1].as == player::AsList);
     CHECK(!player::Page {}.About());
     const std::string told = "Look at https://evil.example/a?key=SECRET now"; // an address is in none of the words around the rows
     const player::Page told_ = player::Checked(source, player::Page { .head = told, .line = told, .text = told, .sections = { { .head = told, .hint = told, .none = told } } });

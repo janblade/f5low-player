@@ -79,6 +79,13 @@ bool PictureOf(const Source& source, const std::string& picture)
 {
     return (youtube::VideoId(picture) && source.claims(picture)) || youtube::PictureAddress(picture, source.pictureHosts);
 }
+
+// Words for the window; none if an address is in them
+std::string Words(const std::string& said, int most = 300)
+{
+    const std::string clean = CleanTitle(said, most);
+    return WithoutAddress(clean) == clean ? clean : std::string();
+}
 } // namespace
 
 std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
@@ -95,6 +102,7 @@ std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
         r.title = CleanTitle(r.title);
         for (std::string* text : { &r.detail, &r.head })
             *text = CleanTitle(*text, 300);
+        r.text = Words(r.text);
         if (!PictureOf(source, r.picture))
             r.picture.clear();
         if (!(r.duration > 0 && r.duration < 1e7))
@@ -102,13 +110,6 @@ std::vector<Row> Checked(const Source& source, std::vector<Row> rows)
         r.watched = r.watched >= 0 ? (std::min)(r.watched, 1.0) : -1;
     }
     return rows;
-}
-
-// Words for the window; none if an address is in them
-static std::string Words(const std::string& said, int most = 300)
-{
-    const std::string clean = CleanTitle(said, most);
-    return WithoutAddress(clean) == clean ? clean : std::string();
 }
 
 Page Checked(const Source& source, Page page)
@@ -123,7 +124,7 @@ Page Checked(const Source& source, Page page)
     size_t room = MostRows;
     for (Section& s : page.sections)
     {
-        if (s.as < AsList || s.as > AsTallGrid)
+        if (s.as < AsList || s.as > AsFeature)
             s.as = AsList;
         for (std::string* text : { &s.head, &s.hint, &s.none })
             *text = Words(*text);

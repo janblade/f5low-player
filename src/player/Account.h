@@ -36,9 +36,9 @@ class Account
         bool loading = false, listed = false;
         Page live;            // what it shows by itself: the followed channels, the front page
         Results recents;      // of Source::recents
-        Results watchlist;    // of Source::watchlist
         Results found;         // of the search
         bool opened = false;   // one of its rows
+        bool deeper = false;   // it was opened from another such page: Back leads there
         Row of;                // that row
         Results videos;        // its list
     };
@@ -58,7 +58,7 @@ class Account
     void Find(const std::string& words);
     void Stop();                       // the search; what was found is dropped
     void Open(const Row& of);          // the page a row opens; also: once more
-    void Back();                       // to where that row is
+    void Back();                       // to where that row is, which may be another opened page: it is still there
     View Now() const;
     bool News(); // something changed since the last call
 

@@ -27,6 +27,15 @@ namespace
 {
 fs::path data; // the test's data folder, from the first State
 
+// A line at the end of the file in one piece: several threads, and two players, write there at once
+void Note(const fs::path& file, const std::string& line)
+{
+    const HANDLE to = CreateFileW(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, 0, nullptr);
+    DWORD written = 0;
+    WriteFile(to, (line + "\r\n").data(), static_cast<DWORD>(line.size() + 2), &written, nullptr);
+    CloseHandle(to);
+}
+
 youtube::AddOn State(const fs::path& folder)
 {
     data = folder.parent_path();
@@ -83,7 +92,7 @@ youtube::Video Resolve(const fs::path& folder, const std::string& link, const yo
     const std::string id = youtube::SiteOf(link) == youtube::Site::Other ? path.substr(path.rfind('/') + 1) : handle == std::string::npos ? link.substr(link.find_last_of("=/") + 1) : link.substr(handle + 1, link.rfind('/') - handle - 1);
     static std::map<std::string, int> calls;
     const int call = ++calls[id];
-    std::ofstream(folder.parent_path() / L"calls.txt", std::ios::app) << id << '\n';
+    Note(folder.parent_path() / L"calls.txt", id);
     const bool starts = id.rfind("slow", 0) == 0;
     Wait(starts ? 60 : 1.2, cancel);
     if (id.rfind("fail", 0) == 0 && call == 1)
@@ -123,7 +132,7 @@ youtube::Video Resolve(const fs::path& folder, const std::string& link, const yo
 // nothing, "broken" fails. The rows are ids Resolve knows.
 std::vector<youtube::Found> List(const fs::path& folder, const std::string& key, const std::atomic<bool>& cancel)
 {
-    std::ofstream(folder.parent_path() / L"lists.txt", std::ios::app) << key << '\n';
+    Note(folder.parent_path() / L"lists.txt", key);
     Wait(key == "sslow" ? 60 : 1, cancel);
     if (key.find("nolist") != std::string::npos || key == "sbroken")
         throw std::runtime_error("YouTube did not answer. Check the internet connection.");
@@ -145,7 +154,7 @@ std::vector<youtube::Found> List(const fs::path& folder, const std::string& key,
 
 std::string Picture(const std::vector<player::Source>&, const std::string& link, const std::atomic<bool>&)
 {
-    std::ofstream(data / L"pictures.txt", std::ios::app) << link << '\n';
+    Note(data / L"pictures.txt", link);
     if (fs::exists(data / L"many-pictures"))
     {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -156,7 +165,7 @@ std::string Picture(const std::vector<player::Source>&, const std::string& link,
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
 
-void Browser(const std::string& link) { std::ofstream(data / L"browser.txt", std::ios::app) << link << '\n'; } // never the user's own
+void Browser(const std::string& link) { Note(data / L"browser.txt", link); } // never the user's own
 
 unsigned Copies()
 {
@@ -176,7 +185,7 @@ void Copy(void*, const std::string& text) { std::ofstream(data / L"copied.txt") 
 twitch::Answer Twitch(const twitch::Request& r, const char*, const std::atomic<bool>& cancel)
 {
     const std::string what = r.url.substr(r.url.rfind('/') + 1);
-    std::ofstream(data / L"twitch.txt", std::ios::app) << what.substr(0, what.find('?')) << '\n';
+    Note(data / L"twitch.txt", what.substr(0, what.find('?')));
     Wait(0.5, cancel);
     if (what == "device")
         return { 200, R"({"device_code":"devSECRET","expires_in":1800,"interval":5,"user_code":"ABCDEFGH","verification_uri":"https://www.twitch.tv/activate?public=true&device-code=ABCDEFGH"})" };
@@ -200,7 +209,7 @@ twitch::Answer Twitch(const twitch::Request& r, const char*, const std::atomic<b
 crunchyroll::Answer Crunchyroll(const crunchyroll::Request& r, const crunchyroll::Registration&, const std::atomic<bool>& cancel)
 {
     const std::string url = r.url.substr(0, r.url.find('?')), what = url.substr(url.rfind('/') + 1);
-    std::ofstream(data / L"crunchyroll.txt", std::ios::app) << what << '\n';
+    Note(data / L"crunchyroll.txt", what);
     Wait(0.5, cancel);
     const auto episode = [](const std::string& id, const std::string& title, int number, const std::string& show) {
         return R"({"id":")" + id + R"(","title":")" + title + R"(","images":{"thumbnail":[[{"width":320,"height":180,"source":"https://static.crunchyroll.com/)" + id +
@@ -226,12 +235,14 @@ crunchyroll::Answer Crunchyroll(const crunchyroll::Request& r, const crunchyroll
     if (what == "watchlist")
         return { 200, "{\"data\":[{\"panel\":" + episode("GEP1", "x", 1, "GSHOW3") + "}]}" };
     if (what == "home_feed")
-        return { 200, "{\"data\":[{\"title\":\"New this week\",\"items\":[" + episode("GEP4", "x", 4, "GSHOW1") + "," + episode("GEP9", "x", 9, "GSHOW2") + "]}]}" };
+        return { 200, "{\"data\":[{\"resource_type\":\"panel\",\"panel\":{\"id\":\"GSHOW1\",\"type\":\"series\",\"title\":\"HIDDENTITLE\"," + poster + "}},{\"title\":\"Continue Watching\",\"response_type\":\"history\",\"link\":\"/content/v2/discover/x/history?n=20\"},{\"title\":\"New this week\",\"items\":[" + episode("GEP4", "x", 4, "GSHOW1") + "," + episode("GEP9", "x", 9, "GSHOW2") + "]}]}" };
     if (what == "search")
         return { 200, "{\"data\":[{\"type\":\"series\",\"items\":[{\"id\":\"GSHOW1\",\"type\":\"series\",\"title\":\"HIDDENTITLE\"," + poster + "}]}]}" };
     if (what == "episodes")
         return { 200, "{\"data\":[" + episode("GEP1", "HIDDENTITLE one", 1, "GSHOW1") + "," + episode("GEP2", "HIDDENTITLE two", 2, "GSHOW1") + "]}" };
-    return { 200, "{\"data\":[{\"id\":\"GSHOW1\",\"title\":\"HIDDENTITLE\",\"description\":\"A made-up show.\"," + poster + "}]}" };
+    if (what == "seasons")
+        return { 200, R"({"data":[{"id":"GSEASON1","title":"Season one","season_number":1}]})" };
+    return { 200, "{\"data\":[{\"id\":\"GSHOW1\",\"type\":\"series\",\"title\":\"HIDDENTITLE\",\"description\":\"A made-up show.\"," + poster + "}]}" };
 }
 } // namespace
 

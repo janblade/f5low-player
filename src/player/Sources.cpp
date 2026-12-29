@@ -5,6 +5,7 @@
 #include <winrt/base.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <map>
 
@@ -188,25 +189,93 @@ Section Cards(int as, const std::vector<crunchyroll::Entry>& found, const std::s
     return s;
 }
 
-// The Watchlist tab's page: the whole watchlist, the way the TV app's own watchlist screen shows it
-Page WatchlistPage(const crunchyroll::Service& service, const Key& key, const std::atomic<bool>& cancel)
+// The first words of a text, for a place with room for about `most` letters
+std::string Start(const std::string& words, size_t most)
 {
-    std::vector<crunchyroll::Entry> watchlist;
-    if (!service.Watchlist(key, watchlist, cancel, 100))
-        throw NeedsSignIn();
-    return Page { .sections = { Cards(AsTallGrid, watchlist, "", text::CrunchyWatchlistNone) } };
+    if (words.size() <= most)
+        return words;
+    const size_t end = words.rfind(' ', most);
+    return end == std::string::npos || end == 0 ? std::string() : words.substr(0, end) + "...";
 }
 
+Row Presented(const crunchyroll::Entry& e, bool first) // a show the front page presents by itself
+{
+    Row row = Card(e);
+    row.detail = e.facts, row.text = Start(e.text, first ? 260 : 170), row.picture = first ? e.large : e.wide;
+    return row;
+}
+Row Seen(const crunchyroll::Entry& e) // of the history: the episode itself
+{
+    return { .id = EpisodeLink(e), .title = e.show.empty() ? e.title : e.show, .detail = EpisodeLine(e), .duration = e.duration,
+             .watched = e.watched ? 1 : e.duration > 0 ? e.position / e.duration : -1, .picture = e.wide };
+}
+
+constexpr const char* AllShows = "bp.0."; // 'b', the order's letter, a dot, where it begins, a dot, a category's id with _ for a space
+constexpr const char Orders[] = { 'p', 'n', 'a' }; // by crunchyroll::Sort
+
+// The front page, laid out as the service's app for TVs has it: one show large, then the service's own rows in its own order,
+// single shows between them. What that app has in its menu at the side are the buttons over it
 Page FrontPage(const crunchyroll::Service& service, const Key& key, const std::atomic<bool>& cancel)
 {
     std::vector<crunchyroll::Shelf> shelves;
-    std::vector<crunchyroll::Entry> watchlist;
+    if (!service.Feed(key, shelves, cancel))
+        throw NeedsSignIn();
+    using crunchyroll::Shelf;
     Page page;
-    // the watchlist stands first, the way the TV app's Home keeps its watchlist carousel above the curation rows
-    std::string failed;
+    page.sections.push_back({ .as = AsChips, .rows = { { .id = "w", .title = text::CrunchyWatchlist, .opens = true, .head = text::CrunchyWatchlist },
+                                                       { .id = AllShows, .title = text::CrunchyAll, .opens = true, .head = text::CrunchyAll } } });
+    const auto first = std::find_if(shelves.begin(), shelves.end(), [](const Shelf& s) { return s.kind == Shelf::Alone; });
+    if (first != shelves.end())
+    {
+        page.sections.push_back({ .as = AsHero, .rows = { Presented(first->entries[0], true) } });
+        shelves.erase(first);
+    }
+    for (const Shelf& s : shelves)
+    {
+        if (s.kind == Shelf::Shows)
+        {
+            page.sections.push_back(Cards(AsTall, s.entries, s.name, ""));
+            continue;
+        }
+        Section part { .as = s.kind == Shelf::Alone ? AsFeature : AsPosters, .head = s.name };
+        for (const crunchyroll::Entry& e : s.entries)
+            if (s.kind == Shelf::Alone)
+                part.rows.push_back(Presented(e, false));
+            else if (s.kind == Shelf::Past)
+                part.rows.push_back(Seen(e)), part.rows.back().duration = 0; // the detail says how much is left
+            else
+            {
+                Row row = Card(e);
+                row.picture = e.wide, row.detail = EpisodeLine(e);
+                part.rows.push_back(std::move(row));
+            }
+        page.sections.push_back(std::move(part));
+    }
+    return page;
+}
+
+// All shows there are, in one of three orders, of one category or of all, crunchyroll::kWhole at a time
+Page BrowsePage(const crunchyroll::Service& service, const std::string& id, const Key& key, const std::atomic<bool>& cancel)
+{
+    const char* const order = id.size() > 3 && id[2] == '.' ? std::find(std::begin(Orders), std::end(Orders), id[1]) : std::end(Orders);
+    const size_t dot = id.find('.', 3);
+    int start = 0;
+    if (order == std::end(Orders) || dot == std::string::npos || std::from_chars(id.data() + 3, id.data() + dot, start) != std::from_chars_result { id.data() + dot, std::errc {} } || start < 0)
+        throw std::runtime_error(text::CrunchyNoShow);
+    std::string category = id.substr(dot + 1);
+    std::replace(category.begin(), category.end(), '_', ' ');
+    const auto link = [](char by, int from, std::string of) {
+        std::replace(of.begin(), of.end(), ' ', '_');
+        return std::string("b") + by + "." + std::to_string(from) + "." + of;
+    };
+    std::vector<crunchyroll::Entry> shows;
+    std::vector<crunchyroll::Category> categories;
+    int total = 0;
+    if (!service.Browse(key, static_cast<crunchyroll::Sort>(order - Orders), category, start, shows, total, cancel))
+        throw NeedsSignIn();
     try
     {
-        if (!service.Watchlist(key, watchlist, cancel))
+        if (!service.Categories(key, categories, cancel))
             throw NeedsSignIn();
     }
     catch (const youtube::Cancelled&)
@@ -217,17 +286,31 @@ Page FrontPage(const crunchyroll::Service& service, const Key& key, const std::a
     {
         throw;
     }
-    catch (const std::exception& e) // the rows above are there all the same
+    catch (const std::exception&) // the shows are there all the same
     {
-        failed = e.what();
     }
-    page.sections.push_back(Cards(AsTall, watchlist, text::CrunchyWatchlist, failed.empty() ? text::CrunchyWatchlistNone : failed.c_str()));
-    if (!service.Feed(key, shelves, cancel))
-        throw NeedsSignIn();
-    if (shelves.size() >= youtube::kListed)
-        shelves.resize(youtube::kListed - 1); // the watchlist is one of them
-    for (const crunchyroll::Shelf& s : shelves)
-        page.sections.push_back(Cards(AsTall, s.entries, s.name, ""));
+    const auto chip = [&](const std::string& to, const std::string& title, bool here) { return Row { .id = to, .title = title, .opens = true, .head = text::CrunchyAll, .instead = true, .here = here }; };
+    Page page { .head = text::CrunchyAll };
+    Section orders { .as = AsChips };
+    for (size_t k = 0; k < std::size(Orders); ++k)
+        orders.rows.push_back(chip(link(Orders[k], 0, category), text::CrunchyOrders[k], &Orders[k] == order));
+    page.sections.push_back(std::move(orders));
+    if (!categories.empty())
+    {
+        Section kinds { .as = AsChips, .rows = { chip(link(*order, 0, ""), text::CrunchyEvery, category.empty()) } };
+        for (const crunchyroll::Category& c : categories)
+            kinds.rows.push_back(chip(link(*order, 0, c.id), c.name, c.id == category));
+        page.sections.push_back(std::move(kinds));
+    }
+    page.sections.push_back(Cards(AsTallGrid, shows, "", text::CrunchyNoShows));
+    const int step = static_cast<int>(crunchyroll::kWhole);
+    Section on { .as = AsChips };
+    if (start > 0)
+        on.rows.push_back(chip(link(*order, (std::max)(start - step, 0), category), text::CrunchyBefore, false));
+    if (start + step < total)
+        on.rows.push_back(chip(link(*order, start + step, category), text::CrunchyMore, false));
+    if (!on.rows.empty())
+        page.sections.push_back(std::move(on));
     return page;
 }
 
@@ -246,11 +329,11 @@ Page ShowPage(const crunchyroll::Service& service, const std::string& id, const 
     if (show.seasons.size() > 1) // a show of one season needs no row to say so; the page's own line does
     {
         Section seasons { .as = AsList, .head = text::Seasons };
-        const std::string now = id.substr(dot + 1);
+        const std::string& now = show.seasonId; // the one asked for, or the one Crunchyroll starts with
         for (const crunchyroll::Season& s : show.seasons)
             seasons.rows.push_back({ .id = "v" + series + "." + s.id,
                                      .title = s.name.empty() ? std::string("Season") + (s.number > 0 ? " " + std::to_string(s.number) : "") : s.name,
-                                     .detail = s.id == now ? text::SeasonCurrent : std::string(), .opens = true, .head = show.title });
+                                     .detail = s.id == now ? text::SeasonCurrent : std::string(), .opens = true, .head = show.title, .instead = true, .here = s.id == now });
         page.sections.push_back(std::move(seasons));
     }
     // How far the account is into each of them comes from its history; a history that fails leaves the episodes unmarked
@@ -306,17 +389,22 @@ Source CrunchyrollSource(const std::filesystem::path& data, crunchyroll::Call ca
         return { Readiness::NeedsSignIn, {} };
     };
     s.recents = "history";
-    s.watchlist = "w";
     s.open = [service](const std::filesystem::path&, const std::string& id, const Key& key, const std::atomic<bool>& cancel) {
         if (key.access.empty())
             throw NeedsSignIn();
         if (id.empty())
             return FrontPage(service, key, cancel);
-        if (id == "w") // Source::watchlist: the Watchlist tab's page
-            return WatchlistPage(service, key, cancel);
         if (id.starts_with('v'))
             return ShowPage(service, id, key, cancel);
+        if (id.starts_with('b'))
+            return BrowsePage(service, id, key, cancel);
         std::vector<crunchyroll::Entry> found;
+        if (id == "w")
+        {
+            if (!service.Watchlist(key, found, cancel))
+                throw NeedsSignIn();
+            return Page { .head = text::CrunchyWatchlist, .sections = { Cards(AsTallGrid, found, "", text::CrunchyWatchlistNone) } };
+        }
         if (id.starts_with('s'))
         {
             if (!service.Search(key, id.substr(1), found, cancel))
@@ -327,14 +415,13 @@ Source CrunchyrollSource(const std::filesystem::path& data, crunchyroll::Call ca
             throw NeedsSignIn();
         Section watched { .as = AsGrid, .none = text::NoRecentOf[SourceCrunchyroll] };
         for (const crunchyroll::Entry& e : found)
-            watched.rows.push_back({ .id = EpisodeLink(e), .title = e.show.empty() ? e.title : e.show, .detail = EpisodeLine(e), .duration = e.duration,
-                                     .watched = e.watched ? 1 : e.duration > 0 ? e.position / e.duration : -1, .picture = e.wide });
+            watched.rows.push_back(Seen(e));
         return Page { .sections = { std::move(watched) } };
     };
     // What selecting an episode does is decided here and nowhere else: nobody is asked for anything, nothing is written
     s.resolve = [](const std::filesystem::path&, const std::string&, const youtube::Decodes&, const std::atomic<bool>&) { return Resolved { .refused = text::CrunchyNoPlay }; };
-    // Those named in the recorded answers. None of them was a picture's address in full: a picture from elsewhere is left out
-    s.pictureHosts = { "www.crunchyroll.com", "static.crunchyroll.com" };
+    // Those named in the answers, and the one that makes a JPEG of them (Crunchyroll.cpp, AsJpeg). A picture from elsewhere is left out
+    s.pictureHosts = { "imgsrv.crunchyroll.com", "www.crunchyroll.com", "static.crunchyroll.com" };
     s.signIn = { .begin = [service](const auto& cancel) { return service.Begin(cancel); },
                  .ask = [service](const Code& code, Key& key, const auto& cancel) { return service.Ask(code, key, cancel); },
                  .validate = [service](Key& key, const auto& cancel) { return service.Validate(key, cancel); },

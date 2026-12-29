@@ -45,13 +45,28 @@ struct Entry // an episode, a show, or a page of its own; one of `id`, `series` 
     int number = 0, seasonNumber = 0; // 0: unknown
     double duration = 0, position = 0; // seconds
     bool watched = false;              // to its end
-    std::string wide, tall;            // its pictures, as Crunchyroll says them. Not checked here
+    std::string wide, tall;            // its pictures: as Crunchyroll says them, or asked for as a JPEG where it can make one. Not checked here
+    // of a show that the front page presents by itself
+    std::string text, facts; // some words, and its rating, languages and kinds in one line
+    std::string large;       // the wide picture for the whole width
 };
-struct Shelf
+struct Shelf // of the front page, in the order and under the name Crunchyroll gives it
 {
+    enum Kind
+    {
+        Shows,
+        Episodes, // new ones, each show once
+        Past,     // what the account has not finished
+        Alone,    // one show, presented large; no name
+    } kind = Shows;
     std::string name;
     std::vector<Entry> entries;
 };
+struct Category
+{
+    std::string id, name; // the id may have spaces and dashes in it
+};
+enum class Sort { Popular, Newest, Name };
 struct Season // of a show, in the order Crunchyroll lists them
 {
     std::string id, name; // the name may be empty: the player says "Season" and its number
@@ -62,6 +77,7 @@ struct Show
     std::string title, text, tall;
     std::string seasonName;
     bool season = false; // it is known, and `episodes` are its
+    std::string seasonId;
     std::vector<Entry> episodes;
     std::vector<Season> seasons; // what the show has; empty: Crunchyroll said nothing of them
 };
@@ -76,14 +92,19 @@ struct Service
     Said Ask(const Code& code, Key& key, const std::atomic<bool>& cancel) const; // Yes: a key was given out, once; Validate it
     bool Validate(Key& key, const std::atomic<bool>& cancel) const; // whose it is goes into it
     bool Renew(Key& key, const std::atomic<bool>& cancel) const;    // works once for a key: keep the new one at once
-    // At most kListed of everything, but for a season's episodes: kPlaylist
+    // At most kListed of everything, but for a season's episodes: kPlaylist, and for the whole lists: kWhole
     bool History(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
-    // `most`: how many of them, at most; the default is youtube::kListed, and the tab that shows the whole list asks for more
-    bool Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel, size_t most = 20) const;
+    bool Watchlist(const Key& key, std::vector<Entry>& found, const std::atomic<bool>& cancel) const;
+    // The front page's answer names its shelves and where each one's content is: those are asked for at the same time. One that fails is left out
     bool Feed(const Key& key, std::vector<Shelf>& found, const std::atomic<bool>& cancel) const;
     bool Search(const Key& key, const std::string& words, std::vector<Entry>& found, const std::atomic<bool>& cancel) const; // each show once
+    bool Categories(const Key& key, std::vector<Category>& found, const std::atomic<bool>& cancel) const;
+    // The shows there are, kWhole of them from `start` on. category: an id, empty: all. total: how many there are
+    bool Browse(const Key& key, Sort sort, const std::string& category, int start, std::vector<Entry>& found, int& total, const std::atomic<bool>& cancel) const;
     bool About(const Key& key, const std::string& series, const std::string& season, Show& found, const std::atomic<bool>& cancel) const;
 };
 
+constexpr size_t kWhole = 100; // the history, the watchlist, and one page of all shows
 bool Id(const std::string& s);
+bool CategoryId(const std::string& s);
 } // namespace crunchyroll

@@ -406,6 +406,7 @@ body.finding #findnote.message { margin: 14dp 0 10dp 0; font-size: 15dp; }
 .parthead h2 { flex: 0 0 auto; margin-right: 14dp; font-size: 18dp; font-weight: 600; }
 .parthead span { display: block; flex: 1 1 0; min-width: 0; font-size: 14dp; color: #b9afa8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .grid, .chips { display: flex; flex-wrap: wrap; }
+body.finding #onair .chips { margin-top: 10dp; }
 .posters { display: flex; overflow-x: auto; overflow-y: hidden; }
 .posters .tile, .posters .tile:nth-child(4n) { flex: 0 0 18.6666%; width: 18.6666%; margin: 0 1.6666% 10dp 0; }
 /* upright cards, as shows have them */
@@ -429,6 +430,24 @@ body.finding #findnote.message { margin: 14dp 0 10dp 0; font-size: 15dp; }
 #aboutside .row:hover { background-color: #2b2522; }
 .chip { display: block; height: 44dp; line-height: 44dp; max-width: 360dp; padding: 0 16dp; margin: 0 8dp 8dp 0; background-color: #221e1c; font-weight: 600; font-size: 15dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip:hover { background-color: #2b2522; }
+.chip.on { background-color: #f6f1ed; color: #0d0c0c; }
+/* one show over the whole width: its words, and a wide picture that comes out of the dark at the right */
+.hero, .feature { position: relative; display: block; width: 100%; height: 45vh; margin: 6dp 0 18dp 0; background-color: #171412; text-align: left; overflow: hidden; }
+.feature { height: 198dp; margin-top: 18dp; }
+.heropic { position: absolute; right: 0; top: 0; display: block; width: 80vh; height: 45vh; }
+.feature .heropic { width: 352dp; height: 198dp; }
+.heropic img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.heropic img.none { left: 50%; top: 50%; width: 22dp; height: 22dp; margin: -11dp 0 0 -11dp; image-color: #ff6a13; }
+.herofade { position: absolute; left: 0; top: 0; display: block; width: 40%; height: 100%; decorator: horizontal-gradient(#171412ff #17141200); }
+.herowords { position: absolute; left: 36dp; bottom: 32dp; display: block; width: 44%; }
+.feature .herowords { left: 28dp; bottom: 26dp; }
+.herowords span { display: block; }
+.herowords .name { max-height: 80dp; overflow: hidden; font-family: "Chakra Petch"; font-size: 32dp; font-weight: bold; line-height: 40dp; color: #f6f1ed; }
+.feature .herowords .name { max-height: 58dp; font-size: 23dp; line-height: 29dp; }
+.herowords .info { margin-top: 6dp; font-size: 14dp; color: #b9afa8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.herowords .text { max-height: 84dp; margin-top: 10dp; overflow: hidden; font-size: 15dp; line-height: 21dp; color: #f6f1ed; }
+.feature .herowords .text { max-height: 60dp; margin-top: 8dp; font-size: 14dp; line-height: 20dp; }
+.hero:hover .name, .feature:hover .name { color: #25e0f0; }
 .tag { position: absolute; left: 8dp; top: 8dp; display: block; padding: 2dp 7dp; background-color: #f6f1ed; color: #0d0c0c; font-size: 12dp; font-weight: 600; }
 #watchedhead { margin: 8dp 0 10dp 0; font-size: 18dp; font-weight: 600; }
 #watchednote { margin-bottom: 14dp; font-size: 14dp; color: #b9afa8; }
@@ -485,6 +504,9 @@ body.compact.finding #acct.pane, body.compact.finding #addonpane { padding: 18dp
 body.compact #aboutframe { flex: 0 0 120dp; width: 120dp; height: 180dp; margin-right: 20dp; }
 body.compact #aboutframe img.wide { top: 56dp; height: 67dp; }
 body.compact #abouthead { font-size: 22dp; }
+body.compact .herowords { left: 20dp; bottom: 18dp; }
+body.compact .herowords .name { max-height: 58dp; font-size: 23dp; line-height: 29dp; }
+body.compact .herowords .text { max-height: 63dp; }
 /* one column */
 body.narrow #local { flex-direction: column; }
 body.narrow #localleft { flex: 0 0 auto; width: 100%; margin-right: 0; }

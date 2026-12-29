@@ -146,15 +146,33 @@ UiState Crunchyroll(player::Tab tab, bool in)
                  { "https://www.crunchyroll.com/watch/GEP8", "Night Bus", "S1 E1 \xC2\xB7 20 min left", 0.1f, Thumbnail(3) } };
     s.onAir.done = true;
     const char* const shows[] = { "Lantern Courier", "Tidewater Kitchen", "The Clockmaker's Cat", "A show with a very long name that has to be cut", "Night Bus", "Paper Kites", "Second Snow", "Iron Orchard", "Low Tide", "Glass Harbour", "Ember", "Last Row" };
+    s.onAir.rows = { { "Watchlist", "", "", nullptr, "w", true }, { "All shows", "", "", nullptr, "bp.0.", true } };
+    for (const bool large : { true, false })
+        s.onAir.rows.push_back({ shows[large ? 7 : 4], "TV-14 \xC2\xB7 Sub | Dub \xC2\xB7 Action, Drama, Fantasy", "", Thumbnail(large ? 4 : 1), large ? "vh.1" : "vf.1", true, false,
+                                 "An orchard of iron trees bears fruit once in a hundred years, and the family that tends it has forgotten what for. This autumn the first bud opens." });
+    for (int k = 0; k < 4; ++k)
+        s.onAir.rows.insert(s.onAir.rows.begin() + 3 + k, { s.recent[k].title, s.recent[k].detail, "", s.recent[k].thumbnail, s.recent[k].path, false, false, "", s.recent[k].progress });
     for (int part = 0; part < 3; ++part)
         for (int k = 0; k < 12; ++k)
             s.onAir.rows.push_back({ shows[(k + part * 5) % 12], "", "", k == 6 ? nullptr : k == 2 && part == 0 ? Thumbnail(k) : Poster(k + part * 5), "v" + std::to_string(part) + "." + std::to_string(k), true });
-    s.onAir.sections = { { player::AsTall, "New this week", "", "", 12 }, { player::AsTall, "Popular", "", "", 12 }, { player::AsTall, "Watchlist", "", "Your watchlist is empty.", 12 } };
-    for (int k = 0; k < 10; ++k) // the Watchlist tab's own whole list, one grid of tall cards as Sources.cpp makes it
-        s.watch.rows.push_back({ shows[k], "", "", Poster(k + 40), "w" + std::to_string(k), true });
-    s.watch.sections = { { player::AsTallGrid, "", "", "", 10 } };
-    s.watch.done = true;
+    s.onAir.sections = { { player::AsChips, "", "", "", 2 }, { player::AsHero, "", "", "", 1 }, { player::AsPosters, "Continue Watching", "", "", 4 }, { player::AsFeature, "", "", "", 1 },
+                         { player::AsTall, "Your Watchlist", "", "", 12 }, { player::AsTall, "New this week", "", "", 12 }, { player::AsTall, "Popular", "", "", 12 } };
     return s;
+}
+
+UiList AllShows() // the orders, the categories, the shows
+{
+    UiList list;
+    list.done = true;
+    for (const char* order : { "Most popular", "Newly added", "A to Z" })
+        list.rows.push_back({ order, "", "", nullptr, order[0] == 'M' ? "bp.0." : order[0] == 'N' ? "bn.0." : "ba.0.", true });
+    for (const char* kind : { "Every category", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Music", "Romance", "Sci-fi", "Seinen", "Shojo", "Shonen", "Slice of life", "Sports", "Supernatural", "Thriller" })
+        list.rows.push_back({ kind, "", "", nullptr, "bp.0." + std::string(kind), true });
+    list.rows[0].here = list.rows[3].here = true;
+    for (int k = 0; k < 40; ++k)
+        list.rows.push_back({ "Show " + std::to_string(k + 1), "", "", Poster(k), "vs." + std::to_string(k), true });
+    list.sections = { { player::AsChips, "", "", "", 3 }, { player::AsChips, "", "", "", 16 }, { player::AsTallGrid, "", "", "", 40 } };
+    return list;
 }
 
 UiList Show()
@@ -532,7 +550,9 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
     UiState twitchRecents = On(player::SourceTwitch, player::TabRecents, true);
     twitchRecents.accountOffered = true, twitchRecents.connected = true, twitchRecents.accountName = "moonjar_fan";
     twitchRecents.recent = { { "a", "tin_lantern", "Live", -1, Thumbnail(1), true }, { "b", "ridge_runner", "Channel", -1, Thumbnail(2) }, { "c", "Day 40: the whole port in one sitting", "1 h 12 min left", 0.6f, Thumbnail(3) } };
-    const UiState crunchyConnect = Crunchyroll(player::TabRecents, false), crunchyBrowse = Crunchyroll(player::TabBrowse, true), crunchyRecents = Crunchyroll(player::TabRecents, true), crunchyWatch = Crunchyroll(player::TabWatchlist, true);
+    const UiState crunchyConnect = Crunchyroll(player::TabRecents, false), crunchyBrowse = Crunchyroll(player::TabBrowse, true), crunchyRecents = Crunchyroll(player::TabRecents, true);
+    UiState crunchyAll = crunchyBrowse;
+    crunchyAll.opened = true, crunchyAll.insideHead = "All shows", crunchyAll.insidePage = "bp.0.", crunchyAll.inside = AllShows();
     UiState crunchyNone = crunchyRecents, crunchyFound = crunchyBrowse, crunchyShow = crunchyBrowse, crunchyNoSeason, crunchyBlocked = On(player::SourceCrunchyroll, player::TabRecents);
     crunchyNone.recent.clear(), crunchyNone.recentNote.clear(), crunchyNone.accountName.clear();
     crunchyFound.twitch = As(crunchyBrowse.onAir, player::AsTallGrid);
@@ -588,7 +608,7 @@ void Shots(Gpu& gpu, const fs::path& folder, const Image* behind)
         { "twitch-blocked", On(player::SourceTwitch, player::TabBrowse), {} },
         { "crunchyroll-blocked", On(player::SourceCrunchyroll, player::TabBrowse), {} }, { "crunchyroll-blocked-folder", crunchyBlocked, {} },
         { "crunchyroll-recents", crunchyRecents, {} }, { "crunchyroll-recents-empty", crunchyNone, {} }, { "crunchyroll-browse", crunchyBrowse, {} },
-        { "crunchyroll-watchlist", crunchyWatch, {} },
+        { "crunchyroll-all", crunchyAll, {} },
         { "crunchyroll-results", crunchyFound, { VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, VK_TAB, -2, VK_DOWN } }, { "crunchyroll-show", crunchyShow, {} }, { "crunchyroll-show-noseason", crunchyNoSeason, {} },
         { "twitch-noanswer", twitchNoAnswer, {} }, { "crunchyroll-noanswer", crunchyNoAnswer, {} }, { "crunchyroll-recents-noanswer", crunchyNoRecents, {} },
         { "crunchyroll-signin", crunchyConnect, {} }, { "crunchyroll-sign", crunchySign, {} }, { "crunchyroll-notyet", notYet, {} },
@@ -981,6 +1001,28 @@ void Inputs(Gpu& gpu)
         Expect(in.seen == UiInView {}, "no rows, nothing to fetch");
     }
     {
+        // the wheel moves the page over rows that scroll sideways too, wherever the pointer is
+        UiState shelves = On(player::SourceTwitch, player::TabBrowse);
+        shelves.accountOffered = shelves.connected = shelves.onAir.done = true;
+        for (int k = 0; k < 20 * 20; ++k)
+            shelves.onAir.rows.push_back({ "Channel " + std::to_string(k), "", "", nullptr, "live" + std::to_string(k) });
+        for (int k = 0; k < 20; ++k)
+            shelves.onAir.sections.push_back({ .as = player::AsTall, .rows = 20 });
+        Input in(gpu, shelves);
+        in.Take();
+        in.ui->MouseMove(600, 500);
+        size_t before = in.seen.first;
+        for (int turn = 0; turn < 4; ++turn)
+        {
+            for (int k = 0; k < 8; ++k)
+                in.ui->MouseWheel(-1), in.Take(), Sleep(5);
+            for (int k = 0; k < 100; ++k)
+                in.Take(), Sleep(5);
+            Expect(in.seen.first >= before + 20, "the wheel over a row of posters moves the page: " + std::to_string(in.seen.first));
+            before = in.seen.first;
+        }
+    }
+    {
         // auto-hide
         Input in(gpu, playing);
         in.ui->MouseMove(400, 300);
@@ -1220,8 +1262,12 @@ void Inputs(Gpu& gpu)
         in.state.source = player::SourceCrunchyroll, in.state.tab = player::TabBrowse;
         in.ui->Key(VK_SHIFT, false, false), in.Step();
         One(in.Commands(), UiCommand::LookLive, 0, "its page is asked for once it shows");
-        Expect(in.ui->Find("findfield", x, y) && in.ui->Find("onair0", x, y) && in.ui->Find("onair12", x, y), "a field over rows of shows");
-        c = in.Click("onair13");
+        Expect(in.ui->Find("findfield", x, y) && in.ui->Find("onair0", x, y) && in.ui->Find("onair2", x, y) && !in.ui->Find("tab2", x, y), "a field over the buttons, the large show and the rows; two tabs");
+        in.ui->Key(VK_SHIFT, false, false);
+        for (int k = 0; k < 40 && in.ui->Focused() != "onair21"; ++k)
+            in.Key(VK_TAB);
+        in.Commands();
+        c = in.Key(VK_RETURN);
         One(c, UiCommand::OpenInside, 0, "a show opens");
         Expect(!c.empty() && c[0].text == "v1.1", "by its id");
         in.Key(VK_DOWN); // the keyboard is used
@@ -1246,21 +1292,44 @@ void Inputs(Gpu& gpu)
         in.Key(VK_DOWN);
         One(in.Key(VK_BACK), UiCommand::LeaveInside, 0, "Backspace goes back");
         in.state.opened = false, in.state.inside = {}, in.Step();
-        Expect(in.ui->Focused() == "onair13", "to the show it came from: " + in.ui->Focused());
+        Expect(in.ui->Focused() == "onair21", "to the show it came from: " + in.ui->Focused());
         in.Key(VK_RIGHT);
-        Expect(in.ui->Focused() == "onair14", "Right goes along the row");
+        Expect(in.ui->Focused() == "onair22", "Right goes along the row");
         in.Key(VK_DOWN);
-        Expect(in.ui->Focused().starts_with("onair2") && in.ui->Focused().size() == 7, "Down to the next one: " + in.ui->Focused());
+        Expect(in.ui->Focused().starts_with("onair3") && in.ui->Focused().size() == 7, "Down to the next one: " + in.ui->Focused());
 
-        in.state.tab = player::TabWatchlist; // the third tab is Crunchyroll's: its own button, its own whole list
-        in.Step(), in.Commands();
-        Expect(in.ui->Find("tab2", x, y) && in.ui->Find("onair0", x, y), "the Watchlist tab: its own button, and its whole list");
-        c = in.Click("onair0");
-        One(c, UiCommand::OpenInside, 0, "a watchlist card gives one command");
-        Expect(!c.empty() && c[0].text == "w0", "by its id");
-        in.state.tab = player::TabBrowse;
-        in.Step(), in.Commands();
-        Expect(in.ui->Find("onair0", x, y) && in.ui->Find("tab2", x, y), "back to Browse, and the tab stays");
+        // All shows: from page to page and back
+        in.Commands();
+        for (int k = 0; k < 60 && in.ui->Focused() != "onair1"; ++k)
+            in.Key(VK_UP), in.Key(VK_LEFT);
+        for (int k = 0; k < 60 && in.ui->Focused() != "onair1"; ++k)
+            in.Key(VK_TAB);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "bp.0.", "the list of all shows opens");
+        in.state.opened = true, in.state.insidePage = "bp.0.", in.state.insideHead = "All shows", in.state.inside = {}, in.state.inside.loading = true, in.Step();
+        in.state.inside = AllShows(), in.Step();
+        Expect(in.ui->Focused() == "found0" && in.ui->Find("insidehead", x, y), "on the order it is in: " + in.ui->Focused());
+        Expect(in.Key(VK_RETURN).empty(), "the order that is there already: nothing to open");
+        in.Key(VK_RIGHT);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].type == UiCommand::OpenInside && c[0].text == "bn.0.", "another order");
+        in.state.insidePage = "bn.0.", in.state.inside = {}, in.state.inside.loading = true, in.Step();
+        in.state.inside = AllShows(), in.state.inside.rows[0].here = false, in.state.inside.rows[1].here = true, in.Step();
+        Expect(in.ui->Focused() == "found1", "stays on what was picked: " + in.ui->Focused());
+        for (int k = 0; k < 60 && in.ui->Focused() != "found24"; ++k)
+            in.Key(VK_TAB);
+        c = in.Key(VK_RETURN);
+        Expect(c.size() == 1 && c[0].text == "vs.5", "a show from there");
+        const UiList shows = in.state.inside;
+        in.state.insidePage = "vs.5", in.state.deeper = true, in.state.inside = Show(), in.Step();
+        Expect(in.ui->Shown("findbackwords") == "Back" && in.ui->Find("abouthead", x, y), "and it says Back");
+        One(in.Key(VK_BACK), UiCommand::LeaveInside, 0, "back");
+        in.state.insidePage = "bn.0.", in.state.deeper = false, in.state.inside = shows, in.Step();
+        Expect(in.ui->Focused() == "found24", "to the show in the list: " + in.ui->Focused());
+        in.Key(VK_BACK);
+        in.state.opened = false, in.state.insidePage.clear(), in.state.inside = {}, in.Step();
+        Expect(in.ui->Focused() == "onair1", "and to the button: " + in.ui->Focused());
+        in.Commands();
 
         in.Click("findfield");
         for (const char letter : std::string("tower"))

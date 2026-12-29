@@ -16,7 +16,7 @@ Screens and transitions: `apk-screens-and-api.md` (same folder). Every call belo
 - Pagination: `n` (and `offset` on feeds). Answers carry `total`; the feed tail is `"meta":{},"total":16` (LIVE).
 - Errors: `{"code":…,"context":[{"code":…,"field":…}],"error":…}` — e.g. `authorization_pending` while a device
   code waits, `invalid_request` + `missing_required_field` for a missing field (both LIVE).
-- Three statuses from this machine: **401** = the token died; **502** = a service down from here (browse,
+- Three statuses from this machine: **401** = the token died; **502** = a service down from here (`/browse`,
   profiles, recommendations, language availability); **404** = a path or host wrong for this machine
   (panels, similar_to, streams, rating, episodes-by-series). A 502/404 is not proof the app's path is wrong.
 - Field names are the kotlinx-serializer names in the dex string pool (snake_case).
@@ -75,12 +75,20 @@ A feed item is a **Panel collection**: `id, title, resource_type, display_type, 
 `recommendations/v1/next` (502 from here). **LIVE** playheads `GET|PUT /content/v2/{account}/playheads`
 (the player's resume).
 
+A shelf mostly carries no shows itself but where to ask for them. **LIVE via the player**: `link` (a path under
+`/content/v2/`, followed only if it is one), `panel` (one show), `ids` (asked for with
+`GET /content/v2/cms/objects/{id,id,…}`), and `response_type` for what comes back. Posters are PNG; the player asks
+`imgsrv.crunchyroll.com/cdn-cgi/image/format=jpeg,…/catalog/crunchyroll/<name>.png` for a JPEG of the size it draws.
+
 ## 4. Browse
+
+**LIVE via the player** `GET /content/v2/discover/categories` and `GET /content/v2/discover/browse?type=series&
+sort_by=popularity|newly_added|alphabetical&n=&start=&categories=` → `total` and `data[]` of series panels.
 
 **DEX** `GET /browse/index` → `BrowseIndex(Container)` (`index, categoryCatalogs, menuCategoryItems`);
 `GET /browse` + `/categories` → `Category(Container)` (`categories, categoryItems, categoryTitle, title,
-images`, `CategoryImage`, `Background`). **LIVE**: all three answer 502 from this machine, so their shapes
-stay dex-only. A Browse tab draws: categories → catalog → poster tiles (panel vocabulary, §8).
+images`, `CategoryImage`, `Background`). **LIVE**: these three answer 502 from this machine, so their shapes
+stay dex-only; the two above do the same work.
 
 ## 5. Search
 
@@ -129,10 +137,10 @@ playhead. Playback = session + Widevine + DASH with intro/op/ed skips, then up-n
 | Stage | Player calls today | Missing for the app's screens |
 |---|---|---|
 | Sign in | device/code, device/token, me, token refresh | revoke, me/profile, lupin, devices/active |
-| Home | home_feed, playheads | foxhound feed, up_next, recommendations |
-| Browse | — | browse/index, browse, categories (all 502 here today) |
+| Home | home_feed and its shelves, cms/objects | foxhound feed, up_next, recommendations |
+| Browse | discover/categories, discover/browse | — |
 | Search | discover/search | suggest |
 | Details | cms seasons/episodes | panels, similar_to, rating, languages |
 | Playback | — (widevine DASH pending CDM gate) | sessions, streams, skip events, up next |
-| Watchlist/history | — | watchlist, history, ledger |
+| Watchlist/history | watchlist, history | add / remove, ledger |
 | Gates/settings | — | subs, age, consent, migration, i18n static files |

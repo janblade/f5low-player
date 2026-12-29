@@ -17,7 +17,8 @@ Crunchyroll's screens and the protocol behind them: `apk-screens-and-api.md` (th
 | Twitch, Browse | Not connected: what connecting does. Connected: field, the followed channels that are live, or the results; the account and Sign out beside the tabs. "Asking Twitch..." only while it is asked; an answer that did not come: the reason and "Try again" | twitch-connect, twitch-browse, twitch-noanswer, twitch-results, twitch-opened |
 | Crunchyroll, not connected | Under Recents and Browse: what signing in does, "Sign in...". Nobody is asked. The card is Twitch's, with Crunchyroll's page and code | crunchyroll-signin, crunchyroll-sign |
 | Crunchyroll, Recents | What the account watched, from Crunchyroll; no Remove, no Clear, nothing of it in the player's own list. It did not come: the reason and "Try again" | crunchyroll-recents, crunchyroll-recents-empty, crunchyroll-recents-noanswer |
-| Crunchyroll, Browse | Field, then the front page's rows of upright cards and the watchlist, or the shows the search found. The front page is Crunchyroll's curation: a row stands for an episode, a show, or a page with an address of its own (an artist, a music video), which opens by that address; a shelf without a name is skipped. It did not come: the reason and "Try again" | crunchyroll-browse, crunchyroll-noanswer, crunchyroll-results |
+| Crunchyroll, Browse | As the TV app lays it out. Field, the buttons Watchlist and All shows, the first show large with its words beside its picture, then the front page's shelves in Crunchyroll's order: upright cards for shows, wide cards with how far one is for Continue Watching, and now and then one show over the whole width. A shelf that did not come, or has no name, is left out. Or the shows the search found. The front page did not come: the reason and "Try again" | crunchyroll-browse, crunchyroll-noanswer, crunchyroll-results |
+| Crunchyroll, Watchlist and All shows | Opened inside Browse, with a button back. All shows: the order (Most popular, Newly added, A to Z) and the categories as buttons, the picked ones light; upright cards, a hundred to a page, "Previous page" and "Next page". A show opened from there goes back to there | crunchyroll-all |
 | Crunchyroll, one show | Its picture, name, up to three lines of text (cut behind a word, with "..."), the show's seasons as a list of rows (the one being looked at named) and that season's episodes, each with how far the account is into it, with "Back to the rows". Opened without a season in its address: the show's first season. Crunchyroll says nothing of the seasons: a sentence stands for the episodes | crunchyroll-show, crunchyroll-show-noseason |
 | Crunchyroll, an episode picked | Card "Not set up yet", with Close. Nobody is asked | crunchyroll-notyet |
 | A source that cannot work here | No tabs, one sentence with the reason: Crunchyroll without `crunchyroll.client` in the player's data folder or without that folder, Twitch while `twitch::ClientId` is empty | crunchyroll-blocked, crunchyroll-blocked-folder, twitch-blocked |
@@ -55,7 +56,7 @@ Crunchyroll's screens and the protocol behind them: `apk-screens-and-api.md` (th
 | Subtitles and sound | Menu with both track lists | S |
 | Speed "1x" | Menu 0.5 to 2 | [ and ] |
 | Speaker | Mute | M |
-| Volume | Slider | Up / Down, mouse wheel over the video |
+| Volume | Slider | Up / Down, mouse wheel over the video; on Home the wheel scrolls the page, over rows that go sideways too |
 | Full screen | | F, F11, double-click the video |
 | Sources (Home) | Pick one | Ctrl+1 to Ctrl+4; in the bar Left / Right and Enter |
 | Recents, Browse (Home) | Pick one | Ctrl+Tab; on them Left / Right and Enter |

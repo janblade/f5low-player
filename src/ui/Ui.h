@@ -23,6 +23,9 @@ struct UiRow // a video in a list
     std::string link;                     // comes back with the command: the list may be another one by then
     bool opens = false;                   // a list, instead of playing
     bool live = false;                    // length says so
+    std::string text;                     // player::AsHero and AsFeature: some words
+    float progress = -1;                  // of it watched, 0..1; below 0: unknown
+    bool here = false;                    // what the page shows: one of several to pick from
 };
 
 struct UiSection // of a list, drawn on Home from top to bottom; elsewhere only the rows show
@@ -111,11 +114,12 @@ struct UiState // all texts UTF-8
     bool connected = false;   // also without a name
     std::string accountName;  // connected as
     UiList onAir;             // what it shows by itself: followed channels that are live, the front page. Its error shows without a connection too
-    UiList watch;             // Crunchyroll's whole watchlist on its own tab; empty on the others
     UiList twitch;            // what its search found
     bool opened = false;      // one of these rows (on Home, under YouTube: one of `channels`), and
     UiList inside;            // the videos in it
     std::string insideHead;   // what they are
+    bool deeper = false;      // it was opened from another such page
+    std::string insidePage;   // which one it is
     std::vector<UiRow> channels; // YouTube's that were watched here, as buttons before a search
     std::string addOnWhy;     // YouTube needs the link add-on first: what that is. Empty: it is here
     bool signing = false;    // the message is the sign-in's

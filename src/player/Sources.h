@@ -25,7 +25,7 @@ Source YouTubeSource(const AddOnCalls& addOn); // its pages: AddOnCalls::list's 
 // Its pages: "" the followed channels that are live, 's' and words, a channel's number, 'g' and a game's: their videos
 Source TwitchSource(const AddOnCalls& addOn, const twitch::Service& service);
 // To look around in: selecting an episode only says that playing is not set up. data: the player's own folder, which has the
-// registration (crunchyroll.client); empty: Windows gave it none. Its pages: "" the front page's rows and the watchlist,
-// "history", 's' and words, 'v', a show's id, a dot and, where it is known, a season's
+// registration (crunchyroll.client); empty: Windows gave it none. Its pages: "" the front page, "history",
+// "w" the watchlist, 's' and words, 'b' all shows (Sources.cpp, AllShows), 'v', a show's id, a dot and, where it is known, a season's
 Source CrunchyrollSource(const std::filesystem::path& data, crunchyroll::Call call);
 } // namespace player

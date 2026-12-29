@@ -139,7 +139,6 @@ enum Tab
 {
     TabRecents,
     TabBrowse,
-    TabWatchlist, // Crunchyroll's own: the TV app keeps the whole watchlist one stop away
 };
 // The tab a source shows when it is picked, or at the start: its last one, but never an empty Recents.
 constexpr int OpensOn(int last, bool recentsEmpty) { return recentsEmpty ? TabBrowse : last; }
@@ -154,6 +153,8 @@ enum RowsAs
     AsChips,       // names only
     AsTall,        // one row of upright pictures that scrolls sideways
     AsTallGrid,    // upright pictures, as many in a row as there is room for
+    AsHero,        // one, over the whole width, with its words beside a large picture
+    AsFeature,     // the same, half as high
 };
 
 // What a key does on Home. The bar and the tabs are one stop each; View is what the tab shows.

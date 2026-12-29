@@ -335,8 +335,8 @@ Settings ReadSettings(std::string_view text)
         else if (key == "tabs")
         {
             static_assert(Sources == 4);
-            if (int v[4] {}; Four(value, v, TabRecents, TabWatchlist))
-                std::copy(v, v + 4, s.tabs);
+            if (int v[4] {}; Four(value, v, TabRecents, 2)) // 2: a build had a third tab, whose list is under Browse now
+                std::transform(v, v + 4, s.tabs, [](int tab) { return (std::min)(tab, static_cast<int>(TabBrowse)); });
         }
         else if (key == "maximised")
             s.maximised = value == "1";

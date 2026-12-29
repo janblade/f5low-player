@@ -137,6 +137,12 @@ struct Account::Shared
     bool listNext = false; // the followed channels wait until the search is done
     std::string words;
     View view;
+    struct Passed
+    {
+        Row of;
+        Results videos;
+    };
+    std::vector<Passed> trail; // the opened pages that led to view.of, for Back
     Key key;
     int generation = 0;               // counts what the user decided: what began before does not touch the key any more
     std::vector<Key> giveBack; // to be told to the service, whatever else is asked for
@@ -164,6 +170,7 @@ struct Account::Shared
         key = {};
         unsaved = false;
         checked = asked = -1e9;
+        trail.clear();
         view = { .offered = true, .problem = Delete(file) ? "" : "Windows did not let the player delete its key (" + file.filename().string() + " in the player's data folder). Close other programs and sign out once more." };
         news = true;
     }
@@ -519,48 +526,11 @@ struct Account::Shared
         return true;
     }
 
-    // The account's whole watchlist, for the tab that shows all of it. A failure is said there and keeps the rest back
-    bool WatchedAll(const std::atomic<bool>& mine)
-    {
-        Results got { .done = true };
-        int began = 0;
-        {
-            std::lock_guard lock(m);
-            if (mine)
-                throw Cancelled();
-            view.watchlist.loading = true;
-            began = generation;
-        }
-        try
-        {
-            if (!Asked(source.watchlist, got.page, began, mine))
-                return false;
-        }
-        catch (const Cancelled&)
-        {
-            std::lock_guard lock(m);
-            view.watchlist.loading = false;
-            throw;
-        }
-        catch (const std::exception& e)
-        {
-            got.problem = CleanSentence(e.what());
-        }
-        std::lock_guard lock(m);
-        if (mine || began != generation)
-            throw Cancelled();
-        view.watchlist = std::move(got);
-        news = true;
-        return true;
-    }
-
     void Following(const std::atomic<bool>& mine)
     {
         Page live;
         int began = 0;
         if (!source.recents.empty() && !Watched(mine))
-            return;
-        if (!source.watchlist.empty() && !WatchedAll(mine))
             return;
         if (!Asked("", live, began, mine))
             return;
@@ -666,7 +636,6 @@ void Account::Look(bool again)
         return;
     _s->view.loading = true;
     _s->view.recents.loading = !_s->source.recents.empty();
-    _s->view.watchlist.loading = !_s->source.watchlist.empty();
     _s->view.problem.clear();
     _s->news = true;
     if (_s->view.found.loading || _s->view.videos.loading)
@@ -682,7 +651,7 @@ void Account::Find(const std::string& words)
         return;
     _s->words = words;
     _s->view.found = { .loading = true };
-    _s->view.opened = false, _s->view.of = {}, _s->view.videos = {};
+    _s->view.opened = _s->view.deeper = false, _s->view.of = {}, _s->view.videos = {};
     _s->Give(Shared::Search);
 }
 
@@ -701,6 +670,15 @@ void Account::Open(const Row& of)
     std::lock_guard lock(_s->m);
     if (_s->key.access.empty() || _s->view.found.loading || !of.opens)
         return;
+    if (!_s->view.opened)
+        _s->trail.clear();
+    else if (of.id != _s->view.of.id && !of.instead)
+    {
+        _s->trail.push_back({ _s->view.of, std::move(_s->view.videos) });
+        if (_s->trail.size() > 20)
+            _s->trail.erase(_s->trail.begin());
+    }
+    _s->view.deeper = !_s->trail.empty();
     _s->view.opened = true, _s->view.of = of, _s->view.videos = { .loading = true };
     _s->Give(Shared::Videos);
 }
@@ -709,7 +687,19 @@ void Account::Back()
 {
     std::lock_guard lock(_s->m);
     const bool runs = _s->view.videos.loading;
-    _s->view.opened = false, _s->view.of = {}, _s->view.videos = {};
+    if (_s->view.opened && !_s->trail.empty())
+    {
+        _s->view.of = std::move(_s->trail.back().of), _s->view.videos = std::move(_s->trail.back().videos);
+        _s->trail.pop_back();
+        _s->view.deeper = !_s->trail.empty();
+        if (!_s->view.videos.done) // it was left before it came
+        {
+            _s->view.videos = { .loading = true };
+            return _s->Give(Shared::Videos);
+        }
+    }
+    else
+        _s->view.opened = _s->view.deeper = false, _s->view.of = {}, _s->view.videos = {};
     if (runs)
         _s->Give(Shared::None);
     _s->news = true;

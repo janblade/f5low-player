@@ -251,6 +251,8 @@ void Files()
         const Settings g = ReadSettings(std::string("F5Low settings 1\n") + bad);
         CHECK(g.source == SourceLocal && g.tabs[0] == TabRecents && g.tabs[1] == TabRecents && g.tabs[2] == TabRecents && g.tabs[3] == TabRecents);
     }
+    const Settings third = ReadSettings("F5Low settings 1\nsource=3\ntabs=0 1 0 2\n"); // of the build that had a Watchlist tab
+    CHECK(third.source == SourceCrunchyroll && third.tabs[1] == TabBrowse && third.tabs[3] == TabBrowse);
     CHECK(!ReadSettings("F5Low settings 1\nwindow=0 0 10 10\n").placed);
     CHECK(!ReadSettings("F5Low settings 1\nwindow=0 0 800 600 7\n").placed);
 

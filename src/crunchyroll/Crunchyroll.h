@@ -1,6 +1,6 @@
 #pragma once
 // Crunchyroll's sign-in by device code, and what the player browses there: the account's history and watchlist, the front page's
-// rows, the search, and a show with the episodes of one season. Nothing here plays, fetches or marks an episode.
+// rows, the search, and a show with its seasons and the episodes of one of them. Nothing here plays, fetches or marks an episode.
 // The user signs in on Crunchyroll's own page in the computer's browser; no password comes near the player. Where the key is kept: src/player/Account.h.
 #include "player/Source.h"
 
@@ -51,12 +51,18 @@ struct Shelf
     std::string name;
     std::vector<Entry> entries;
 };
+struct Season // of a show, in the order Crunchyroll lists them
+{
+    std::string id, name; // the name may be empty: the player says "Season" and its number
+    int number = 0;       // 0: unknown
+};
 struct Show
 {
     std::string title, text, tall;
     std::string seasonName;
     bool season = false; // it is known, and `episodes` are its
     std::vector<Entry> episodes;
+    std::vector<Season> seasons; // what the show has; empty: Crunchyroll said nothing of them
 };
 
 // All throw a sentence for the user, or youtube::Cancelled. Nothing in it is a key. False: Crunchyroll does not take the key (any more)

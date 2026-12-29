@@ -439,7 +439,31 @@ bool Service::About(const Key& key, const std::string& series, const std::string
         if (named.empty())
             named = Word(o, L"season_id", 32);
     });
-    if (named.empty()) // the calls that are known to work have no list of a show's seasons
+    // The show's seasons, in the order Crunchyroll lists them; a show of one season is still listed, so the page can say so
+    const Answer seasons = call({ At("/content/v2/cms/series/" + series + "/seasons"), key.access }, registration, cancel);
+    if (!List(seasons))
+        return false;
+    Each(seasons, [&](const JsonObject& o) {
+        Season s;
+        s.id = Word(o, L"id", 32);
+        if (!Id(s.id))
+            return;
+        s.number = Whole(Number(o, L"season_number"));
+        s.name = Title(Text(o, L"season_title"), 60);
+        if (s.name.empty())
+            s.name = Title(Text(o, L"title"), 60);
+        if (s.name.empty() && s.number > 0)
+            s.name = std::string("Season ") + std::to_string(s.number);
+        found.seasons.push_back(std::move(s));
+    });
+    std::stable_sort(found.seasons.begin(), found.seasons.end(), [](const Season& a, const Season& b) {
+        if ((a.number == 0) != (b.number == 0))
+            return a.number != 0; // the numbered ones first
+        return a.number != b.number ? a.number < b.number : a.id < b.id;
+    });
+    if (named.empty() && !found.seasons.empty())
+        named = found.seasons.front().id; // the first season, when nobody chose one
+    if (named.empty()) // the show has no seasons and no season was asked for
         return true;
     const Answer a = call({ At("/content/v2/cms/seasons/" + named + "/episodes?n=" + std::to_string(kPlaylist)), key.access }, registration, cancel);
     if (!List(a))

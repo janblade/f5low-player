@@ -19,8 +19,8 @@ namespace
 const std::atomic<bool> go { false };
 std::mutex m;
 std::vector<Request> asked;
-enum { Device, First, Later, Me, Profile, Past, List, Front, Found, Series, Season, Calls };
-const char* const Names[] = { "/device/code", "/device/token", "/v1/token", "/me", "/me/profile", "/history", "/watchlist", "/home_feed", "/search?", "/series/", "/seasons/" };
+enum { Device, First, Later, Me, Profile, Past, List, Front, Found, Series, Season, Seasons, Calls };
+const char* const Names[] = { "/device/code", "/device/token", "/v1/token", "/me", "/me/profile", "/history", "/watchlist", "/home_feed", "/search?", "/series/", "/seasons/", "/seasons" };
 std::string replies[Calls]; // "<status> <body>", "" = no connection
 std::function<void(const Request&)> onAsk, onAskFree; // under the lock, and before it: may block
 
@@ -46,7 +46,10 @@ const std::string Good[Calls] = {
     "200 {\"data\":[{\"type\":\"series\",\"items\":[{\"id\":\"GSHOW\",\"type\":\"series\",\"title\":\"Lantern Courier\"}]},{\"type\":\"episode\",\"items\":[" + Panel("GEP4", "GSHOW", "GSEASON", "x", 4) + "," +
         Panel("GEP9", "GOTHER", "GSEASON2", "nine", 9) + "]}],\"total\":3}",
     R"(200 {"data":[{"id":"GSHOW","title":"Lantern Courier","description":"A courier.\nAnd a lantern.","images":{"poster_tall":[[{"width":60,"height":90,"source":"https://static.crunchyroll.com/s.jpg"},{"width":240,"height":360,"source":"https://static.crunchyroll.com/m.jpg"},{"width":480,"height":720,"source":"https://static.crunchyroll.com/l.jpg"}]]}}],"total":1})",
-    "200 {\"data\":[" + Panel("GEP1", "GSHOW", "GSEASON", "One", 1) + "," + Panel("GEP2", "GSHOW", "GSEASON", "Two", 2) + "],\"total\":2}"
+    "200 {\"data\":[" + Panel("GEP1", "GSHOW", "GSEASON", "One", 1) + "," + Panel("GEP2", "GSHOW", "GSEASON", "Two", 2) + "],\"total\":2}",
+    // The show's seasons, out of order on purpose: the player sorts them by their number
+    R"(200 {"data":[{"id":"GSEASON2","title":"Season two","series_id":"GSHOW","season_number":2,"season_sequence_number":2,"is_complete":false},
+        {"id":"GSEASON","title":"Season one","series_id":"GSHOW","season_number":1,"season_sequence_number":1,"is_complete":false}],"total":2})"
 };
 
 int Which(const std::string& url)
@@ -55,7 +58,9 @@ int Which(const std::string& url)
     for (const int k : { Device, First, Later, Profile, Me, Past, List, Front, Found })
         if (path.ends_with(Names[k]))
             return k;
-    return path.find("/cms/series/") != std::string::npos ? Series : path.find("/cms/seasons/") != std::string::npos ? Season : -1;
+    if (path.find("/cms/series/") != std::string::npos)
+        return path.ends_with("/seasons") ? Seasons : Series;
+    return path.find("/cms/seasons/") != std::string::npos ? Season : -1;
 }
 
 Answer Fake(const Request& r, const Registration& registration, const std::atomic<bool>& cancel)
@@ -259,12 +264,28 @@ void Pages()
 
     const player::Page show = open("vGSHOW.GSEASON");
     CHECK(show.head == "Lantern Courier" && show.line == "Season one, 2 episodes" && show.text == "A courier. And a lantern." && show.picture == "https://static.crunchyroll.com/m.jpg" && show.About());
-    CHECK(show.sections[0].as == player::AsPictureList && show.Rows().size() == 2 && show.Rows()[1].title == "2. Two" && show.Rows()[1].detail == "24 min" && show.Rows()[1].id.find("/watch/GEP2?") != std::string::npos);
-    const int before = Count(Season);
+    CHECK(show.sections.size() == 2 && show.sections[0].head == "Seasons" && show.sections[0].as == player::AsList && show.sections[0].rows.size() == 2);
+    CHECK(show.sections[0].rows[0].id == "vGSHOW.GSEASON" && show.sections[0].rows[0].title == "Season one" && show.sections[0].rows[0].detail == "The season you are looking at" && show.sections[0].rows[0].opens);
+    CHECK(show.sections[0].rows[1].id == "vGSHOW.GSEASON2" && show.sections[0].rows[1].title == "Season two" && show.sections[0].rows[1].detail.empty() && show.sections[0].rows[1].head == "Lantern Courier");
+    CHECK(show.sections[1].as == player::AsPictureList && show.sections[1].rows.size() == 2 && show.sections[1].rows[1].title == "2. Two" && show.sections[1].rows[1].detail == "24 min" && show.sections[1].rows[1].id.find("/watch/GEP2?") != std::string::npos);
+    // Without a season in the address the first season is shown, and the seasons stand above its episodes
     const player::Page unknown = open("vGSHOW.");
-    CHECK(Count(Season) == before && unknown.head == "Lantern Courier" && unknown.Rows().empty() && unknown.sections[0].none.find("which seasons") != std::string::npos);
+    CHECK(unknown.sections.size() == 2 && unknown.sections[0].rows[0].id == "vGSHOW.GSEASON" && unknown.sections[1].rows.size() == 2 && unknown.sections[1].rows[0].id.find("/watch/GEP1?") != std::string::npos);
+    // A show Crunchyroll says nothing of its seasons: the page says so and lists none
+    Say(Seasons, R"(200 {"data":[]})");
+    const player::Page bare = open("vGSHOW.");
+    CHECK(bare.sections.size() == 1 && bare.Rows().empty() && bare.sections[0].none.find("which seasons") != std::string::npos);
+    Say(Seasons, Good[Seasons]);
     Say(Season, R"(200 {"data":[]})");
-    CHECK(open("vGSHOW.GSEASON").Rows().empty() && !open("vGSHOW.GSEASON").sections[0].none.empty());
+    CHECK(open("vGSHOW.GSEASON").Rows().size() == 2 && open("vGSHOW.GSEASON").sections[1].none.find("no episodes") != std::string::npos); // the seasons stand, none under them
+    Say(Season, Good[Season]);
+    // How far the account is into them shows beside the episodes
+    Say(Past, "200 {\"data\":[{\"playhead\":600,\"fully_watched\":false,\"panel\":" + Panel("GEP1", "GSHOW", "GSEASON", "One", 1) + "},{\"playhead\":1440,\"fully_watched\":true,\"panel\":" +
+                  Panel("GEP2", "GSHOW", "GSEASON", "Two", 2) + "}],\"meta\":{},\"total\":2}");
+    const player::Page marked = open("vGSHOW.GSEASON");
+    CHECK(marked.sections[1].rows[0].watched > 0.4 && marked.sections[1].rows[0].watched < 0.45 && marked.sections[1].rows[0].detail == "24 min \xC2\xB7 14 min left");
+    CHECK(marked.sections[1].rows[1].watched == 1 && marked.sections[1].rows[1].detail == "24 min \xC2\xB7 Watched");
+    Say(Past, Good[Past]);
     const int asks = Count();
     for (const char* odd : { "v", "v.", "vGSHOW", "v../../x.GSEASON", "vGSHOW.a/b", "vGSHOW.GSEASON.x" })
         CHECK(!Why([&] { open(odd); }).empty());

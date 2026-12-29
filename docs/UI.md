@@ -1,6 +1,7 @@
 # F5Low Player: UI plan
 
 Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds no player logic: a `UiState` goes in, `UiCommand`s come out (`src/ui/Ui.h`).
+Crunchyroll's screens and the protocol behind them: `apk-screens-and-api.md` (the TV app's screens and transitions), `crunchyroll-protocol.md` (the calls and their shapes) and `crunchyroll-ui-paths.md` (every path, with the live answers).
 
 ## Screens and states
 
@@ -17,7 +18,7 @@ Drawn by RmlUi into the player's own swap chain as the last pass. The UI holds n
 | Crunchyroll, not connected | Under Recents and Browse: what signing in does, "Sign in...". Nobody is asked. The card is Twitch's, with Crunchyroll's page and code | crunchyroll-signin, crunchyroll-sign |
 | Crunchyroll, Recents | What the account watched, from Crunchyroll; no Remove, no Clear, nothing of it in the player's own list. It did not come: the reason and "Try again" | crunchyroll-recents, crunchyroll-recents-empty, crunchyroll-recents-noanswer |
 | Crunchyroll, Browse | Field, then the front page's rows of upright cards and the watchlist, or the shows the search found. It did not come: the reason and "Try again" | crunchyroll-browse, crunchyroll-noanswer, crunchyroll-results |
-| Crunchyroll, one show | Its picture, name, up to three lines of text (cut behind a word, with "...") and one season's episodes, with "Back to the rows". Found by the search, Crunchyroll names no season: a sentence stands for the episodes | crunchyroll-show, crunchyroll-show-noseason |
+| Crunchyroll, one show | Its picture, name, up to three lines of text (cut behind a word, with "..."), the show's seasons as a list of rows (the one being looked at named) and that season's episodes, each with how far the account is into it, with "Back to the rows". Opened without a season in its address: the show's first season. Crunchyroll says nothing of the seasons: a sentence stands for the episodes | crunchyroll-show, crunchyroll-show-noseason |
 | Crunchyroll, an episode picked | Card "Not set up yet", with Close. Nobody is asked | crunchyroll-notyet |
 | A source that cannot work here | No tabs, one sentence with the reason: Crunchyroll without `crunchyroll.client` in the player's data folder or without that folder, Twitch while `twitch::ClientId` is empty | crunchyroll-blocked, crunchyroll-blocked-folder, twitch-blocked |
 | Playing | Video with title bar, footer; all controls and the cursor hide after 3 s without input | playing, hidden |

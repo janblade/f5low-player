@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace player
 {
@@ -153,12 +154,22 @@ std::string EpisodeLink(const crunchyroll::Entry& e)
 
 std::string Minutes(double seconds) { return std::to_string((std::max)(1LL, std::llround(seconds / 60))); }
 
+// How far into it the account is, or that it is watched; `withLength`: its whole length where no position is known
+std::string EpisodeHow(const crunchyroll::Entry& e, bool withLength)
+{
+    const double left = e.duration - e.position;
+    return e.watched
+               ? text::Watched
+               : e.duration > 0 && e.position > 0 ? With(text::MinutesLeft, Minutes(left), "{n}")
+               : withLength && e.duration > 0     ? With(text::MinutesLong, Minutes(e.duration), "{n}")
+                                                  : std::string();
+}
+
 // "S1 E4", then how much of it is left
 std::string EpisodeLine(const crunchyroll::Entry& e)
 {
     std::string line = e.seasonNumber && e.number ? "S" + std::to_string(e.seasonNumber) + " E" + std::to_string(e.number) : e.number ? "E" + std::to_string(e.number) : e.title;
-    const double left = e.duration - e.position;
-    std::string how = e.watched ? text::Watched : e.duration > 0 && e.position > 0 ? With(text::MinutesLeft, Minutes(left), "{n}") : e.duration > 0 ? With(text::MinutesLong, Minutes(e.duration), "{n}") : "";
+    const std::string how = EpisodeHow(e, true);
     return line.empty() || how.empty() ? line + how : line + " \xC2\xB7 " + how;
 }
 
@@ -216,15 +227,55 @@ Page ShowPage(const crunchyroll::Service& service, const std::string& id, const 
     crunchyroll::Show show;
     if (dot == std::string::npos)
         throw std::runtime_error(text::CrunchyNoShow);
-    if (!service.About(key, id.substr(1, dot - 1), id.substr(dot + 1), show, cancel))
+    const std::string series = id.substr(1, dot - 1);
+    if (!service.About(key, series, id.substr(dot + 1), show, cancel))
         throw NeedsSignIn();
     Page page { .head = show.title, .line = show.seasonName, .text = show.text, .picture = show.tall };
     if (!show.episodes.empty())
         page.line += (page.line.empty() ? "" : ", ") + (show.episodes.size() == 1 ? std::string(text::OneEpisode) : With(text::Episodes, std::to_string(show.episodes.size()), "{n}"));
+    if (show.seasons.size() > 1) // a show of one season needs no row to say so; the page's own line does
+    {
+        Section seasons { .as = AsList, .head = text::Seasons };
+        const std::string now = id.substr(dot + 1);
+        for (const crunchyroll::Season& s : show.seasons)
+            seasons.rows.push_back({ .id = "v" + series + "." + s.id,
+                                     .title = s.name.empty() ? std::string("Season") + (s.number > 0 ? " " + std::to_string(s.number) : "") : s.name,
+                                     .detail = s.id == now ? text::SeasonCurrent : std::string(), .opens = true, .head = show.title });
+        page.sections.push_back(std::move(seasons));
+    }
+    // How far the account is into each of them comes from its history; a history that fails leaves the episodes unmarked
+    std::vector<crunchyroll::Entry> past;
+    std::map<std::string, const crunchyroll::Entry*> marks;
+    try
+    {
+        if (service.History(key, past, cancel))
+            for (const crunchyroll::Entry& e : past)
+                if (!e.id.empty())
+                    marks.emplace(e.id, &e);
+    }
+    catch (const youtube::Cancelled&)
+    {
+        throw;
+    }
+    catch (const std::exception&)
+    {
+    }
     Section episodes { .as = AsPictureList, .none = show.season ? text::CrunchyNoEpisodes : text::CrunchyNoSeason };
     for (const crunchyroll::Entry& e : show.episodes)
-        episodes.rows.push_back({ .id = EpisodeLink(e), .title = (e.number ? std::to_string(e.number) + ". " : "") + e.title,
-                                  .detail = e.duration > 0 ? With(text::MinutesLong, Minutes(e.duration), "{n}") : "", .picture = e.wide });
+    {
+        Row row { .id = EpisodeLink(e), .title = (e.number ? std::to_string(e.number) + ". " : "") + e.title,
+                  .detail = e.duration > 0 ? With(text::MinutesLong, Minutes(e.duration), "{n}") : std::string(), .picture = e.wide };
+        const auto seen = marks.find(e.id);
+        if (seen != marks.end())
+        {
+            const crunchyroll::Entry& was = *seen->second;
+            row.watched = was.watched ? 1 : was.duration > 0 ? was.position / was.duration : -1;
+            const std::string how = EpisodeHow(was, false);
+            if (!how.empty())
+                row.detail = row.detail.empty() ? how : row.detail + " \xC2\xB7 " + how;
+        }
+        episodes.rows.push_back(std::move(row));
+    }
     page.sections.push_back(std::move(episodes));
     return page;
 }
